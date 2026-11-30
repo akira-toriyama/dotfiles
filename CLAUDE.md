@@ -68,6 +68,7 @@ Gray-zone examples:
 - Repository-operations files (`README.md` `install.sh` `docs/` `.github/` `CLAUDE.md` etc.) are **outside** `chezmoi/` and therefore not applied to `$HOME`.
 - Scripts under `chezmoi/` reproduce +x with the `executable_` prefix (**enforced by CI**).
 - As the exception, `run_*` / `modify_*` and anything under `.chezmoiscripts/` are executed by chezmoi itself, so they need no prefix.
+- **Script language: Python by default** — 3.13, stdlib only, `unittest`, placed in `scripts/`. Shell is for the places where mise's Python 3.13 cannot be guaranteed: `install.sh`, chezmoi `run_*` scripts, hooks under `chezmoi/dot_local/bin/`, `.githooks/`, launchd scripts under `system/modules/scripts/`, and Nix-embedded wrappers. That list is a floor, not a habit — **when in doubt, Python**. Once shell is chosen, its `set` line follows [docs/scripts-inventory.md](docs/scripts-inventory.md).
 
 ## GitHub / CI
 
