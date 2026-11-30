@@ -36,11 +36,11 @@ chezmoi status      # confirm it is clean (no diff)
 # ⑤ The git side starts here (record the source on main). A step independent of the chezmoi side.
 cd "$(ghq root)/github.com/akira-toriyama/dotfiles"
 git status
-git checkout -b chore/sync-chord-config
+git checkout -b wo/sync-chord-config
 git add chezmoi/dot_config/chord/private_config.toml
 glyph lint --range origin/main..HEAD   # always before pushing
 git commit -m ":memo:(chord) sync the chord config into the chezmoi source"
-git push -u origin chore/sync-chord-config   # the pre-push hook warns about drift via chezmoi verify (warn-only, §5.11)
+git push -u origin wo/sync-chord-config   # the pre-push hook warns about drift via chezmoi verify (warn-only, §5.11)
 gh pr create --title "..." --body "..."
 gh pr merge --auto --squash
 ```
@@ -89,11 +89,11 @@ nix flake check --no-build
 nix run nix-darwin#darwin-rebuild -- build --flake .#default --impure
 
 # 6. PR
-git checkout -b feat/add-foo-cask
+git checkout -b wo/add-foo-cask
 git add system/modules/homebrew.nix
 glyph lint --range origin/main..HEAD   # always before pushing
 git commit -m ":sparkles:(homebrew) declare the foo cask"
-git push -u origin feat/add-foo-cask
+git push -u origin wo/add-foo-cask
 gh pr create
 # CI's "Verify casks installed" catches a typo in the cask name
 

@@ -135,6 +135,35 @@
 #      42/43 unreadable — was the last member work or icebox? (projects
 #      t-7fw4). A hook rather than a skill, because its trigger is pinned by
 #      fixture tests. Fail-open; see its header for the exact trigger.
+#  14. permission rules for deleting a remote ref (furrow t-j6ce): allow
+#      `git-wo-delete`, ask about every `git push` spelling that deletes one.
+#      Auto mode's classifier had refused glyph's cleanup of 18 landed
+#      branches (2026-11-30) and the user typed the command by hand; measured
+#      the same day, the same classifier ALLOWED the deletion of a tag in 4 of
+#      6 calls and of another branch in 2 of 4. So a deletion is no longer the
+#      classifier's to decide: `git-wo-delete` (chezmoi → ~/.local/bin) takes
+#      only `wo/<topic>` names under refs/heads and passes, and anything else
+#      is a dialog showing the exact command. The global CLAUDE.md names
+#      feature branches `wo/<topic>` for this.
+#      Why the allow is not on `git push origin --delete wo/*`: that rule's
+#      star also matches further arguments (it deleted a tag that followed a
+#      `wo/` ref), an ask rule outranks an allow rule, and a pattern has no
+#      negation — "ask unless the ref is wo/…" cannot be written on one
+#      command. Do not add an allow rule on a `git push` deletion.
+#      Measured on 2.1.325, headless auto mode against a local bare remote:
+#      - the allow rule answers `git-wo-delete …` in 1–3 ms and the classifier
+#        is not consulted.
+#      - each ask rule is not handed to the classifier (headless: not
+#        granted): `--delete` and `-d` before or after the remote, behind
+#        `git -C <dir>`, and a refspec that starts with a colon. A plain push
+#        (`git push origin HEAD:refs/heads/wo/x`) matches none of them.
+#      - the colon rule ends in `:**` on purpose. Written `:*` it is read as
+#        the old prefix syntax and matched nothing. Claude Code logs a warning
+#        about that rule at startup which says it matches as a wildcard —
+#        that is the wanted reading.
+#      Not covered, so still the classifier's: a deletion through `gh api`,
+#      `gh release delete --cleanup-tag`, `git push --mirror` / `--prune`, a
+#      script or an alias.
 #
 # NOT seeded: plugins. A step seeding extraKnownMarketplaces + enabledPlugins
 # for JetBrains' modern-go-guidelines (then numbered #11; the number now
@@ -145,9 +174,9 @@
 # never deletes what it did not write, so un-declaring it here does not remove
 # it from a machine where it was already installed.
 #
-# Idempotent: each hook and each allow entry is added only if absent (the allow
-# merge is a set-union), so re-apply never duplicates and the user's own edits
-# survive. The SessionStart hook command is stored literally as `$HOME/...` and
+# Idempotent: each hook and each allow or ask entry is added only if absent
+# (the merges are set-unions), so re-apply never duplicates and the user's own
+# edits survive. The SessionStart hook command is stored literally as `$HOME/...` and
 # shell-expands when the hook runs, so it stays correct per machine.
 #
 # Fail-safe: with no jq, on unparseable input, or on input the transform cannot
@@ -263,7 +292,15 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg stop "$cmd_stop" --arg 
   | .permissions.allow += ( [ "Bash(git status:*)"
                             , "Bash(git log:*)"
                             , "Bash(git worktree list:*)"
+                            , "Bash(git-wo-delete:*)"
                             ] - .permissions.allow )
+  | (.permissions.ask //= [])
+  | .permissions.ask += ( [ "Bash(git *push * --delete *)"
+                          , "Bash(git *push --delete *)"
+                          , "Bash(git *push * -d *)"
+                          , "Bash(git *push -d *)"
+                          , "Bash(git *push * :**)"
+                          ] - .permissions.ask )
   | (.model //= "opus[1m]")
   | (.effortLevel //= "xhigh")
 ')

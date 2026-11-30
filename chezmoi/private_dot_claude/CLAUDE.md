@@ -166,6 +166,7 @@ Canon for operating rules = projects/CLAUDE.md (canon map).
 - **Before pushing: `glyph lint --range origin/main..HEAD`** (failing in CI
   after the push wastes a round trip — it has happened).
 - Subject and body in English; no Japanese translation attached.
+- Feature branch = `wo/<topic>`; `git-wo-delete wo/<topic>` deletes a landed one on origin.
 
 ## Model operations (facts here have no canon — this is their primary home)
 
