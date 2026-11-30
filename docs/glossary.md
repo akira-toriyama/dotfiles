@@ -429,6 +429,15 @@ board's structure; this owns the conventions layered on top of it. Source-run fr
 `projects` checkout, so there is no release identity and no `--version`.
 - **Don't call it:** projects_cli.py, board lint, タスク CLI
 
+### `jscpd-check`
+**Measures copy-paste duplication on demand** — jscpd at the fleet's pinned version and baseline
+ignore list, from any checkout (`--prose` for Markdown). A wrapper in
+[`home/modules/packages.nix`](../home/modules/packages.nix) around an external tool, not a
+`sourceBuiltCLI`. It prints a number and judges nothing: the exit status is 0 whatever the scan
+found. Why it is no gate is recorded in .github's
+[jscpd-adoption.md](https://github.com/akira-toriyama/.github/blob/main/docs/jscpd-adoption.md).
+- **Don't call it:** duplication gate, dup lint, 重複チェック
+
 ### `peekaboo` / `wait4x`
 Not home-built — **external CLIs that have been adopted**. peekaboo = fetching and driving the
 macOS AX tree (GUI verification), wait4x = waiting on a condition (log line / port / HTTP /

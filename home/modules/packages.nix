@@ -571,5 +571,128 @@ in
         exec ${pkgs.python3}/bin/python3 "$cli" "$@"
       '';
     })
+
+    # jscpd-check: the fleet's duplication measurement from any checkout — the
+    # pinned command of .github's docs/jscpd-adoption.md with nothing to
+    # retype. That document is the decision record (t-x13w): jscpd stays an
+    # on-demand tool and is never a gate.
+    # ・Never wire it into CI or a hook, and never give it a threshold; the
+    #   record measured why (one aggregate over the whole scan, and several
+    #   ways to exit 0 having scanned nothing). For the same reason the exit
+    #   status is 0 whatever jscpd found, and jscpd's own flags are not passed
+    #   through: --threshold or --exit-code would make the number a verdict.
+    #   A usage error is the one non-zero exit — a mistyped path is exactly
+    #   the scanned-nothing case, which jscpd itself reports as success.
+    # ・The version is an exact pin and moves only together with that document.
+    # ・npx comes from PATH (node is mise's): a tool run on demand does not
+    #   bring a nixpkgs node into the closure. Without npx it says so and
+    #   takes no measurement.
+    # ・--no-tips and --no-colors: jscpd prints promotional lines after its
+    #   table and colours its output into a pipe.
+    (writeShellApplication {
+      name = "jscpd-check";
+      text = ''
+        version=5.0.15
+        baseline='**/.git/**,**/.claude/**,**/report/**,**/docs/superpowers/plans/**,**/node_modules/**,**/pnpm-lock.yaml,**/Package.resolved,**/go.sum'
+
+        usage() {
+          cat <<EOF
+        Usage: jscpd-check [--prose] [--waive GLOB]... [PATH]...
+
+        Measure copy-paste duplication under each PATH (default: the current
+        directory) with jscpd $version and the fleet's baseline ignore list, and
+        print jscpd's report: every clone, then duplicated lines and tokens per
+        format.
+
+        It measures; it does not judge. There is no threshold, and the exit status
+        is 0 whatever the scan found — and when jscpd could not run at all, which
+        stderr then says. Only a usage error exits 2. Nothing should gate on this
+        command: a fleet-wide threshold either stops nothing or turns red on
+        unrelated growth.
+
+        Options:
+          --prose        Measure prose instead of code: Markdown only, a clone from
+                         50 tokens and 1 line. (The code setting, 100 tokens and
+                         jscpd's 5 lines, finds nothing in prose.)
+          --waive GLOB   Also ignore files matching GLOB; repeat for more. For files
+                         alike by construction:
+                           canon   --waive 'keymap-drawer/**'
+                           chord   --waive 'config.schema.json' --waive 'docs/schema/**'
+          -h, --help     Show this help.
+
+        What --prose cannot see:
+          - a paraphrase — only near-verbatim repetition is a clone;
+          - one text in two languages;
+          - and below about 50 tokens, table syntax and stock phrases outnumber the
+            real repetition.
+
+        The baseline's reasons, and why this is not a gate:
+          https://github.com/akira-toriyama/.github/blob/main/docs/jscpd-adoption.md
+        EOF
+        }
+
+        die_usage() {
+          echo "jscpd-check: $1" >&2
+          echo "Try 'jscpd-check --help'." >&2
+          exit 2
+        }
+
+        prose=0
+        ignore=$baseline
+        paths=()
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            -h | --help)
+              usage
+              exit 0
+              ;;
+            --prose) prose=1 ;;
+            --waive)
+              [ $# -ge 2 ] && [ -n "$2" ] || die_usage "--waive needs a GLOB"
+              case "$2" in
+                -*) die_usage "--waive needs a GLOB, got '$2'" ;;
+                *,*) die_usage "a GLOB cannot contain a comma (jscpd splits its ignore list on them) — pass --waive once per pattern" ;;
+              esac
+              ignore="$ignore,$2"
+              shift
+              ;;
+            --)
+              shift
+              paths+=("$@")
+              break
+              ;;
+            -*) die_usage "unknown option '$1'" ;;
+            *) paths+=("$1") ;;
+          esac
+          shift
+        done
+        [ ''${#paths[@]} -gt 0 ] || paths=(.)
+        # jscpd exits 0 on a path that does not exist, having scanned nothing.
+        for p in "''${paths[@]}"; do
+          [ -e "$p" ] || die_usage "no such path: $p"
+        done
+
+        args=(--ignore "$ignore" --no-tips)
+        if [ "$prose" -eq 1 ]; then
+          args+=(--min-tokens 50 --min-lines 1 --format markdown)
+        else
+          args+=(--min-tokens 100)
+        fi
+        if [ ! -t 1 ] || [ -n "''${NO_COLOR:-}" ]; then
+          args+=(--no-colors)
+        fi
+
+        if ! command -v npx >/dev/null 2>&1; then
+          echo "jscpd-check: npx is not on PATH (node comes from mise) — no measurement was taken" >&2
+          exit 0
+        fi
+        rc=0
+        npx --yes "jscpd@$version" "''${args[@]}" "''${paths[@]}" || rc=$?
+        if [ "$rc" -ne 0 ]; then
+          echo "jscpd-check: jscpd exited $rc — no measurement was taken" >&2
+        fi
+        exit 0
+      '';
+    })
   ];
 }
