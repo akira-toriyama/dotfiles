@@ -584,8 +584,8 @@ in
     #   on stderr — every route that takes no measurement says so, the ERR
     #   trap included. That covers the route jscpd itself reports as success:
     #   zero files analysed (a PATH that runs through an ignored name, since
-    #   jscpd matches the ignore list against the path as typed; a gitignored
-    #   tree; no readable format). The file count comes from the json
+    #   jscpd matches the ignore list against the path as typed; every file
+    #   excluded; no readable format). The file count comes from the json
     #   reporter, not from parsing the table.
     # ・ONE PATH. jscpd does not dedupe PATHs that overlap: `. Tests` pairs
     #   every file under Tests/ with itself (sill: 1.81% became 24.03%).
@@ -635,8 +635,9 @@ in
 
         jscpd analyses nothing, and calls that success, when the PATH as typed runs
         through an ignored name (.claude/, report/, node_modules/ — cd into such a
-        directory and run without a PATH), when git ignores everything under it, or
-        when nothing there is in a format jscpd reads.
+        directory and run without a PATH), when every file it finds there is
+        excluded (the ignore list, a waiver, .gitignore), or when nothing there is
+        in a format jscpd reads.
 
         A jscpd config in the current directory (.jscpd.json, package.json) is not
         read.
@@ -696,11 +697,13 @@ in
         # `-`, not `:-`: an empty PATH (an unset variable, quoted) is an error,
         # not the current directory.
         path="''${paths[0]-.}"
-        [ -e "$path" ] || no_measurement "no such path: $path"
+        [ -e "$path" ] || no_measurement "no such path: '$path'"
         command -v npx >/dev/null 2>&1 || no_measurement "npx is not on PATH (node comes from mise)"
 
         tmp="$(mktemp -d)" || no_measurement "could not create a temporary directory"
-        trap 'rm -rf "$tmp"' EXIT
+        # `|| true`: a failed cleanup must not reach the ERR trap and call a
+        # printed measurement none.
+        trap 'rm -rf "$tmp" || true' EXIT
         args=(--config ${pkgs.writeText "jscpd-check-no-config.json" "{}\n"}
           --ignore "$ignore" --no-tips --reporters "console,json" --output "$tmp")
         if [ "$prose" -eq 1 ]; then
@@ -717,11 +720,11 @@ in
         # Minus the json reporter's line: it names a file that is gone when
         # this script exits. On a terminal the line opens with a colour code.
         esc=$'\033'
-        sed "/^\(''${esc}\[[0-9;]*m\)*JSON report saved to /d" "$tmp/out" || true
+        sed "/^\(''${esc}\[[0-9;]*m\)*JSON report saved to /d" "$tmp/out" || cat "$tmp/out" || true
         [ "$rc" -eq 0 ] || no_measurement "npx jscpd@$version exited $rc"
         files="$(${pkgs.jq}/bin/jq -r '.statistics.total.sources' "$tmp/jscpd-report.json" 2>/dev/null || true)"
         case "$files" in
-          0) no_measurement "jscpd analysed 0 files (the PATH as typed runs through an ignored name, git ignores everything under it, or nothing there is in a format jscpd reads — see --help)" ;;
+          0) no_measurement "jscpd analysed 0 files (the PATH as typed runs through an ignored name, every file there is excluded, or nothing there is in a format jscpd reads — see --help)" ;;
           "" | null) no_measurement "jscpd left no statistics, so whether it scanned anything is unknown" ;;
         esac
         exit 0
