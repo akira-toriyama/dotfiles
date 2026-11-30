@@ -23,7 +23,9 @@
 #      from `furrow stats -r '' --since <session-start> --json`'s window
 #      (session start = the transcript's first timestamp), and only the lying
 #      directions block — closed overstated, created understated. The board
-#      window includes co-writers, so the honest directions pass untouched.
+#      window includes co-writers, so the honest directions pass untouched,
+#      and a created id counts against this session only when the session's
+#      own transcripts mention it (furrow t-2r9a).
 # Prose alone (「後で task 化します」) cannot be checked with `furrow show`;
 # ids and numbers can. On violation we emit {"decision":"block","reason":…}
 # so Claude gets exactly one repair round.
@@ -199,10 +201,17 @@ fi
 # sessions/machines write the same board), so the two directions differ:
 #   - closed_declared > closed_actual: the whole board closed fewer than this
 #     one session claims — definitely overstated. Block.
-#   - created_declared < created_actual: likely an undercount; a co-writer's
-#     ids can also land here. Block ONCE, naming the ids — the repair round
-#     either fixes the count or attributes the foreign ids out loud, and
-#     stop_hook_active bounds it to a single round.
+#   - created_declared < created_actual: an undercount, or a co-writer's
+#     filings. Told apart by the transcript (furrow t-2r9a): `furrow add`
+#     prints the id it assigned, so an id this session filed is in its
+#     transcript or in a subagent's (<session>/subagents/**). Measured
+#     2026-11-30 on a past session: the window held 6 created ids, the
+#     transcript 1 — the one that session filed. Before this filter every
+#     session that closed while another one filed took a repair round to say
+#     "not mine". The filter is a superset in the safe direction: a foreign id
+#     the session merely listed (`furrow ls`, a lint note) still counts and
+#     costs that one round. What it cannot see is an own filing whose id never
+#     reached a transcript (`furrow add … >/dev/null`).
 # Fail-open at every step (no furrow, no board in scope, no transcript, no
 # parsable timestamp): a broken probe must not break every session stop.
 command -v furrow >/dev/null 2>&1 || exit 0
@@ -223,9 +232,17 @@ if [ "$closed_n" -gt "$closed_actual" ]; then
   exit 0
 fi
 if [ "$created_n" -lt "$created_actual" ]; then
-  created_ids=$(printf '%s' "$window" | jq -r '.created_ids | join(", ")')
-  jq -n --arg d "$created_n" --arg a "$created_actual" --arg ids "$created_ids" --arg t0 "$t0" \
-    '{decision: "block", reason: ("締めの created \($d) 件に対し、board の実数はセッション開始（\($t0)）以降 \($a) 件です（実 ID: \($ids)）。起票を数え漏らしていないか確認してください（並走セッションの分が混ざっている場合は、その ID と旨を counts 行の直後に 1 行で明記して数字はそのままでよい）。直したらそのまま停止してよい。")}'
-  exit 0
+  # The ids become an ERE alternation, so anything outside furrow's id
+  # alphabet fails open rather than reaching grep as syntax.
+  ids_re=$(printf '%s' "$window" | jq -r '.created_ids | join("|")' 2>/dev/null) || exit 0
+  case "$ids_re" in "" | *[!a-z0-9'|'-]*) exit 0 ;; esac
+  mine=$(grep -rohE -- "$ids_re" "$transcript" "${transcript%.jsonl}/subagents" 2>/dev/null | sort -u)
+  mine_n=$(printf '%s\n' "$mine" | grep -c . || true)
+  if [ "$created_n" -lt "$mine_n" ]; then
+    created_ids=$(printf '%s\n' "$mine" | paste -sd, - | sed 's/,/, /g')
+    jq -n --arg d "$created_n" --arg a "$mine_n" --arg ids "$created_ids" --arg t0 "$t0" \
+      '{decision: "block", reason: ("締めの created \($d) 件に対し、セッション開始（\($t0)）以降に起票され、このセッションの transcript に ID が出てくる task は \($a) 件です（実 ID: \($ids)）。起票を数え漏らしていないか確認してください（一覧で見ただけの並走セッションの起票が混ざっている場合は、その ID と旨を counts 行の直後に 1 行で明記して数字はそのままでよい）。直したらそのまま停止してよい。")}'
+    exit 0
+  fi
 fi
 exit 0

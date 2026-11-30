@@ -236,8 +236,46 @@ PATH="$shimdir:$PATH" run "実数一致 → allow" "$(mkt "$close_msg")" allow
 mkshim '{"created":0,"closed":1,"created_ids":[],"closed_ids":["t-a1"]}'
 PATH="$shimdir:$PATH" run "closed 過大申告（宣言2/実数1）→ block" "$(mkt "$close_msg")" block
 
-mkshim '{"created":2,"closed":2,"created_ids":["t-x1","t-y2"],"closed_ids":["t-a1","t-b2"]}'
-PATH="$shimdir:$PATH" run "created 過少申告（宣言0/実数2）→ block" "$(mkt "$close_msg")" block
+# created の実数は「このセッションの transcript に ID が出てくる起票」だけを数える
+# (furrow t-2r9a)。`furrow add` は採番した ID を出力するので、自分の起票は transcript
+# に残り、並走セッションの起票は残らない。
+t0_line='{"timestamp":"2026-08-02T00:00:00Z","type":"summary"}'
+win2='{"created":2,"closed":2,"created_ids":["t-x1","t-y2"],"closed_ids":["t-a1","t-b2"]}'
+mkshim "$win2"
+
+printf '%s\n{"type":"user","toolUseResult":"added t-x1  one\\nadded t-y2  two"}\n' "$t0_line" >"$transcript"
+PATH="$shimdir:$PATH" run "created 過少申告（宣言0/自分の起票2）→ block" "$(mkt "$close_msg")" block
+
+printf '%s\n' "$t0_line" >"$transcript"
+PATH="$shimdir:$PATH" run "並走セッションの起票だけ（宣言0/窓2/transcript に ID なし）→ allow" "$(mkt "$close_msg")" allow
+
+printf '%s\n{"type":"user","toolUseResult":"added t-x1  one"}\n' "$t0_line" >"$transcript"
+PATH="$shimdir:$PATH" run "自分の起票1 + 並走1（宣言1）→ allow" \
+  "$(mkt 'やり残し: なし
+closed 2 / created 1')" allow
+PATH="$shimdir:$PATH" run "自分の起票1 + 並走1（宣言0）→ block" "$(mkt "$close_msg")" block
+
+n=$((n + 1))
+reason=$(mkt "$close_msg" | PATH="$shimdir:$PATH" bash "$script" | jq -r '.reason // ""')
+case "$reason" in
+*t-x1*t-y2* | *t-y2*) printf '  ✗ block の文面が並走セッションの ID を名指ししている: %s\n' "$reason" && fail=1 ;;
+*"1 件"*t-x1*) printf '  ✓ block の文面は自分の起票だけを数えて名指しする\n' ;;
+*) printf '  ✗ block の文面に自分の起票 1 件 (t-x1) が無い: %s\n' "$reason" && fail=1 ;;
+esac
+
+sessdir=$(mktemp -d)
+printf '%s\n' "$t0_line" >"$sessdir/s.jsonl"
+mkdir -p "$sessdir/s/subagents/workflows/wf_1"
+printf '{"type":"user","toolUseResult":"added t-y2  two"}\n' >"$sessdir/s/subagents/workflows/wf_1/agent-a.jsonl"
+PATH="$shimdir:$PATH" run "subagent の transcript にだけ ID（宣言0）→ block" \
+  "$(jq -n --arg m "$close_msg" --arg t "$sessdir/s.jsonl" '{stop_hook_active: false, last_assistant_message: $m, transcript_path: $t}')" block
+rm -rf "$sessdir"
+
+printf '%s\n{"type":"user","toolUseResult":"added t-x1  one"}\n' "$t0_line" >"$transcript"
+mkshim '{"created":2,"closed":2,"created_ids":["t-x1",".*"],"closed_ids":["t-a1","t-b2"]}'
+PATH="$shimdir:$PATH" run "created_ids に ID の字種でない文字 → allow (fail-open)" "$(mkt "$close_msg")" allow
+
+printf '%s\n' "$t0_line" >"$transcript"
 
 mkshim '{"created":0,"closed":3,"created_ids":[],"closed_ids":["t-a1","t-b2","t-c3"]}'
 PATH="$shimdir:$PATH" run "closed 過少申告（並走分・宣言2/実数3）→ allow" "$(mkt "$close_msg")" allow
