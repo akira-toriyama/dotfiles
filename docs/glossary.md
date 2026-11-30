@@ -433,8 +433,8 @@ board's structure; this owns the conventions layered on top of it. Source-run fr
 **Measures copy-paste duplication on demand** — jscpd at the fleet's pinned version and baseline
 ignore list, from any checkout (`--prose` for Markdown). A wrapper in
 [`home/modules/packages.nix`](../home/modules/packages.nix) around an external tool, not a
-`sourceBuiltCLI`. It prints a number and judges nothing: the exit status is 0 whatever the scan
-found. Why it is no gate is recorded in .github's
+`sourceBuiltCLI`. It prints a number and judges nothing: the exit status is always 0, and stderr
+says when no measurement was taken. Why it is no gate is recorded in .github's
 [jscpd-adoption.md](https://github.com/akira-toriyama/.github/blob/main/docs/jscpd-adoption.md).
 - **Don't call it:** duplication gate, dup lint, 重複チェック
 
