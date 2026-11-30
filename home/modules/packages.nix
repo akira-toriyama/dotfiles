@@ -571,5 +571,164 @@ in
         exec ${pkgs.python3}/bin/python3 "$cli" "$@"
       '';
     })
+
+    # jscpd-check: the fleet's duplication measurement from any checkout — the
+    # pinned command of .github's docs/jscpd-adoption.md with nothing to
+    # retype. That document is the decision record (t-x13w): jscpd stays an
+    # on-demand tool and is never a gate.
+    # ・Never wire it into CI or a hook, and never give it a threshold; the
+    #   record measured why (one aggregate over the whole scan, and several
+    #   ways to exit 0 having scanned nothing).
+    # ・The exit status is ALWAYS 0, a usage error included: nothing can gate
+    #   on this command, by accident or on purpose. What that costs is paid
+    #   on stderr — every route that takes no measurement says so, the ERR
+    #   trap included. That covers the route jscpd itself reports as success:
+    #   zero files analysed (a PATH that runs through an ignored name, since
+    #   jscpd matches the ignore list against the path as typed; every file
+    #   excluded; no readable format). The file count comes from the json
+    #   reporter, not from parsing the table.
+    # ・ONE PATH. jscpd does not dedupe PATHs that overlap: `. Tests` pairs
+    #   every file under Tests/ with itself (sill: 1.81% became 24.03%).
+    # ・jscpd's own flags are not passed through, and `--config` points at an
+    #   empty file: a .jscpd.json or a package.json "jscpd" key in the current
+    #   directory would otherwise bring a threshold, an exit code or other
+    #   reporters back in (measured on 5.0.15).
+    # ・The report goes to a file and is printed from there. Piped straight
+    #   through, a reader that closes early (`| head`) aborts jscpd, and a
+    #   finished measurement would be announced as none.
+    # ・The version is an exact pin and moves only together with that document.
+    # ・npx comes from PATH (node is mise's): a tool run on demand does not
+    #   bring a nixpkgs node into the closure.
+    # ・--no-tips and --no-colors: jscpd prints promotional lines after its
+    #   table and colours its output whether or not a terminal reads it.
+    (writeShellApplication {
+      name = "jscpd-check";
+      text = ''
+        version=5.0.15
+        baseline='**/.git/**,**/.claude/**,**/report/**,**/docs/superpowers/plans/**,**/node_modules/**,**/pnpm-lock.yaml,**/Package.resolved,**/go.sum'
+
+        usage() {
+          cat <<EOF
+        Usage: jscpd-check [--prose] [--waive GLOB]... [PATH]
+
+        Measure copy-paste duplication under PATH (default: the current directory)
+        with jscpd $version and the fleet's baseline ignore list, and print jscpd's
+        report: every clone, then duplicated lines and tokens per format.
+
+        It measures; it does not judge. There is no threshold, and the exit status
+        is always 0: this command cannot fail a script or a hook. When it took no
+        measurement — a usage error, no npx, jscpd failing, zero files analysed —
+        stderr says so. Nothing should gate on it: a fleet-wide threshold either
+        stops nothing or turns red on unrelated growth.
+
+        Options:
+          --prose        Markdown only, and a clone from 50 tokens and 1 line: the
+                         short repeated passage that the code setting (100 tokens,
+                         jscpd's 5 lines) is too coarse to report.
+          --waive GLOB   Also ignore files matching GLOB; repeat for more. For files
+                         alike by construction:
+                           canon   --waive 'keymap-drawer/**'
+                           chord   --waive 'config.schema.json' --waive 'docs/schema/**'
+          -h, --help     Show this help.
+
+        One PATH at a time: where two PATHs overlap, jscpd pairs a file with itself.
+
+        jscpd analyses nothing, and calls that success, when the PATH as typed runs
+        through an ignored name (.claude/, report/, node_modules/ — cd into such a
+        directory and run without a PATH), when every file it finds there is
+        excluded (the ignore list, a waiver, .gitignore), or when nothing there is
+        in a format jscpd reads.
+
+        A jscpd config in the current directory (.jscpd.json, package.json) is not
+        read.
+
+        What --prose cannot see:
+          - a paraphrase — only near-verbatim repetition is a clone;
+          - one text in two languages;
+          - and below about 50 tokens, table syntax and stock phrases outnumber the
+            real repetition.
+
+        The baseline's reasons, and why this is not a gate:
+          https://github.com/akira-toriyama/.github/blob/main/docs/jscpd-adoption.md
+        EOF
+        }
+
+        # Every way out is exit 0. `|| true`: with stderr closed the echo fails,
+        # and that must not become the exit status.
+        no_measurement() {
+          echo "jscpd-check: $1 — no measurement was taken" >&2 || true
+          exit 0
+        }
+        # errexit is injected by writeShellApplication; without this it is a
+        # non-zero way out for any step nobody expected to fail.
+        set -o errtrace
+        trap 'no_measurement "an internal step failed at line $LINENO"' ERR
+
+        prose=0
+        ignore=$baseline
+        paths=()
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            -h | --help)
+              usage || true
+              exit 0
+              ;;
+            --prose) prose=1 ;;
+            --waive)
+              [ $# -ge 2 ] && [ -n "$2" ] || no_measurement "--waive needs a GLOB"
+              case "$2" in
+                -*) no_measurement "--waive needs a GLOB, got '$2'" ;;
+                *,*) no_measurement "a GLOB cannot contain a comma (jscpd splits its ignore list on them); pass --waive once per pattern" ;;
+              esac
+              ignore="$ignore,$2"
+              shift
+              ;;
+            --)
+              shift
+              paths+=("$@")
+              break
+              ;;
+            -*) no_measurement "unknown option '$1' (see --help)" ;;
+            *) paths+=("$1") ;;
+          esac
+          shift
+        done
+        [ ''${#paths[@]} -le 1 ] || no_measurement "one PATH at a time (where two overlap, jscpd pairs a file with itself)"
+        # `-`, not `:-`: an empty PATH (an unset variable, quoted) is an error,
+        # not the current directory.
+        path="''${paths[0]-.}"
+        [ -e "$path" ] || no_measurement "no such path: '$path'"
+        command -v npx >/dev/null 2>&1 || no_measurement "npx is not on PATH (node comes from mise)"
+
+        tmp="$(mktemp -d)" || no_measurement "could not create a temporary directory"
+        # `|| true`: a failed cleanup must not reach the ERR trap and call a
+        # printed measurement none.
+        trap 'rm -rf "$tmp" || true' EXIT
+        args=(--config ${pkgs.writeText "jscpd-check-no-config.json" "{}\n"}
+          --ignore "$ignore" --no-tips --reporters "console,json" --output "$tmp")
+        if [ "$prose" -eq 1 ]; then
+          args+=(--min-tokens 50 --min-lines 1 --format markdown)
+        else
+          args+=(--min-tokens 100)
+        fi
+        if [ ! -t 1 ] || [ -n "''${NO_COLOR:-}" ]; then
+          args+=(--no-colors)
+        fi
+
+        rc=0
+        npx --yes "jscpd@$version" "''${args[@]}" -- "$path" >"$tmp/out" || rc=$?
+        # Minus the json reporter's line: it names a file that is gone when
+        # this script exits. On a terminal the line opens with a colour code.
+        esc=$'\033'
+        sed "/^\(''${esc}\[[0-9;]*m\)*JSON report saved to /d" "$tmp/out" || cat "$tmp/out" || true
+        [ "$rc" -eq 0 ] || no_measurement "npx jscpd@$version exited $rc"
+        files="$(${pkgs.jq}/bin/jq -r '.statistics.total.sources' "$tmp/jscpd-report.json" 2>/dev/null || true)"
+        case "$files" in
+          0) no_measurement "jscpd analysed 0 files (the PATH as typed runs through an ignored name, every file there is excluded, or nothing there is in a format jscpd reads — see --help)" ;;
+          "" | null) no_measurement "jscpd left no statistics, so whether it scanned anything is unknown" ;;
+        esac
+        exit 0
+      '';
+    })
   ];
 }
