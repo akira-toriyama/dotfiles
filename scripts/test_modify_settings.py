@@ -37,6 +37,14 @@ FANOUT_GUARD = "$HOME/.local/bin/claude-fanout-cwd-guard"
 BASH_CWD_GUARD = "$HOME/.local/bin/claude-bash-cwd-guard"
 EPIC_GUARD = "$HOME/.local/bin/claude-epic-guard"
 LIST_TABLE_NOTE = "$HOME/.local/bin/claude-list-table-note"
+WO_DELETE_ALLOW = "Bash(git-wo-delete:*)"
+REF_DELETE_ASKS = [
+    "Bash(git *push * --delete *)",
+    "Bash(git *push --delete *)",
+    "Bash(git *push * -d *)",
+    "Bash(git *push -d *)",
+    "Bash(git *push * :**)",
+]
 
 
 def jq_only_path() -> str:
@@ -98,6 +106,7 @@ class FailSafe(unittest.TestCase):
             {"hooks": {"PreToolUse": 7}},
             {"hooks": []},
             {"permissions": {"allow": "Bash(rg:*)"}},
+            {"permissions": {"ask": "Bash(rg:*)"}},
             {"permissions": []},
         ]
         for shape in shapes:
@@ -119,6 +128,11 @@ class NeverLoses(unittest.TestCase):
         got = json.loads(run(json.dumps(given)).stdout)
         for entry in given["permissions"]["allow"]:
             self.assertIn(entry, got["permissions"]["allow"])
+
+    def test_an_existing_ask_entry_survives(self) -> None:
+        given = {"permissions": {"ask": ["Bash(gh release delete:*)"]}}
+        got = json.loads(run(json.dumps(given)).stdout)
+        self.assertIn("Bash(gh release delete:*)", got["permissions"]["ask"])
 
     def test_a_deny_list_is_untouched(self) -> None:
         given = {"permissions": {"deny": ["Bash(rm:*)"]}}
@@ -216,6 +230,21 @@ class Seeds(unittest.TestCase):
             entries, [{"hooks": [{"type": "command", "command": LIST_TABLE_NOTE}]}]
         )
 
+    def test_a_remote_ref_deletion_is_allowed_only_through_git_wo_delete(self) -> None:
+        """An allow rule on `git push origin --delete wo/*` also matched a tag
+        that followed the `wo/` ref, and the classifier let a tag deletion pass
+        in 4 of 6 calls (both measured 2026-11-30). So the only allow is the
+        command that checks the names itself, and no `git push` rule is one."""
+        allow = json.loads(run("{}").stdout)["permissions"]["allow"]
+        self.assertIn(WO_DELETE_ALLOW, allow)
+        self.assertEqual([entry for entry in allow if "push" in entry], [])
+
+    def test_every_git_push_deletion_spelling_asks(self) -> None:
+        """The colon rule ends in `:**`: written `:*` it is read as the old
+        prefix syntax and matched nothing (measured)."""
+        ask = json.loads(run("{}").stdout)["permissions"]["ask"]
+        self.assertEqual(ask, REF_DELETE_ASKS)
+
     def test_home_stays_literal(self) -> None:
         """hook の command は Claude が実行時に展開する。生成時に展開すると
         別マシンへ配ったときに他人の $HOME が焼き込まれる。"""
@@ -260,8 +289,10 @@ class Idempotent(unittest.TestCase):
         self.assertEqual(commands(got, "UserPromptSubmit").count(LIST_TABLE_NOTE), 1)
 
     def test_allow_entries_are_not_duplicated(self) -> None:
-        allow = json.loads(run(run("{}").stdout).stdout)["permissions"]["allow"]
-        self.assertEqual(len(allow), len(set(allow)))
+        permissions = json.loads(run(run("{}").stdout).stdout)["permissions"]
+        for key in ("allow", "ask"):
+            with self.subTest(key=key):
+                self.assertEqual(len(permissions[key]), len(set(permissions[key])))
 
     # 「live の ~/.claude/settings.json が既に不動点である」ことは **ここでは
     # 検査しない**。それは script の契約ではなくこのマシンの状態で、seed 対象の

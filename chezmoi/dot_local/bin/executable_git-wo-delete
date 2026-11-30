@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# git-wo-delete — delete landed feature branches (wo/<topic>) from origin.
+#
+# The one remote-ref deletion a Claude session runs without a dialog: the
+# permission rules seeded by modify_settings.json (step 14) allow this command
+# and ask about every `git push` spelling that deletes a remote ref. The rules
+# cannot draw that line on `git push` itself — an ask rule outranks an allow
+# rule and a pattern has no negation, so "ask unless the ref is wo/…" is not
+# writable there. The line is drawn here instead:
+#   - every name must be `wo/<topic>`; one bad name refuses the whole call
+#     before anything is sent.
+#   - the push names `refs/heads/wo/…`, so a tag is out of reach whatever it
+#     is called.
+#   - every name must exist on origin, and the push is atomic: all the named
+#     branches go, or none.
+# Do not add a flag that widens the prefix, the remote or the ref namespace:
+# the allow rule covers every argument this command takes.
+#
+# Whether a branch has landed is the caller's judgment — a squash merge leaves
+# no ancestry to check, and a branch parked in a bundle has no PR. What this
+# prints is the way back: one `<sha> <name>` line per deleted branch, and
+# `git push origin <sha>:refs/heads/<name>` restores one while the commit is
+# still in a clone.
+#
+# Exit: 0 deleted (or previewed) / 1 origin refused, or a name is not on
+# origin / 2 usage.
+#
+# Owned by dotfiles (chezmoi → ~/.local/bin/git-wo-delete).
+# Tests: scripts/test_git_wo_delete.py (unittest, CI).
+set -u
+
+usage() {
+  cat <<'EOF'
+usage: git-wo-delete [--dry-run] wo/<topic>...
+
+Delete feature branches from origin. Every name must start with wo/ and exist
+on origin; one that does not refuses the whole call. Prints "<sha> <name>" for
+each branch it deleted.
+
+  --dry-run   print what would be deleted and delete nothing
+  -h, --help  show this help
+EOF
+}
+
+dry_run=0
+names=()
+for arg in "$@"; do
+  case $arg in
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  --dry-run) dry_run=1 ;;
+  -*)
+    printf 'git-wo-delete: unknown option: %s\n' "$arg" >&2
+    exit 2
+    ;;
+  *) names+=("$arg") ;;
+  esac
+done
+
+if [ "${#names[@]}" -eq 0 ]; then
+  usage >&2
+  exit 2
+fi
+
+refs=()
+for name in "${names[@]}"; do
+  if [[ ! $name =~ ^wo/[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] ||
+    ! git check-ref-format "refs/heads/$name" 2>/dev/null; then
+    printf 'git-wo-delete: not a wo/<topic> branch name: %s (nothing deleted)\n' "$name" >&2
+    exit 2
+  fi
+  refs+=("refs/heads/$name")
+done
+
+if ! listing=$(git ls-remote origin "${refs[@]}" 2>&1); then
+  printf 'git-wo-delete: cannot read origin: %s\n' "$listing" >&2
+  exit 1
+fi
+
+rows=()
+missing=()
+for name in "${names[@]}"; do
+  sha=$(printf '%s\n' "$listing" | awk -v ref="refs/heads/$name" '$2 == ref { print $1; exit }')
+  if [ -n "$sha" ]; then
+    rows+=("$sha $name")
+  else
+    missing+=("$name")
+  fi
+done
+
+if [ "${#missing[@]}" -gt 0 ]; then
+  printf 'git-wo-delete: not on origin: %s (nothing deleted)\n' "${missing[*]}" >&2
+  exit 1
+fi
+
+if [ "$dry_run" -eq 1 ]; then
+  printf 'would delete %s\n' "${rows[@]}"
+  exit 0
+fi
+
+if ! out=$(git push --quiet --atomic origin --delete "${refs[@]}" 2>&1); then
+  printf 'git-wo-delete: origin refused the deletion (nothing deleted): %s\n' "$out" >&2
+  exit 1
+fi
+
+printf '%s\n' "${rows[@]}"

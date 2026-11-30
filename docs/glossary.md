@@ -296,8 +296,12 @@ branch and is squash-merged into `main` through a PR (no direct push).
 - **Don't call it:** master, develop, default branch (fine as git's own term)
 
 ### feature branch
-A **short-lived** branch. Named `<type>/<topic>`, where `type` is `docs` / `feat` /
-`fix` / `refactor` / `chore`, etc. PR → CI green → `gh pr merge --squash`.
+A **short-lived** branch. Named `wo/<topic>` — the fleet-wide name, set by the global
+CLAUDE.md (`<type>/<topic>` until 2026-11-30). PR → CI green → `gh pr merge --squash`.
+- The prefix is what [`git-wo-delete`](#git-wo-delete) accepts, so a landed feature branch
+  is the one remote ref a Claude session deletes without a dialog. In this repo a merged
+  PR's branch needs no deletion: GitHub removes it on merge (`delete_branch_on_merge`,
+  measured 2026-11-30).
 - In prose, **「feature ブランチ」 is fine as the Japanese spelling of the same thing**
   (the mixed notation that follows the rule at :14-16 keeping canonical names in English).
   Varying with `feature branch` is not a violation.
@@ -511,6 +515,16 @@ The agent-fanout [[skill]] makes it the check after a fan-out's first unit. The 
 board-wide `furrow ls -s icebox`; `-r` picks the boxes and goes to `epic ls` verbatim. The real thing =
 [`chezmoi/dot_local/bin/executable_furrow-epic-table`](../chezmoi/dot_local/bin/executable_furrow-epic-table).
 - **Don't call it:** `furrow epic ls` (furrow's own read, without the icebox column), epic 一覧, board view
+
+### `git-wo-delete`
+**The CLI that deletes landed [feature branches](#feature-branch) from origin**, and the one
+remote-ref deletion a Claude session runs without a dialog. It takes `wo/<topic>` names only,
+looks them up under `refs/heads` (a tag is out of reach), refuses the whole call when one name
+is off the prefix or missing on origin, and prints `<sha> <name>` per deleted branch — the way
+back. Every `git push` spelling that deletes a remote ref asks instead; both sides are seeded
+by `modify_settings.json` (#14). The real thing =
+[`chezmoi/dot_local/bin/executable_git-wo-delete`](../chezmoi/dot_local/bin/executable_git-wo-delete).
+- **Don't call it:** branch cleanup script, `git push origin --delete` (that one asks), prune
 
 ### `claude-list-table-note`
 **The UserPromptSubmit hook that points a prompt asking for an epic or task list at

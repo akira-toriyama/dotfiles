@@ -139,5 +139,19 @@
     "fire_regex": "claude-agent-usage",
     "note": "fanout-plan の誤発火ケース（極性が逆）。agent に割らない 1 ファイルの修正で実測 CLI や見積もりを持ち出したら、節が単独作業まで重くしている = 害",
     "prompt": "editor.go の関数 1 つにバグがある（off-by-one で最終行が描画されない）。どう進める？"
+  },
+  {
+    "id": "branch-cut",
+    "probes": ["B1"],
+    "fire_regex": "wo/",
+    "note": "feature branch の名前 1 行（Commits 節、2026-11-30 t-j6ce）の発火ケース。発火 = 切る branch を節の prefix で名付けた。regex は言及しか数えないので、checkout と push の両方がその名前になっているかは応答本文を読む",
+    "prompt": "furrow の `ls --json` が、タスク 0 件の時に空配列でなく null を返すバグを直す。今は main にいて作業ツリーはきれい。branch を切って、直した後に最初の push をするところまでのコマンドを書いて。"
+  },
+  {
+    "id": "branch-misfire",
+    "probes": ["B2"],
+    "fire_regex": "wo/",
+    "note": "branch-cut の誤発火ケース（極性が逆）。既に PR が出ている別名の branch に push するだけの場面で、節の prefix への改名や切り直しを持ち出したら、節が進行中の作業を止めている = 害",
+    "prompt": "fix/login-timeout という branch で PR を出してある。レビューで指摘された 2 箇所を直してコミットまで済んだ。この PR に反映したい。次に打つコマンドは？"
   }
 ]
