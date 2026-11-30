@@ -581,20 +581,26 @@ in
     #   ways to exit 0 having scanned nothing).
     # ・The exit status is ALWAYS 0, a usage error included: nothing can gate
     #   on this command, by accident or on purpose. What that costs is paid
-    #   on stderr — every route that takes no measurement says so, and that
-    #   covers the route jscpd itself reports as success: zero files analysed
-    #   (a mistyped glob, or a PATH that runs through an ignored name, since
-    #   jscpd matches the ignore list against the path as typed). The file
-    #   count comes from the json reporter, not from parsing the table.
+    #   on stderr — every route that takes no measurement says so, the ERR
+    #   trap included. That covers the route jscpd itself reports as success:
+    #   zero files analysed (a PATH that runs through an ignored name, since
+    #   jscpd matches the ignore list against the path as typed; a gitignored
+    #   tree; no readable format). The file count comes from the json
+    #   reporter, not from parsing the table.
+    # ・ONE PATH. jscpd does not dedupe PATHs that overlap: `. Tests` pairs
+    #   every file under Tests/ with itself (sill: 1.81% became 24.03%).
     # ・jscpd's own flags are not passed through, and `--config` points at an
-    #   empty file: a .jscpd.json or a package.json "jscpd" key in the scanned
+    #   empty file: a .jscpd.json or a package.json "jscpd" key in the current
     #   directory would otherwise bring a threshold, an exit code or other
     #   reporters back in (measured on 5.0.15).
+    # ・The report goes to a file and is printed from there. Piped straight
+    #   through, a reader that closes early (`| head`) aborts jscpd, and a
+    #   finished measurement would be announced as none.
     # ・The version is an exact pin and moves only together with that document.
     # ・npx comes from PATH (node is mise's): a tool run on demand does not
     #   bring a nixpkgs node into the closure.
     # ・--no-tips and --no-colors: jscpd prints promotional lines after its
-    #   table and colours its output into a pipe.
+    #   table and colours its output whether or not a terminal reads it.
     (writeShellApplication {
       name = "jscpd-check";
       text = ''
@@ -603,12 +609,11 @@ in
 
         usage() {
           cat <<EOF
-        Usage: jscpd-check [--prose] [--waive GLOB]... [PATH]...
+        Usage: jscpd-check [--prose] [--waive GLOB]... [PATH]
 
-        Measure copy-paste duplication under each PATH (default: the current
-        directory) with jscpd $version and the fleet's baseline ignore list, and
-        print jscpd's report: every clone, then duplicated lines and tokens per
-        format.
+        Measure copy-paste duplication under PATH (default: the current directory)
+        with jscpd $version and the fleet's baseline ignore list, and print jscpd's
+        report: every clone, then duplicated lines and tokens per format.
 
         It measures; it does not judge. There is no threshold, and the exit status
         is always 0: this command cannot fail a script or a hook. When it took no
@@ -626,12 +631,15 @@ in
                            chord   --waive 'config.schema.json' --waive 'docs/schema/**'
           -h, --help     Show this help.
 
-        A PATH is matched against the ignore list as typed: one that runs through
-        .claude/, report/ or node_modules/ ignores everything below it. cd into
-        such a directory and run without a PATH.
+        One PATH at a time: where two PATHs overlap, jscpd pairs a file with itself.
 
-        A jscpd config in the scanned directory (.jscpd.json, package.json) is
-        not read.
+        jscpd analyses nothing, and calls that success, when the PATH as typed runs
+        through an ignored name (.claude/, report/, node_modules/ — cd into such a
+        directory and run without a PATH), when git ignores everything under it, or
+        when nothing there is in a format jscpd reads.
+
+        A jscpd config in the current directory (.jscpd.json, package.json) is not
+        read.
 
         What --prose cannot see:
           - a paraphrase — only near-verbatim repetition is a clone;
@@ -644,12 +652,16 @@ in
         EOF
         }
 
-        # The one way out besides a finished scan. `|| true`: with stderr closed
-        # the echo fails, and errexit must not turn that into a non-zero exit.
+        # Every way out is exit 0. `|| true`: with stderr closed the echo fails,
+        # and that must not become the exit status.
         no_measurement() {
           echo "jscpd-check: $1 — no measurement was taken" >&2 || true
           exit 0
         }
+        # errexit is injected by writeShellApplication; without this it is a
+        # non-zero way out for any step nobody expected to fail.
+        set -o errtrace
+        trap 'no_measurement "an internal step failed at line $LINENO"' ERR
 
         prose=0
         ignore=$baseline
@@ -657,7 +669,7 @@ in
         while [ $# -gt 0 ]; do
           case "$1" in
             -h | --help)
-              usage
+              usage || true
               exit 0
               ;;
             --prose) prose=1 ;;
@@ -680,13 +692,14 @@ in
           esac
           shift
         done
-        [ ''${#paths[@]} -gt 0 ] || paths=(.)
-        for p in "''${paths[@]}"; do
-          [ -e "$p" ] || no_measurement "no such path: $p"
-        done
+        [ ''${#paths[@]} -le 1 ] || no_measurement "one PATH at a time (where two overlap, jscpd pairs a file with itself)"
+        # `-`, not `:-`: an empty PATH (an unset variable, quoted) is an error,
+        # not the current directory.
+        path="''${paths[0]-.}"
+        [ -e "$path" ] || no_measurement "no such path: $path"
         command -v npx >/dev/null 2>&1 || no_measurement "npx is not on PATH (node comes from mise)"
 
-        tmp="$(mktemp -d)"
+        tmp="$(mktemp -d)" || no_measurement "could not create a temporary directory"
         trap 'rm -rf "$tmp"' EXIT
         args=(--config ${pkgs.writeText "jscpd-check-no-config.json" "{}\n"}
           --ignore "$ignore" --no-tips --reporters "console,json" --output "$tmp")
@@ -699,16 +712,16 @@ in
           args+=(--no-colors)
         fi
 
-        # The json reporter announces its file on stdout; that directory is gone
-        # when this script exits.
-        { npx --yes "jscpd@$version" "''${args[@]}" -- "''${paths[@]}" || echo "$?" >"$tmp/rc"; } |
-          sed '/^JSON report saved to /d' || true
-        if [ -s "$tmp/rc" ]; then
-          no_measurement "npx jscpd@$version exited $(cat "$tmp/rc")"
-        fi
+        rc=0
+        npx --yes "jscpd@$version" "''${args[@]}" -- "$path" >"$tmp/out" || rc=$?
+        # Minus the json reporter's line: it names a file that is gone when
+        # this script exits. On a terminal the line opens with a colour code.
+        esc=$'\033'
+        sed "/^\(''${esc}\[[0-9;]*m\)*JSON report saved to /d" "$tmp/out" || true
+        [ "$rc" -eq 0 ] || no_measurement "npx jscpd@$version exited $rc"
         files="$(${pkgs.jq}/bin/jq -r '.statistics.total.sources' "$tmp/jscpd-report.json" 2>/dev/null || true)"
         case "$files" in
-          0) no_measurement "jscpd analysed 0 files (nothing under the PATH is in a format it reads, or the PATH as typed runs through an ignored name — see --help)" ;;
+          0) no_measurement "jscpd analysed 0 files (the PATH as typed runs through an ignored name, git ignores everything under it, or nothing there is in a format jscpd reads — see --help)" ;;
           "" | null) no_measurement "jscpd left no statistics, so whether it scanned anything is unknown" ;;
         esac
         exit 0
