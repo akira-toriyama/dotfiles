@@ -171,15 +171,15 @@ Canon for operating rules = projects/CLAUDE.md (canon map).
 ## Model operations (facts here have no canon — this is their primary home)
 
 Default = latest Opus (`opus[1m]` alias) + effort xhigh. ultracode is manual
-every session (a permanent setting is impossible by Claude Code design). No
-concrete version IDs in settings or in this document (a pin has drifted from
-reality). Claude cannot switch the main-loop model, and no mechanism detects
-difficulty and switches it automatically.
+every session (Claude Code allows no permanent setting). No concrete version IDs
+in settings or in this document (a pin has drifted from reality). Claude cannot
+switch the main-loop model, and nothing detects difficulty and switches it.
 
 - **Division of labor**: latest Opus = main loop, parallel sweeps, review,
-  verification / Sonnet = mechanical subagents (`effort: low`) / Fable = solo
-  deep thinking only, via `fable-architect` (no fan-out — the harness refuses
-  the Agent path).
+  verification / Sonnet = mechanical subagents (`effort: low`) / Fable (top
+  tier) = only solo deep thinking via `fable-architect` and the top-tier
+  review of the deliverable-prose skill via `prose-reviewer` (no fan-out — the
+  harness refuses the Agent path).
 - **Fable quota**: not a separate bucket — it draws on the same pool as the
   overall Weekly. Invariant: `Fable% ≥ Weekly%`. Target: reach 100% of the
   Fable weekly quota in about 4 days (do not pace it evenly; front-loading is
@@ -193,8 +193,7 @@ difficulty and switches it automatically.
 - In Fable sessions, never let subagents inherit the default model (state it
   explicitly: exploration = `sonnet` + low / verification = `opus`. Left
   unstated, Plan and general-purpose silently inherit Fable — measured
-  2026-08-19; Explore and the rest do not). Verification and review always sit
-  on the Opus side.
+  2026-08-19; Explore and the rest do not).
 
 # For repositories outside akira-toriyama
 
