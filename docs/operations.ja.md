@@ -1,6 +1,6 @@
 <!--
 この文書は operations.md（英語・正本）の和訳です。人間向け。
-最新とは限りません — 基準: 英語版 @ 3f150e6。
+最新とは限りません — 基準: 英語版 @ f7709b4。
 同時更新はしない — 人間の指示があった時に、基準 commit からの差分を訳して基準を進める。
 -->
 
@@ -42,11 +42,11 @@ chezmoi status      # クリーン（差分なし）を確認
 # ⑤ ここから git 側（source を main に刻む）。chezmoi 側とは独立した工程。
 cd "$(ghq root)/github.com/akira-toriyama/dotfiles"
 git status
-git checkout -b chore/sync-chord-config
+git checkout -b wo/sync-chord-config
 git add chezmoi/dot_config/chord/private_config.toml
 glyph lint --range origin/main..HEAD   # push 前に必ず
 git commit -m ":memo:(chord) sync the chord config into the chezmoi source"
-git push -u origin chore/sync-chord-config   # pre-push フックが chezmoi verify で乖離を警告（warn-only、§5.11）
+git push -u origin wo/sync-chord-config   # pre-push フックが chezmoi verify で乖離を警告（warn-only、§5.11）
 gh pr create --title "..." --body "..."
 gh pr merge --auto --squash
 ```
@@ -95,11 +95,11 @@ nix flake check --no-build
 nix run nix-darwin#darwin-rebuild -- build --flake .#default --impure
 
 # 6. PR
-git checkout -b feat/add-foo-cask
+git checkout -b wo/add-foo-cask
 git add system/modules/homebrew.nix
 glyph lint --range origin/main..HEAD   # push 前に必ず
 git commit -m ":sparkles:(homebrew) declare the foo cask"
-git push -u origin feat/add-foo-cask
+git push -u origin wo/add-foo-cask
 gh pr create
 # CI の "Verify casks installed" が cask 名のタイポを検知
 
@@ -191,7 +191,7 @@ brew uninstall --cask foo
 # 2. darwin-rebuild switch で自動的に消える
 ```
 
-`homebrew.onActivation.cleanup = "zap"` に切り替えれば未宣言の brew/cask を自動 uninstall。**現状は `"none"` 据え置き**（フェーズ 4 残りを宣言化してからユーザー確認の上で切り替える方針、[CLAUDE.md「既知の落とし穴」節](../CLAUDE.md#known-pitfalls-do-not-attempt-a-fix-without-reading)）。
+`homebrew.onActivation.cleanup` を `"zap"` に切り替えれば未宣言の brew/cask を自動 uninstall。**現状は `"none"` 据え置き**（フェーズ 4 残りを宣言化してからユーザー確認の上で切り替える方針、[CLAUDE.md「既知の落とし穴」節](../CLAUDE.md#known-pitfalls-do-not-attempt-a-fix-without-reading)）。
 
 ### 5.2 darwin-rebuild rollback
 
@@ -251,7 +251,7 @@ sudo -v && sh -c "$(curl -fsLS https://raw.githubusercontent.com/akira-toriyama/
 
 [CLAUDE.md「シークレット取扱」節](../CLAUDE.md#secret-handling-you-must) より:
 
-- 平文を `print / log / echo / コミット / template リテラル` しない
+- 平文は決して `print / log / echo / commit` せず、template にリテラルとして書き込むこともしない
 - chezmoi template で参照: `{{ onepasswordRead "op://Vault/Item/field" }}`
 - shell から参照: `$(op read "op://...")` / `$(gh auth token)` / `$ENV_VAR`
 - ファイルとして置く場合は `private_*`（権限 600）または `encrypted_*`（age/gpg）接頭辞必須
@@ -482,9 +482,8 @@ azooKey の「いい感じ変換」（変換中 Ctrl+S）をローカルブリ�
   `bodies/assets/` へ）。実例: 2026-07-27 に `plans/` の 4 本を整理し、生きている 2 本は
   `furrow attach` で t-8qqz / t-j8ek に移送、完了 2 本は削除した。
 - **memory の slug は必ず `MEMORY.md` の索引から link されていること。** 索引に載らない
-  memory は次のセッションで読まれず、書いた事実が静かに消える。`claude-maint` の
-  月次レーンは memory を見ていない（skills / commands / agents のみ）ので、
-  ここは今のところ**散文頼み**。
+  memory は次のセッションで読まれず、書いた事実が静かに消える。
+  これを機械的にチェックするものは無いので、ここは今のところ**散文頼み**。
 
 ### 5.15 Tart VM 検証（リハーサルのループと、何をもって合格とするか）
 

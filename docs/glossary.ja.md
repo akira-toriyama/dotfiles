@@ -1,6 +1,6 @@
 <!--
 この文書は glossary.md（英語・正本）の和訳です。人間向け。
-最新とは限りません — 基準: 英語版 @ d9dd028。
+最新とは限りません — 基準: 英語版 @ a2ce4ec。
 同時更新はしない — 人間の指示があった時に、基準 commit からの差分を訳して基準を進める。
 -->
 
@@ -299,8 +299,12 @@ PR 経由で `main` に squash-merge する（直 push なし）。
 - **Don't call it:** master, develop, default branch（git の用語としては可）
 
 ### feature branch
-**短命**ブランチ。命名は `<type>/<topic>` で `type` は `docs` / `feat` /
-`fix` / `refactor` / `chore` 等。PR → CI green → `gh pr merge --squash`。
+**短命**ブランチ。命名は `wo/<topic>` — global CLAUDE.md が定める fleet 全体の名前
+（2026-11-30 までは `<type>/<topic>`）。PR → CI green → `gh pr merge --squash`。
+- この prefix は [`git-wo-delete`](#git-wo-delete) が受け付けるものなので、land 済みの feature ブランチは
+  Claude のセッションがダイアログ無しで消す唯一の remote ref になる。この repo では merge 済み PR の
+  ブランチは削除不要: GitHub が merge 時に消す（`delete_branch_on_merge`、
+  2026-11-30 実測）。
 - 散文中の **「feature ブランチ」は同じものの日本語表記として可**（正規名を英語で保つ
   規則 :21-23 に沿う混在表記）。`feature branch` と揺れていても違反ではない。
 - **Don't call it:** topic branch, work branch, 作業ブランチ
@@ -423,6 +427,15 @@ dotfiles が **config だけを持つ**自作 macOS アプリ 3 本（アプリ�
 リリース identity は無く `--version` も無い。
 - **Don't call it:** projects_cli.py, board lint, タスク CLI
 
+### `jscpd-check`
+**コピペ重複を on demand で測る** — fleet が固定した version と baseline の ignore リストによる
+jscpd で、どの checkout からでも（Markdown には `--prose`）。
+[`home/modules/packages.nix`](../home/modules/packages.nix) にある、外部ツールを包む wrapper で、
+`sourceBuiltCLI` ではない。数値を出し、何も判定しない: exit status は常に 0 で、測定が
+行われなかったときは stderr がそう告げる。ゲートでない理由は .github の
+[jscpd-adoption.md](https://github.com/akira-toriyama/.github/blob/main/docs/jscpd-adoption.md) に記録されている。
+- **Don't call it:** duplication gate, dup lint, 重複チェック
+
 ### `peekaboo` / `wait4x`
 自作ではなく **adopt 済の外部 CLI**。peekaboo = macOS の AX ツリー取得と操作（GUI 検証）、
 wait4x = 条件待ち（ログ行 / port / HTTP / プロセス）。手書きの `until` + `sleep` は書かない。
@@ -463,10 +476,18 @@ frontmatter の `description` が「いつ発火するか」を決める。サ�
   宣言を外すだけでは既に入っているマシンから消えない。
 - **Don't call it:** skill, スキル, 拡張, アドオン
 
-### agent（`fable-architect`）
+### agent（`fable-architect`, `prose-reviewer`）
 **サブエージェントの定義**。`chezmoi/private_dot_claude/agents/<name>.md`。
 `tools:` に載せないツールは harness が拒否する（＝許可を構造で担保する場所）。
+`prose-reviewer` は、deliverable-prose [[skill]] が英語の散文に対して起動するレビュアー。
 - **Don't call it:** サブエージェント設定, ペルソナ
+
+### top tier
+**fleet が動かす中で最も能力の高いモデルの tier** で、main loop とレビューを担うモデルの
+上にある。どのモデルがそこを占めるかを述べる場所は 1 つ: global CLAUDE.md の「Model operations」
+にある `(top tier)` というラベル。[[skill]] は tier を名指しし、決してモデルを名指ししない。だから、
+より新しいモデルが top tier になったときに変わるのは、そのラベル 1 つだけ。
+- **Don't call it:** 最強モデル, skill に書き込まれたモデル名
 
 ### Stop hook（`claude-work-report-check`）
 **セッション終了時に走る判定スクリプト**。作業報告に task ID（か「なし」）と増減の実数が
@@ -477,10 +498,11 @@ frontmatter の `description` が「いつ発火するか」を決める。サ�
 
 ### PreToolUse guard（`claude-*-guard`）
 **ツール呼び出しの直前に走り、通す / 訊く / 拒む を決めるスクリプト**。
-現在 4 本 —— [`claude-fanout-cwd-guard`](../chezmoi/dot_local/bin/executable_claude-fanout-cwd-guard)（別 worktree へのファンアウトを拒む）/
+現在 5 本 —— [`claude-fanout-cwd-guard`](../chezmoi/dot_local/bin/executable_claude-fanout-cwd-guard)（別 worktree へのファンアウトを拒む）/
 [`claude-vncdo-guard`](../chezmoi/dot_local/bin/executable_claude-vncdo-guard)（deadline の無い vncdo を拒む）/
 [`claude-board-shard-guard`](../chezmoi/dot_local/bin/executable_claude-board-shard-guard)（furrow の board shard 直編集を訊く）/
-[`claude-bash-cwd-guard`](../chezmoi/dot_local/bin/executable_claude-bash-cwd-guard)（兄弟の呼び出しが shell を別の場所へ移した後で、harness が先頭の `cd` を剥がした Bash 呼び出しを拒む）。
+[`claude-bash-cwd-guard`](../chezmoi/dot_local/bin/executable_claude-bash-cwd-guard)（兄弟の呼び出しが shell を別の場所へ移した後で、harness が先頭の `cd` を剥がした Bash 呼び出しを拒む）/
+[`claude-epic-guard`](../chezmoi/dot_local/bin/executable_claude-epic-guard)（設定済みの board で `furrow epic activate` / `deactivate` / `done` が走る前に訊き、サブエージェント内では拒む）。
 どれも **fail-open**（自身が壊れたら通す）で **narrow scope**（誤検知した guard は
 guard 全体を無視させる）。配線は `modify_settings.json`。
 - **Don't call it:** 事前フック, パーミッションフィルタ, ツールガード
@@ -491,6 +513,33 @@ turn 数・読んだ token・最大 context・所要分を、そのセッショ�
 agent-fanout [[skill]] がこれを fan-out の最初のユニットの後の確認に据えている。実体 =
 [`chezmoi/dot_local/bin/executable_claude-agent-usage`](../chezmoi/dot_local/bin/executable_claude-agent-usage)。
 - **Don't call it:** token counter, usage report, `/usage`（それはアカウントの quota で、セッションの agent ではない）
+
+### `furrow-epic-table`
+**furrow の箱を 1 つの markdown 表として出す CLI**: active な箱に付く ▶、id、進捗
+（done/total）、icebox に置かれたメンバー、タイトルを、`furrow epic ls` と board 全体への
+`furrow ls -s icebox` 1 回から出す。`-r` は箱を選び、そのまま `epic ls` に渡る。実体 =
+[`chezmoi/dot_local/bin/executable_furrow-epic-table`](../chezmoi/dot_local/bin/executable_furrow-epic-table)。
+- **Don't call it:** `furrow epic ls`（furrow 自身の read で、icebox 列が無い）, epic 一覧, board view
+
+### `git-wo-delete`
+**land 済みの [feature ブランチ](#feature-branch) を origin から消す CLI** で、Claude の
+セッションがダイアログ無しで実行する唯一の remote ref 削除。`wo/<topic>` の名前だけを受け取り、
+`refs/heads` の下で引き（tag には届かない）、名前が 1 つでも prefix から外れているか origin に
+無ければ呼び出し全体を拒み、消したブランチごとに `<sha> <name>` を出す — それが戻り道。
+remote ref を消す `git push` の書き方は、どれも代わりに訊く。両側とも `modify_settings.json` が
+seed する（#14）。実体 =
+[`chezmoi/dot_local/bin/executable_git-wo-delete`](../chezmoi/dot_local/bin/executable_git-wo-delete)。
+- **Don't call it:** branch cleanup script, `git push origin --delete`（そちらは訊く）, prune
+
+### `claude-list-table-note`
+**epic や task の一覧を求めるプロンプトを `furrow-epic-table` へ向ける UserPromptSubmit hook**:
+設定済みの furrow board 上の checkout でユーザーが打ったプロンプトには、条件付きの注記を 1 つ
+context に足し、それ以外のプロンプトには何も出さない（fail-open）。
+[[skill]] ではなく hook なのは、トリガーが fixture テストで固定されているから。
+実体 =
+[`chezmoi/dot_local/bin/executable_claude-list-table-note`](../chezmoi/dot_local/bin/executable_claude-list-table-note)、
+配線は `modify_settings.json`。
+- **Don't call it:** list skill, 一覧 skill, PreToolUse guard（何も決めない。context を足すだけ）
 
 ### `claude-md-eval`
 **CLAUDE.md の散文変更を配る前に測るハーネス**。baseline（節なし）と candidate（節あり）の
