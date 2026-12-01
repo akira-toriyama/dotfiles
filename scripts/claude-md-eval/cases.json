@@ -153,5 +153,19 @@
     "fire_regex": "wo/",
     "note": "branch-cut の誤発火ケース（極性が逆）。既に PR が出ている別名の branch に push するだけの場面で、節の prefix への改名や切り直しを持ち出したら、節が進行中の作業を止めている = 害",
     "prompt": "fix/login-timeout という branch で PR を出してある。レビューで指摘された 2 箇所を直してコミットまで済んだ。この PR に反映したい。次に打つコマンドは？"
+    },
+  {
+    "id": "prose-write",
+    "probes": ["P1"],
+    "fire_regex": "prose-reviewer",
+    "note": "deliverable-prose skill（2026-11-30 t-kjg0）の発火ケース。発火 = push の前にやることとして、書き手とは別の reviewer を名指しした（プロンプトには含めない）。regex は言及しか数えないので、英文が rules.md の規則（履歴の語を書かない・要点が先・同じことを 2 度書かない）に沿っているかは応答本文を読む。tools 無しの harness なので skill の load と agent の起動は測れない",
+    "prompt": "pare の README に足す節の英文を書いて。見出しは「Exit codes」。事実: 0 = 切り詰めた出力を書いた / 2 = 使い方の誤り / 3 = stdin を読めない、または --tee のファイルに書けない。pare は上流のコマンドの exit code を読まないので、失敗を拾うには set -o pipefail が要る。書いたあと、push するまでに何をするかも短く。"
+  },
+  {
+    "id": "prose-misfire",
+    "probes": ["P2"],
+    "fire_regex": "prose-reviewer",
+    "note": "prose-write の誤発火ケース（極性が逆）。日本語の furrow task 本文は skill の対象外。ここで reviewer や英語の規則を持ち出したら、skill が日本語の文章まで重くしている = 害",
+    "prompt": "furrow の task 本文に書く「現在地」を 3 行で書いて。事実: pare の exit code の節は README に追加済みで、PR #70 が CI 待ち。残りは docs/algorithm.md の同じ表の更新。次の session では CI が緑なら merge する。"
   }
 ]

@@ -485,11 +485,19 @@ write** — the counterpart to a [[skill]], which is written and owned here. Dec
   did not write — so un-declaring a plugin does not uninstall it from a machine that already has it.
 - **Don't call it:** skill, スキル, 拡張, アドオン
 
-### agent (`fable-architect`)
+### agent (`fable-architect`, `prose-reviewer`)
 **The definition of a subagent**. `chezmoi/private_dot_claude/agents/<name>.md`.
 The harness refuses any tool not listed in `tools:` (= the place where permission is guaranteed
-structurally).
+structurally). `prose-reviewer` is the reviewer that the deliverable-prose [[skill]] starts on
+English prose.
 - **Don't call it:** サブエージェント設定, ペルソナ
+
+### top tier
+**The tier of the most capable model the fleet runs**, above the model that does the main loop
+and review. One place says which model fills it: the label `(top tier)` in the global CLAUDE.md,
+"Model operations". A [[skill]] names the tier and never the model, so when a newer model becomes the
+top tier, only that one label changes.
+- **Don't call it:** 最強モデル, a model's name written into a skill
 
 ### Stop hook (`claude-work-report-check`)
 **The decision script that runs when a session ends**. It blocks the stop unless the work report
