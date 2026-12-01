@@ -1,6 +1,6 @@
 <!--
 この文書は reproduction-architecture.md（英語・正本）の和訳です。人間向け。
-最新とは限りません — 基準: 英語版 @ 1a2be8c。
+最新とは限りません — 基準: 英語版 @ ee41a17。
 同時更新はしない — 人間の指示があった時に、基準 commit からの差分を訳して基準を進める。
 -->
 
@@ -50,7 +50,7 @@ dotfiles/                       # 1リポジトリに flake と chezmoi 源を�
 ├── system/                     # nix-darwin
 │   ├── hosts/generic.nix       #   マシン別エントリ
 │   └── modules/                #   homebrew.nix / defaults.nix / power.nix /
-│                               #   launchd-drift.nix / claude-maint.nix / zmk-log.nix
+│                               #   launchd-drift.nix / zmk-log.nix
 ├── home/                       # home-manager
 │   └── modules/                #   zsh.nix / git.nix / packages.nix / mise.nix /
 │                               #   chezmoi.nix / furrow.nix

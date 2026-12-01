@@ -1,6 +1,6 @@
 <!--
 この文書は CLAUDE.md（英語・正本 — ~/.claude/CLAUDE.md の source）の和訳です。人間向け。
-最新とは限りません — 基準: 英語版 @ d9dd028。
+最新とは限りません — 基準: 英語版 @ a2ce4ec。
 同時更新はしない — 人間の指示があった時に、基準 commit からの差分を訳して基準を進める。
 -->
 
@@ -73,8 +73,9 @@
   だけ。迷ったら icebox — 消去ではなく `furrow set <id> -s backlog` で戻せる）。
   ユーザーが明示的に依頼した起票はこの既定の対象外。
 - 指示が無ければ `furrow brief`（= next の先頭; active な epic が無ければ
-  意図的に空）から着手し、選んだものを 1 行で報告。**active epic の切替は
-  リクエストによる — `furrow epic activate` を決して自分から実行しない。**
+  意図的に空）から着手し、選んだものを 1 行で報告。**active epic の切替と
+  epic を閉じることは人間の決定 — Claude は申請する（epic-ops skill）;
+  `furrow epic activate|deactivate|done` が走る前に hook が人間に訊く。**
   質問・状況共有・相談への返答を GO の合図と読まない。
 - 予約箱 epic が全 repo に常設: `mandate` = 人間の命令 / `parking-lot` =
   ゴール外の受け皿 / `requests` = **別 repo への要望はここへ** / `upstream` =
@@ -155,17 +156,20 @@
 - **push 前に `glyph lint --range origin/main..HEAD`**（push 後に CI で落ちると
   往復が 1 回無駄になる — 実際にあった）。
 - subject と body は英語; 日本語訳は付けない。
+- feature ブランチ = `wo/<topic>`; `git-wo-delete wo/<topic>` は origin 上の land 済みのものを消す。
 
 ## モデル運用（ここの事実は正典を持たない — ここが一次の置き場）
 
 既定 = 最新 Opus（`opus[1m]` alias）+ effort xhigh。ultracode は毎セッション
-手動（恒久設定は Claude Code の設計上不可能）。設定にもこの文書にも具体的な
+手動（Claude Code は恒久設定を許さない）。設定にもこの文書にも具体的な
 version ID は書かない（pin が現実から乖離したことがある）。Claude は main-loop
-のモデルを切り替えられず、難易度を検知して自動で切り替える機構も無い。
+のモデルを切り替えられず、難易度を検知して切り替えるものも無い。
 
 - **分担**: 最新 Opus = main loop・並列スイープ・レビュー・検証 / Sonnet =
-  機械的なサブエージェント（`effort: low`）/ Fable = 単独の深い思考のみ、
-  `fable-architect` 経由（fan-out 無し — harness が Agent 経路を拒否する）。
+  機械的なサブエージェント（`effort: low`）/ Fable（top tier）=
+  `fable-architect` 経由の単独の深い思考と、deliverable-prose skill の
+  `prose-reviewer` 経由の top tier のレビューのみ（fan-out 無し — harness が
+  Agent 経路を拒否する）。
 - **Fable quota**: 別枠ではない — 全体の Weekly と同じプールから引く。
   不変条件: `Fable% ≥ Weekly%`。目標: Fable の週次 quota を約 4 日で 100% に
   到達させる（均等にペース配分しない; 前倒しは可）。尽きたら Opus で粘る —
@@ -178,7 +182,7 @@ version ID は書かない（pin が現実から乖離したことがある）�
 - Fable セッションでは、サブエージェントに既定モデルを決して継承させない
   （明示する: 探索 = `sonnet` + low / 検証 = `opus`。無指定のままだと Plan と
   general-purpose は黙って Fable を継承する — 2026-08-19 実測; Explore ほかは
-  継承しない）。検証とレビューは常に Opus 側にある。
+  継承しない）。
 
 # akira-toriyama 外の repo 向け
 

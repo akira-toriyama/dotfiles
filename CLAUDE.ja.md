@@ -1,6 +1,6 @@
 <!--
 この文書は CLAUDE.md（英語・正本）の和訳です。人間向け。
-最新とは限りません — 基準: 英語版 @ fd98806。
+最新とは限りません — 基準: 英語版 @ a7dd8f9。
 同時更新はしない — 人間の指示があった時に、基準 commit からの差分を訳して基準を進める。
 -->
 
@@ -74,11 +74,12 @@ flowchart TD
 - リポジトリ運用ファイル（`README.md` `install.sh` `docs/` `.github/` `CLAUDE.md` 等）は `chezmoi/` の**外**にあるため `$HOME` に適用されない。
 - `chezmoi/` 配下のスクリプトは `executable_` 接頭辞で +x を再現（**CI で強制**）。
 - 例外的に `run_*` / `modify_*` と `.chezmoiscripts/` 配下は chezmoi 自身が実行するので接頭辞不要。
+- **スクリプト言語: Python 既定** — 3.13、stdlib のみ、`unittest`、`scripts/` に置く。shell は mise の Python 3.13 を保証できない場所のためのもの: `install.sh`、chezmoi `run_*` スクリプト、`chezmoi/dot_local/bin/` 配下の hook、`.githooks/`、`system/modules/scripts/` 配下の launchd スクリプト、Nix 埋め込みの wrapper。そのリストは下限であって習慣ではない — **迷ったら Python**。shell を選んだら、その `set` 行は [docs/scripts-inventory.md](docs/scripts-inventory.md) に従う。
 
 ## GitHub / CI
 
 - **`main` は唯一の永続ブランチ**（2026-05-27 に `rebuild` を統合・削除。CI も main へ単発）。作業は短命な feature ブランチを切り、**PR 経由で `main` に squash-merge** する（直 push はしない）。
-- **フロー**: `git checkout -b <type>/<topic>` → 論理単位で commit → `git push -u origin <branch>` → `gh pr create` → CI green → `gh pr merge --squash`（`--auto` 可）。実例は [docs/operations.md](docs/operations.md)。
+- **フロー**: `git checkout -b wo/<topic>` → 論理単位で commit → `git push -u origin <branch>` → `gh pr create` → CI green → `gh pr merge --squash`（`--auto` 可）。実例は [docs/operations.md](docs/operations.md)。
 - **コミットメッセージは gitmoji-driven**（`<:gitmoji:>[(<scope>)]<sigil> <subject>`。sigil が version signal を担い gitmoji は何も決めない。Conventional の `<type>` 語は退役済み）。規約の正本は .github の [CONTRIBUTING.md](https://github.com/akira-toriyama/.github/blob/main/CONTRIBUTING.md)（[docs/commit-convention.md](docs/commit-convention.md) は fleet 配布のポインタ・機械検査 = `glyph lint`）。**push 前に `glyph lint --range origin/main..HEAD`**（履歴には退役形式の commit が残っているので `git log` を手本にしない）。
 - **CI ジョブ（[.github/workflows/ci.yml](.github/workflows/ci.yml)、push と PR でトリガー）**:
   - `nix flake check --no-build` — Nix の型/eval 検査（Linux runner）
