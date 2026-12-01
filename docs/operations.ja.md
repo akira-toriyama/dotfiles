@@ -191,7 +191,7 @@ brew uninstall --cask foo
 # 2. darwin-rebuild switch で自動的に消える
 ```
 
-`homebrew.onActivation.cleanup = "zap"` に切り替えれば未宣言の brew/cask を自動 uninstall。**現状は `"none"` 据え置き**（フェーズ 4 残りを宣言化してからユーザー確認の上で切り替える方針、[CLAUDE.md「既知の落とし穴」節](../CLAUDE.md#known-pitfalls-do-not-attempt-a-fix-without-reading)）。
+`homebrew.onActivation.cleanup` を `"zap"` に切り替えれば未宣言の brew/cask を自動 uninstall。**現状は `"none"` 据え置き**（フェーズ 4 残りを宣言化してからユーザー確認の上で切り替える方針、[CLAUDE.md「既知の落とし穴」節](../CLAUDE.md#known-pitfalls-do-not-attempt-a-fix-without-reading)）。
 
 ### 5.2 darwin-rebuild rollback
 
@@ -251,7 +251,7 @@ sudo -v && sh -c "$(curl -fsLS https://raw.githubusercontent.com/akira-toriyama/
 
 [CLAUDE.md「シークレット取扱」節](../CLAUDE.md#secret-handling-you-must) より:
 
-- 平文を `print / log / echo / コミット / template リテラル` しない
+- 平文は決して `print / log / echo / commit` せず、template にリテラルとして書き込むこともしない
 - chezmoi template で参照: `{{ onepasswordRead "op://Vault/Item/field" }}`
 - shell から参照: `$(op read "op://...")` / `$(gh auth token)` / `$ENV_VAR`
 - ファイルとして置く場合は `private_*`（権限 600）または `encrypted_*`（age/gpg）接頭辞必須
