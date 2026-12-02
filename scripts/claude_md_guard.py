@@ -33,9 +33,13 @@ GLOSSARY = "docs/glossary.md"
 SKILLS_DIR = "chezmoi/private_dot_claude/skills/"
 SETTINGS = "chezmoi/private_dot_claude/modify_settings.json"
 
-# 2026-07-28 の 0 ベース着地 10,180 bytes + 約 13% の余裕。上げる時は「何を足す
-# 価値が余裕分を上回るか」を PR で言えること（黙って上げるならこのゲートは無意味）。
-SIZE_LIMIT_BYTES = 11_500
+# 2026-07-28: the zero-based rewrite landed at 10,180 bytes, and the limit
+# added about 13% (11,500). 2026-12-02: 11,700, for the `bin` item of the
+# Workflow section (projects t-021m). The user decided on 2026-12-01 (projects
+# t-jyj1) that the item lives in this file, because a code repo's session
+# reads no other board rule. Raise the limit only in a PR that says what the
+# addition is worth; a silent raise makes this gate meaningless.
+SIZE_LIMIT_BYTES = 11_700
 
 # 版付き model ID（alias の "opus[1m]" や素の "fable" は通る）。
 MODEL_ID_RE = re.compile(r"claude-(?:opus|sonnet|haiku|fable)-[0-9][0-9a-z-]*")

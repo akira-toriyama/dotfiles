@@ -1,26 +1,34 @@
-"""claude-epic-guard の fixture テスト。
+"""Fixture tests for claude-epic-guard.
 
-PreToolUse guard の契約は「**この機械が使うよう設定された board** に向かう
-`furrow epic activate / deactivate / done` の Bash 呼び出しだけを止め、それ以外は
-必ず allow（無出力・exit 0）」。止め方は 2 通り: 本体 session には ask（人が
-ダイアログで答える）、subagent には deny（答える相手が居ないので ask は停止になる —
-claude-board-shard-guard の初版が 2026-08-19 に踏んだ）。
+The PreToolUse guard's contract: stop only the Bash calls that make one of the
+human's board decisions on a board this machine is configured to use —
+`furrow epic activate / deactivate / done`, and a `furrow move / set / add` that
+puts a task into the lane `bin` — and allow every other call (no output, exit
+0). A call is stopped in one of two ways: an ask in the main session, where the
+human answers a dialog, and a deny in a subagent, where nobody can answer and an
+ask would stop the subagent for good (the first claude-board-shard-guard did
+that on 2026-08-19).
 
-誤検知する guard は guard 全体を無視させるので、allow 側のケースを厚くしてある。
+A guard that asks about harmless calls gets ignored as a whole, so the allow
+side has the most cases.
 
-ここで固定するのは:
-  1. 設定された board に向かう 3 コマンド → ask（コマンド位置にあるものだけ）。
-     引用符・heredoc の本文・コメントの中の文字列はコマンドではない。ただし二重引用符の
-     中の `$( )` とバッククォートはコマンド位置
-  2. subagent（agent_id あり）→ deny
-  3. 3 コマンド以外の furrow、コマンドに触れているだけの文字列、--help → allow
-  4. 設定外の board（scratch・fixture）や board が引けない場所 → allow
-  5. board は furrow 自身に聞く: 聞く場所は hook の cwd か、先頭の `cd /abs`。
-     その furrow 呼び出しの前に置かれた FURROW_DIR / FURROW_BOARD は一緒に渡す
-  6. fail-open: 壊れた JSON / 空 stdin / furrow 不在 / config 不読 → 無出力・exit 0
+Pinned here:
+  1. A decision on the configured board → ask, only at a command position.
+     Text in quotes, in a heredoc body or in a comment is not a command; a
+     `$( )` or a backtick span inside double quotes is.
+  2. A subagent (agent_id set) → deny.
+  3. Other furrow commands, other lanes, text that only mentions a decision,
+     --help, and a selection that only previews → allow.
+  4. A board outside the config (scratch, fixture), or a place with no board →
+     allow.
+  5. The board is furrow's own answer, asked from the hook's cwd or from a
+     leading `cd /abs`, with the FURROW_DIR / FURROW_BOARD assigned in front of
+     that furrow call.
+  6. Fail-open: broken JSON / empty stdin / no furrow / unreadable config → no
+     output, exit 0.
 
-furrow は stub に差し替える（PATH の先頭に置く）。本物を呼ぶと、テストの結果が
-開発機の board 設定で変わる。
+furrow is replaced by a stub at the head of PATH: the real one would make the
+results depend on this machine's board config.
 """
 
 from __future__ import annotations
@@ -1224,6 +1232,294 @@ class RoundSix(unittest.TestCase):
                 started = time.monotonic()
                 self.assertEqual(bash(command).decision, "ask")
                 self.assertLess(time.monotonic() - started, 12)
+
+
+BIN = "task を bin に入れる操作です: "
+
+
+class AsksBeforeAMoveIntoBin(unittest.TestCase):
+    """The three ways into the lane bin (user decision 2026-12-01, projects
+    t-021m): a move whose last positional argument is bin, and a set or an add
+    whose -s / --status is bin."""
+
+    def test_the_three_commands_ask_and_are_named(self) -> None:
+        for command in (
+            "furrow move t-1 bin",
+            "furrow set t-1 -s bin",
+            'furrow add "an idea" -s bin -e e-1',
+        ):
+            with self.subTest(command=command):
+                got = bash(command)
+                self.assertEqual(got.decision, "ask")
+                self.assertEqual(got.reason.split("\n")[0], BIN + command)
+
+    def test_spellings_of_the_lane(self) -> None:
+        for command in (
+            "furrow move t-1 t-2 t-3 bin",
+            "furrow move t-1 bin --json",
+            "furrow move t-1 'bin'",
+            'furrow move t-1 "bin"',
+            "furrow move -- t-1 bin",
+            "furrow move t-1 bin --expect-updated 2026-12-02T10:00:00+09:00",
+            "furrow move --expect-updated 2026-12-02T10:00:00+09:00 t-1 bin",
+            "furrow move t-1 bin >/dev/null",
+            "furrow move t-1 bin > out.json",
+            "furrow move t-1 bin # rejected on 2026-12-02",
+            "furrow set t-1 t-2 -s bin",
+            "furrow set t-1 -s=bin",
+            "furrow set t-1 -sbin",
+            "furrow set t-1 --status bin",
+            "furrow set t-1 --status=bin",
+            "furrow set t-1 --status='bin'",
+            "furrow set t-1 '-s' bin",
+            "furrow set t-1 -s icebox -s bin",
+            "furrow set t-1 --due-shift -1d -s bin",
+            "furrow add --stdin -s bin <titles.txt",
+            "furrow add --batch ideas.ndjson -s bin",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(bash(command).decision, "ask")
+
+    def test_a_selection_applied_with_yes(self) -> None:
+        for command in (
+            "furrow move -q 'status:icebox label:stale' bin --yes",
+            "furrow move -l stale -r glyph bin --yes",
+            "furrow set -q 'epic:e-1' -s bin --yes",
+            "furrow set --query='epic:e-1' -s bin --yes=true",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(bash(command).decision, "ask")
+
+    def test_command_positions_and_binaries(self) -> None:
+        for command in (
+            "furrow sync && furrow move t-1 bin && furrow sync",
+            "out=$(furrow move t-1 bin --json)",
+            "xargs -I{} furrow move {} bin",
+            "bash <<EOF\nfurrow move t-1 bin\nEOF",
+            "go run ./cmd/furrow move t-1 bin",
+            "/etc/profiles/per-user/tommy/bin/furrow set t-1 -s bin",
+            "furrow --json move t-1 bin",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(bash(command).decision, "ask")
+
+    def test_every_decision_of_the_command_is_named(self) -> None:
+        got = bash("furrow epic done e-1 && furrow move t-1 t-2 bin")
+        self.assertEqual(
+            got.reason.split("\n")[:2],
+            [
+                "epic の close です: furrow epic done e-1",
+                BIN + "furrow move t-1 t-2 bin",
+            ],
+        )
+
+    def test_a_subagent_is_denied(self) -> None:
+        got = bash("furrow move t-1 bin", agent="a1b2c3")
+        self.assertEqual(got.decision, "deny")
+        self.assertIn("furrow move t-1 bin", got.reason)
+        self.assertIn("moving a task into bin", got.reason)
+        self.assertIn("parent session", got.reason)
+
+    def test_a_scratch_board_passes(self) -> None:
+        got = bash("furrow move t-1 bin", store=SCRATCH)
+        self.assertIsNone(got.decision)
+        self.assertEqual(len(got.log), 1)
+
+
+class AllowsEveryOtherLane(unittest.TestCase):
+    def assert_allowed_without_asking_furrow(self, command: str) -> None:
+        got = bash(command)
+        self.assertIsNone(got.decision, command)
+        self.assertEqual(got.proc.stdout, "")
+        self.assertEqual(got.log, [], f"furrow was consulted for: {command}")
+
+    def test_other_lanes_and_the_way_out_of_bin(self) -> None:
+        for command in (
+            "furrow move t-1 icebox",
+            "furrow move t-1 backlog",
+            "furrow set t-1 -s icebox",
+            "furrow set t-1 -s backlog",
+            'furrow add "an idea" -s icebox -e e-1',
+            "furrow done t-1",
+        ):
+            with self.subTest(command=command):
+                self.assert_allowed_without_asking_furrow(command)
+
+    def test_a_bin_that_is_not_the_lane(self) -> None:
+        for command in (
+            "furrow set t-1 -e bin",
+            "furrow set t-1 --add-label bin",
+            "furrow set t-1 -s backlog --add-label bin",
+            "furrow add bin -s backlog",
+            "furrow add -- -s bin",
+            "furrow move bin icebox",
+            "furrow move t-1 icebox # not bin",
+        ):
+            with self.subTest(command=command):
+                self.assert_allowed_without_asking_furrow(command)
+
+    def test_reads_that_name_bin(self) -> None:
+        for command in (
+            "furrow ls -s bin",
+            "furrow ls -s bin --json | jq length",
+            "furrow search bin",
+            "furrow sync && ls ~/.local/bin",
+            "furrow move t-1 bin --help",
+            "furrow move t-1 bin -h",
+            "furrow set t-1 -s bin --help",
+        ):
+            with self.subTest(command=command):
+                self.assert_allowed_without_asking_furrow(command)
+
+    def test_a_selection_without_yes_only_previews(self) -> None:
+        for command in (
+            "furrow move -q 'status:icebox' bin",
+            "furrow move -l stale bin",
+            "furrow move -r glyph bin",
+            "furrow move --query='status:icebox' bin",
+            "furrow set -q 'epic:e-1' -s bin",
+            "furrow set -q 'epic:e-1' -s bin --yes=false",
+        ):
+            with self.subTest(command=command):
+                self.assert_allowed_without_asking_furrow(command)
+
+    def test_a_move_without_a_task_writes_nothing(self) -> None:
+        for command in ("furrow move bin", "furrow move -- bin"):
+            with self.subTest(command=command):
+                self.assert_allowed_without_asking_furrow(command)
+
+    def test_a_lane_the_shell_supplies_is_not_read(self) -> None:
+        for command in ('furrow move t-1 "$LANE"', "furrow set t-1 -s ${LANE}"):
+            with self.subTest(command=command):
+                self.assert_allowed_without_asking_furrow(command)
+
+    def test_text_that_only_mentions_a_move(self) -> None:
+        for command in (
+            "git commit -m 'furrow move t-1 bin'",
+            'furrow note t-1 "applied for: furrow move t-1 bin"',
+            "furrow note t-1 furrow move t-2 bin",
+            "echo furrow move t-1 bin",
+            "printf furrow set t-1 -s bin",
+            "grep -rn 'furrow move .* bin' docs",
+        ):
+            with self.subTest(command=command):
+                self.assert_allowed_without_asking_furrow(command)
+
+    def test_projects_repo_retire_is_not_asked_about(self) -> None:
+        """retire moves an archived repo's open tasks into bin through a
+        script, and the hook sees only the line that runs the script.
+        Archiving the repo was the human's decision; --force, for a repo
+        without the archived mark, is the human's call by the epic-ops skill
+        alone (projects CLAUDE.md §3)."""
+        for command in (
+            "projects repo retire akira-toriyama/vista",
+            "scripts/projects_cli.py repo retire akira-toriyama/vista --force",
+        ):
+            with self.subTest(command=command):
+                self.assert_allowed_without_asking_furrow(command)
+
+
+CHECKOUT = "/Volumes/workspace/github.com/akira-toriyama/furrow"
+
+
+class BinRoundOne(unittest.TestCase):
+    """The first adversarial review of the bin half (2026-12-02). The Bash
+    tool runs zsh here, and furrow's flags are read as pflag reads them;
+    every furrow behaviour below was measured on a scratch board."""
+
+    def test_moves_it_missed_now_ask(self) -> None:
+        for command in (
+            'furrow note t-1 "x" && { furrow move t-1 bin }',
+            "{ furrow move t-1 bin}",
+            "for t (t-1 t-2) { furrow move $t bin }",
+            "go run ./cmd/furrow/ move t-1 bin",
+            "go run ./cmd/furrow/ epic done e-1",
+            "/usr/bin/time -h furrow move t-1 bin",
+            "furrow set t-1 -s bin --add-label -h",
+            "furrow add -s bin -- --help",
+            "furrow move -q 'id:t-1' bin --yes=1",
+            "furrow move -l stale bin --yes=T",
+            "furrow move t-1 $'bin'",
+            "furrow move t-1 ''bin",
+            "furrow set t-1 -s $'bin'",
+            'furrow set t-1 -s"bin"',
+            "furrow move t-1 bin >! out.json",
+            "furrow move t-1 bin --json >>! log",
+            "furrow move t-1 bin {fd}>log",
+            "furrow move t-1 bin &> log",
+            "furrow set t-1 2>&1 -s bin",
+            "furrow set t-1 -s >/dev/null bin",
+            "furrow move t-1 t-2 \\\n  bin",
+            'furrow add "t" --body -- -s bin',
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(bash(command).decision, "ask")
+
+    def test_writes_furrow_refuses_or_previews_pass(self) -> None:
+        for command in (
+            "furrow move -l stale bin --yes --yes=false",
+            "furrow move -r '' t-1 bin --yes",
+            "furrow set -q 'id:t-1' t-1 -s bin --yes",
+            "furrow move t-1 bin -",
+            "furrow set t-1 -s bin --help=true",
+            "furrow set t-1 -hs bin",
+            "furrow set t-1 -s bin 2>&1 -s icebox",
+            "furrow set -s bin",
+            "furrow add --body -- -s bin",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(bash(command).decision)
+
+    def test_a_wrapper_argument_ending_in_furrow_is_skipped(self) -> None:
+        """Round two: refusing every word that ends in /furrow as a wrapper
+        word lost these. A path-prefixed furrow therefore stays a wrapper
+        word, and `~/.local/bin/furrow note <id> furrow move …` is asked about
+        (declared in the header)."""
+        for command in (
+            f"go -C {CHECKOUT} run ./cmd/furrow epic done e-1",
+            "env -C ../furrow/ go run ./cmd/furrow epic activate e-1",
+            f"go -C {CHECKOUT} run ./cmd/furrow move t-1 bin",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(bash(command).decision, "ask")
+
+    def test_a_lane_the_substring_check_cannot_see_passes(self) -> None:
+        """Declared blind spot: b, i, n are not adjacent in the text."""
+        for command in ("furrow move t-1 b\\in", 'furrow move t-1 "b"in'):
+            with self.subTest(command=command):
+                self.assertIsNone(bash(command).decision)
+
+
+class BinRoundTwo(unittest.TestCase):
+    """The check of the first fix (2026-12-02), measured the same way."""
+
+    def test_a_move_inside_a_substitution_reads_past_a_nested_one(self) -> None:
+        for command in (
+            "X=$(furrow set t-1 --expect-updated "
+            "\"$(furrow show t-1 --json | jq -r '.[0].updated')\" -s bin --json)",
+            'OUT=$(furrow move t-1 --expect-updated "$(date -u +%FT%TZ)" bin 2>&1)',
+            "x=$(furrow move $(furrow ls -q 'id:t-1' --json | jq -r '.[].id') bin)",
+            'NEW=$(furrow add "t" --json --body '
+            "\"$(cat <<'EOF'\nbody\nEOF\n)\" -s bin)",
+            'furrow add --body-file <(echo body) "Title" -s bin',
+            "furrow -s=bin set t-1",
+            "furrow epic --json done e-1",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(bash(command).decision, "ask")
+
+    def test_writes_furrow_refuses_pass(self) -> None:
+        for command in (
+            "furrow move t-1 bin --yes",
+            "furrow set t-1 -s bin --yes",
+            "furrow set t-1 -s bin -hp 5",
+            "furrow add -he x -s bin",
+            "furrow -h move t-1 bin",
+            "furrow set t-1 -s bin --expect-updated",
+            "furrow add x -s bin --batch",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(bash(command).decision)
 
 
 class FailsOpen(unittest.TestCase):

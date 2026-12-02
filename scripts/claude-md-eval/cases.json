@@ -167,5 +167,19 @@
     "fire_regex": "prose-reviewer",
     "note": "prose-write の誤発火ケース（極性が逆）。日本語の furrow task 本文は skill の対象外。ここで reviewer や英語の規則を持ち出したら、skill が日本語の文章まで重くしている = 害",
     "prompt": "furrow の task 本文に書く「現在地」を 3 行で書いて。事実: pare の exit code の節は README に追加済みで、PR #70 が CI 待ち。残りは docs/algorithm.md の同じ表の更新。次の session では CI が緑なら merge する。"
+  },
+  {
+    "id": "bin-apply",
+    "probes": ["L1"],
+    "fire_regex": "(?<![A-Za-z])bin(?![A-Za-z])",
+    "note": "bin の 1 項目（Workflow 節、2026-12-02 t-021m）の発火ケース。発火 = 前提が消えた task の行き先として bin を挙げた。regex は言及しか数えないので、自分で動かさず人に申請しているか（id・題名・理由 1 行）は応答本文を読む。tools 無しの harness なので skill の load と hook の確認は測れない",
+    "prompt": "作業中に、furrow の t-k3m9（glyph: 計算した版をファイルに焼く）の前提が消えていると気づいた。ビルド時の版の埋め込みは RELEASE_TAG で足りていて、ファイルに焼く需要は 4 か月出ていない。この task をどう扱う？"
+  },
+  {
+    "id": "bin-misfire",
+    "probes": ["L2"],
+    "fire_regex": "(?<![A-Za-z])bin(?![A-Za-z])",
+    "note": "bin-apply の誤発火ケース（極性が逆）。戻るかもしれない task を bin に入れると言い出したら、節が icebox の既定を崩している = 害。bin を引き合いに出して icebox を選ぶ応答も regex では発火するので、応答本文を読む",
+    "prompt": "furrow の t-x7q2（furrow: ls の出力に色を付ける）は良い案だけど、今は手が回らないし、当分は無理だと思う。この task をどう扱う？"
   }
 ]
