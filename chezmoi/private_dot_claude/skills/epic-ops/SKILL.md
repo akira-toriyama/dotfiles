@@ -8,8 +8,8 @@ description: Use before proposing to switch the active epic, to close an epic, o
 All three are the human's decisions on every board; Claude applies. The rule
 is enforced by the PreToolUse hook `claude-epic-guard`, not by this page: the
 human answers a dialog showing the exact command before it runs. This page
-holds only what a hook cannot judge — when to apply, and how. What `bin`
-means is projects CLAUDE.md §3.
+holds only what a hook cannot judge — when to apply, and how. projects
+CLAUDE.md §3 says what `bin` means.
 
 | Operation | Command | Claude | Human |
 |---|---|---|---|
@@ -64,7 +64,7 @@ Run it only after the human answers the application. The dialog that follows
 puts the exact command in front of the human; that approval is the decision.
 
 - Before a move into bin, write each task's reason into its body with
-  `furrow note`; `furrow move` and `furrow set` take no note. Then move all
+  `furrow note`; neither `furrow move` nor `furrow set` accepts a note. Then move all
   the tasks with one `furrow move <ids> bin`, so that the dialog comes once.
 - Declined means no. Do not retry, and do not reach the same write another way
   (a script, an alias, another binary).
