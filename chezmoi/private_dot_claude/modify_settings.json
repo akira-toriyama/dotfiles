@@ -116,10 +116,12 @@
 #      is the way out; see its header for the blind spots.
 #  12. a PreToolUse hook that runs claude-epic-guard on Bash calls — ASKS
 #      before `furrow epic activate`, `furrow epic deactivate` or `furrow epic
-#      done` runs against a board this machine is configured to use, and
+#      done` runs against a board this machine is configured to use, or a
+#      `furrow move`, `set` or `add` that puts a task into the lane `bin`, and
 #      DENIES the same call in a subagent (nobody answers a dialog there).
-#      Switching the active epic and closing an epic are the human's
-#      decisions (user decision 2026-11-16, projects t-9cby); the dialog shows
+#      Switching the active epic, closing an epic and moving a task into bin
+#      are the human's decisions (user decisions 2026-11-16, projects t-9cby,
+#      and 2026-12-01, projects t-021m); the dialog shows
 #      the exact command, so approving it is the instruction the rule asks
 #      for, and the rule needs no prose. The board is read from furrow itself
 #      (`furrow board --json`), so scratch boards pass; that read is why the

@@ -69,16 +69,18 @@ Canon for operating rules = projects/CLAUDE.md (canon map).
 - The single source of progress is the task body (no copies in memory or in
   files on a branch). On interruption, update the body's checkboxes and leave
   one line of what you hope the next session does.
-- Default lane for new tasks is `icebox` (backlog or above only when the
-  reason to return fits one line; if torn, icebox — it is not deletion,
-  `furrow set <id> -s backlog` brings it back). Filings the user explicitly
-  asked for are exempt from this default.
+- `icebox` holds what may come back and is the default lane for new tasks
+  (backlog or above only when the reason to return fits one line; if torn,
+  icebox). Filings the user explicitly asked for are exempt from this
+  default.
+- `bin` holds tasks ended without being done, kept with the reason so that
+  nobody rules on the same idea twice. Canon = projects CLAUDE.md §3.
 - Without instructions, start from `furrow brief` (= head of next; it is
   intentionally empty when no epic is active) and report your pick in one
-  line. **Switching the active epic and closing an epic are the human's
-  decisions — Claude applies (epic-ops skill); a hook asks the human before
-  `furrow epic activate|deactivate|done` runs.** Do not read a reply to a
-  question, status share, or consultation as a GO signal.
+  line. **Switching the active epic, closing an epic and moving a task into
+  `bin` are the human's decisions — Claude applies (epic-ops skill), and a
+  hook asks the human before furrow carries one out.** Do not read a reply
+  to a question, status share, or consultation as a GO signal.
 - Reserved box epics exist in every repo: `mandate` = human orders /
   `parking-lot` = catch-all for anything outside the goal / `requests` =
   **wishes toward another repo go here** / `upstream` = **a wait on a

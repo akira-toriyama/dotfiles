@@ -402,6 +402,14 @@ the Tools section of the global CLAUDE.md — here it is only the definition of 
 tracker repo `projects`.
 - **Don't call it:** todo CLI, task tracker, タスクツール／install 版・brew 版
 
+### `bin` (furrow lane)
+**The lane for tasks ended without being done**: the human rejected the task, or its premise is
+gone. A task in `bin` keeps the reason it was ended, so that nobody rules on the same idea twice.
+Moving a task into `bin` is the human's decision, and `claude-epic-guard` asks the human before the move runs. The canonical
+source is projects CLAUDE.md §3. Not the `bin` directory (`~/.local/bin`, deployed from
+`chezmoi/dot_local/bin/`).
+- **Don't call it:** trash, ゴミ箱, discard lane, drop
+
 ### `glyph`
 **The engine of the commit convention** (subject sigil → semver → release notes). lint, semver
 and notes are all glyph.
@@ -513,7 +521,7 @@ Currently five — [`claude-fanout-cwd-guard`](../chezmoi/dot_local/bin/executab
 [`claude-vncdo-guard`](../chezmoi/dot_local/bin/executable_claude-vncdo-guard) (denies vncdo without a deadline) /
 [`claude-board-shard-guard`](../chezmoi/dot_local/bin/executable_claude-board-shard-guard) (asks about direct edits to furrow's board shards) /
 [`claude-bash-cwd-guard`](../chezmoi/dot_local/bin/executable_claude-bash-cwd-guard) (denies a Bash call whose leading `cd` the harness stripped once a sibling call has moved the shell elsewhere) /
-[`claude-epic-guard`](../chezmoi/dot_local/bin/executable_claude-epic-guard) (asks before `furrow epic activate` / `deactivate` / `done` runs on a configured board, and denies it in a subagent).
+[`claude-epic-guard`](../chezmoi/dot_local/bin/executable_claude-epic-guard) (asks before a call on a configured board runs `furrow epic activate` / `deactivate` / `done`, or a `furrow move` / `set` / `add` that puts a task into [`bin`](#bin-furrow-lane), and denies the same call in a subagent).
 All are **fail-open** (if the guard itself breaks, the call goes through) and **narrow scope**
 (a guard that misfires makes the whole set of guards get ignored). The wiring is
 `modify_settings.json`.

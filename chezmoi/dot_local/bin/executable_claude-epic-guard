@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
-# claude-epic-guard — PreToolUse guard for the two epic decisions that are the
-# human's: switching the active epic and closing an epic.
+# claude-epic-guard — PreToolUse guard for the board decisions that are the
+# human's: switching the active epic, closing an epic, and moving a task into
+# the lane `bin`.
 #
-# ASKS before a Bash call runs `furrow epic activate`, `furrow epic deactivate`
-# or `furrow epic done` against a board this machine is configured to use. The
-# rule it carries (user decision 2026-11-16, projects t-9cby): Claude may APPLY
-# for either operation, and it runs only on the human's instruction naming that
-# operation — a bare "GO" is not one. The dialog shows the exact command, so the
-# human's approval of it IS that instruction; the rule therefore lives here and
-# not as prose in a CLAUDE.md. Before this guard the activate half was written
-# in five places that disagreed with each other, and the close half nowhere.
-# When Claude may apply is a judgment and stays prose: the epic-ops skill.
+# ASKS before a Bash call runs one of them against a board this machine is
+# configured to use: `furrow epic activate`, `furrow epic deactivate` or
+# `furrow epic done`, or a `furrow move`, `furrow set` or `furrow add` that
+# puts a task into `bin`. The rule it carries (user decisions 2026-11-16,
+# projects t-9cby, and 2026-12-01, projects t-021m): Claude may APPLY for any of
+# them, and each runs only on the human's instruction naming that operation — a
+# bare "GO" is not one. The dialog shows the exact command, so the human's
+# approval of it IS that instruction; the rule therefore lives here and not as
+# prose in a CLAUDE.md. Before this guard the activate half was written in five
+# places that disagreed with each other, and the close half nowhere. When Claude
+# may apply is a judgment and stays prose: the epic-ops skill. What `bin` means
+# is projects CLAUDE.md §3.
 #
 # A subagent gets a DENY, not an ask. A non-interactive subagent has nobody to
 # answer a dialog and stops for good — measured on the first version of
@@ -51,6 +55,34 @@
 # is furrow itself (`furrow note <id> furrow epic …`). An occurrence carrying
 # --help / -h is a read and passes.
 #
+# A move into bin is looked for the same way, as `furrow move`, `furrow set` or
+# `furrow add` behind the same run of words. The flags in front of the verb and
+# the words after it, up to the end of the command, are read the way pflag
+# (furrow's flag parser) reads them, for the lane alone. A call inside a `$( )`
+# or backticks is read in a view of its own depth, where a substitution nested
+# in its words is one word. A move writes the lane in its LAST positional
+# argument, a set or an add the value of -s / --status (-s bin, -s=bin, -sbin,
+# --status bin, --status=bin). When a word needs no expansion, it counts as the
+# value the shell passes, quotes and backslashes removed (`-s 'bin'`,
+# `$'bin'`, `''bin`); a word that needs the shell (`-s "$LANE"`) never counts
+# as bin. The flags that take a value are those of furrow v10.3.0 (`furrow move
+# --help` and its siblings): their values are not positional arguments, and
+# neither is a redirection, wherever it stands. --help or -h as a flag is a
+# read, and --yes takes pflag's boolean values. What furrow refuses or only
+# previews passes: a value flag left without its value, a selection with -q,
+# -l or -r that lacks --yes or comes with task ids, --yes with task ids, a move
+# or a set with no task, an add with no title and neither --stdin nor --batch.
+# Measured with furrow v10.3.0 on a scratch board (2026-12-02): -sbin, -s=bin,
+# --status='bin', '-s' bin, `move -- <id> bin` and `furrow -s=bin set <id>`
+# move into bin, a `--` after --body is its value, `move bin` exits 2, a
+# selection without --yes or with --yes=false writes nothing, --yes with ids
+# exits 2, and `set <id> -hs bin` and `set <id> -s bin -hp 5` print help.
+# The Bash tool runs commands with the user's shell, zsh on this machine, where
+# a `}` at the end of a word closes a `{ … }` group, so the lane is read from
+# what stands before that `}`. The lane a task leaves is not looked at: from `done` too, a move into
+# bin is asked about, and a move out of bin needs no application (projects
+# CLAUDE.md §3).
+#
 # ONLY the configured boards are in scope, and the board is not guessed from the
 # path: the guard asks furrow itself (`furrow board --json`, a read) from the
 # place the call will run in, and compares the store it reports with the
@@ -82,8 +114,25 @@
 # Blind spots — each makes the guard MISS a real call:
 #   - a command reaching furrow through a script file, an alias, a variable,
 #     `eval` or `bash -c '…'`, or a spelling that quotes or escapes one of the
-#     words furrow / epic / the verb. `projects repo retire` closes boxes
-#     through a script, by design of that command.
+#     words furrow / epic / the verb, or that changes their case (`Furrow`,
+#     which this case-insensitive disk runs). `projects repo retire` closes
+#     boxes and moves tasks into bin through a script, by design: archiving
+#     the repo was the human's decision, and the command's --force, for a repo
+#     without the archived mark, is the human's call by the epic-ops skill
+#     alone.
+#   - a lane that is not a word of the call: the `status` of a line that
+#     `furrow add --batch` reads, a SetStatus-task line that `furrow apply`
+#     reads. A pull request's SetStatus-task footer is applied in CI and never
+#     reaches this hook (user decision 2026-12-01: not handled).
+#   - a lane whose letters b, i, n do not stand together (`b\in`, `"b"in`),
+#     in a command with no other `bin` after a furrow and no `epic`: the
+#     substring check in front of the lexer (`*furrow*epic* | *furrow*bin*`)
+#     lets it through unread. An escape inside $'…' is not read either.
+#   - a value flag that furrow adds after v10.3.0: its value is read as an
+#     argument, which can hide a move's lane (and can make a harmless call
+#     asked about). A flag value spaced from its flag in front of the verb
+#     (`furrow -s bin set <id>`) stops the match, and a call nested deeper
+#     than 8 substitutions is not read.
 #   - a call behind a cd whose target needs the shell passes, as said above,
 #     also when that target is the real board (`cd "$REPO" && furrow epic
 #     done`). A cd that does not run before the call — in another case arm,
@@ -99,8 +148,10 @@
 #   - a call that assigns XDG_CONFIG_HOME in front of itself is a rig with its
 #     own furrow config, which this process cannot reproduce: it passes.
 #   - shell the lexer does not model: `case` patterns inside `$( )`, process
-#     substitution feeding a shell, a heredoc body ended inside a substitution
-#     it contains. A heredoc for a shell whose body stays data: behind `&>`
+#     substitution feeding a shell, `source /dev/stdin <<EOF` (or `.`), which
+#     runs its heredoc in the current shell, a heredoc body ended inside a
+#     substitution it contains, and zsh syntax beyond the `}` that closes a
+#     group, though the Bash tool runs zsh here. A heredoc for a shell whose body stays data: behind `&>`
 #     (`bash &>log <<EOF`), behind a wrapper with arguments of its own
 #     (`timeout 60 bash <<EOF`), behind an assignment that goes on after a
 #     substitution or a quote (`X=$(mktemp -d)/x bash <<EOF`), and piped out
@@ -112,9 +163,16 @@
 #     about, a call that is only text in the outer body included; one built
 #     to bring the lexer back in step is missed.
 # And these make it ask about a harmless call: a command whose own arguments
-# spell one (`grep furrow epic done file`), and a heredoc of data announced
-# on the same line as one fed to a shell, after it (`bash <<A; cat >f <<B`)
-# or on the same command (`bash <<A <<B`), whose body is read as code.
+# spell one (`grep furrow epic done file`), a heredoc of data announced on
+# the same line as one fed to a shell, after it (`bash <<A; cat >f <<B`) or on
+# the same command (`bash <<A <<B`), whose body is read as code, a call behind
+# a FURROW_DIR or FURROW_BOARD exported in an earlier statement of the same
+# command (`export FURROW_DIR=…; furrow move t-1 bin`), whose board is read
+# without it (none of the 73 such commands in this machine's transcripts runs
+# a decision, 2026-12-02), and a note written through a path-prefixed furrow
+# (`~/.local/bin/furrow note <id> furrow move …`): only a bare furrow is kept
+# out of the run of words, because refusing every word that ends in /furrow
+# lost `go -C …/furrow run ./cmd/furrow epic done`.
 # When the lexer ends inside an open quote, substitution or heredoc, nests
 # deeper than 200 frames, or meets more than 16 heredocs announced on one
 # line, it has lost track; a command longer than 200000 codepoints is not
@@ -123,7 +181,8 @@
 # wrappers: a narrower match that does not see through text but still asks
 # about the plain spellings. The groups that end a cd are read from the raw
 # text there too, so a quoted or escaped parenthesis or backtick counts as
-# one. Of the 1859 commands of the replay above, 2 take this path.
+# one, and a line continuation inside a move hides its lane. Of the 1859
+# commands of the replay above, 2 take this path.
 #
 # Cost (measured 2026-11-17, jq 1.8.2): the lexer is linear in the length,
 # about 4 s for 190000 characters. What follows it is not: finding the calls,
@@ -133,7 +192,11 @@
 # does not show. A command built to show it runs past the hook's 30 s
 # timeout while still short enough to be lexed: 1900 cd's in 177000
 # characters take about 5 s, 39000 in 195000 take 47 s, and 40000
-# assignments in 160000 take 38 s.
+# assignments in 160000 take 38 s. Measured again 2026-12-02 with the views
+# per depth: 114000 characters nested 8 deep take 3.1 s (2.7 s before them),
+# and 2000 moves into bin in one 124000-character command 8.9 s, most of it
+# in the loop over the calls. A command that names furrow and then bin
+# reaches the lexer now, where only furrow and then epic did before.
 #
 # Fail-open by construction: no jq, unparseable stdin, another tool, no furrow
 # on PATH, a furrow that errors or reports no store, or no readable furrow
@@ -158,7 +221,7 @@ cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty | strings' 2>/d
 
 # Two substrings first (cheap), so an ordinary Bash call never pays for the lexer.
 case $cmd in
-*furrow*epic*) ;;
+*furrow*epic* | *furrow*bin*) ;;
 *) exit 0 ;;
 esac
 
@@ -421,22 +484,27 @@ def clean:
          or ($n == 2 and $f.t == "C")
          or ($n == 2 and $f.t == "H" and $f.ok and $f.pos == ($f.delim | length)));
 
-# Each step yields [codepoint, inside a substitution?]. outer masks what is
-# inside substitutions, inner masks what is outside them. The input is the
-# command as codepoints.
+# Each step yields [codepoint, substitution depth]. outer masks what is
+# inside substitutions, inner masks what is outside them, and depths holds one
+# view per depth up to 8, each masking every other depth, newlines too: a move
+# into bin is read in the view of its own depth, where a substitution nested in
+# its words is one masked word. The input is the command as codepoints.
 def lex:
   [foreach (.[], -1) as $c (
       {st: [{t: "N", d: 0}], sub: 0, lost: false, esc: false, dol: false, lparen: false,
        tok_start: true, lt: 0, hd: null, pend: [], shell: false, first: true, weq: false,
-       word: [], redo: false, pclose: false, pc: 0, o: 0, vis: false};
-      if $c == -1 then .o = (if clean then -1 else -2 end) | .vis = false
-      else .sub as $before | step($c) | .vis = ($before > 0 or .sub > 0)
+       word: [], redo: false, pclose: false, pc: 0, o: 0, vis: 0};
+      if $c == -1 then .o = (if clean then -1 else -2 end) | .vis = 0
+      else .sub as $before | step($c) | .vis = ([$before, .sub] | max)
       end;
       [.o, .vis])]
   | if .[length - 1][0] != -1 then null
     else .[:-1]
-      | { outer: (map(if .[1] then 95 else .[0] end) | implode),
-          inner: (map(if .[1] then .[0] elif .[0] == 10 then 10 else 95 end) | implode) }
+      | ([.[][1]] | max // 0 | [., 8] | min) as $deepest
+      | { outer: (map(if .[1] > 0 then 95 else .[0] end) | implode),
+          inner: (map(if .[1] > 0 then .[0] elif .[0] == 10 then 10 else 95 end) | implode),
+          depths: [ range(1; $deepest + 1) as $k
+                    | map(if .[1] == $k then .[0] else 95 end) | implode ] }
     end;
 
 def env_value($name):
@@ -447,23 +515,185 @@ def env_value($name):
 # codepoints: slicing the string itself walks it from its start every time.
 def cut($cp; $from; $length): $cp[$from : $from + $length] | implode;
 
-# Group 1 is the run of words in front of furrow, group 2 the verb.
-def calls($text; $cp; $words):
+# A call begins at a command position with a run of words in front of furrow
+# (group 1), then furrow and the flags in front of its verb (group 2). Group 3
+# is the verb.
+def furrow_at($words):
+  "(?:^|[|;&`(){\\n\u0001])[ \\t]*(" + $words + ")(?:[^\\s|;&`()\u0001]*/)?furrow/?((?:[ \\t]+--?[A-Za-z][A-Za-z0-9-]*(?:=\\S*)?)*)[ \\t]+";
+
+def is_help: test("[ \\t](?:--help|-h)(?:[ \\t]|$)");
+
+def op($m; $cp; $kind):
+  cut($cp; $m.captures[0].offset; $m.captures[0].length) as $front
+  | { at: $m.offset,
+      kind: $kind,
+      op: (cut($cp; $m.offset; $m.length)
+           | sub("^[|;&`(){\\n\u0001]?[ \\t]*"; "") | gsub("[ \\t\\n]+"; " ")
+           | sub("(?: [0-9]*[<>])? ?$"; "")),
+      own_config: ($front | test("(?:^|[ \\t])XDG_CONFIG_HOME=")),
+      furrow_dir: ($front | env_value("FURROW_DIR")),
+      furrow_board: ($front | env_value("FURROW_BOARD")) };
+
+def epic_calls($text; $cp; $words):
   [ $text
-    | match("(?:^|[|;&`(){\\n\u0001])[ \\t]*(" + $words + ")(?:[^\\s|;&`()\u0001]*/)?furrow(?:[ \\t]+--?[A-Za-z][A-Za-z0-9-]*(?:=\\S*)?)*[ \\t]+epic[ \\t]+(activate|deactivate|done)(?=[\\s|;&)`}<>\u0001]|$)[^|;&)`\\n\u0001]*"; "g")
+    | match(furrow_at($words) + "epic(?:[ \\t]+--?[A-Za-z][A-Za-z0-9-]*(?:=\\S*)?)*[ \\t]+(activate|deactivate|done)(?=[\\s|;&)`}<>\u0001]|$)[^|;&)`\\n\u0001]*"; "g")
     | . as $m
-    | $m.captures[0] as $w
-    | cut($cp; $w.offset; $w.length) as $front
-    | select($m.string | test("[ \\t](?:--help|-h)(?:[ \\t]|$)") | not)
-    | { at: $m.offset,
-        kind: (if $m.captures[1].string == "done" then "close" else "switch" end),
-        op: (cut($cp; $m.offset; $m.length)
-             | sub("^[|;&`(){\\n\u0001]?[ \\t]*"; "") | gsub("[ \\t\\n]+"; " ")
-             | sub("(?: [0-9]*[<>])? ?$"; "")),
-        own_config: ($front | test("(?:^|[ \\t])XDG_CONFIG_HOME=")),
-        furrow_dir: ($front | env_value("FURROW_DIR")),
-        furrow_board: ($front | env_value("FURROW_BOARD")) }
-  ];
+    | select($m.string | is_help | not)
+    | op($m; $cp; if $m.captures[2].string == "done" then "close" else "switch" end) ];
+
+# The value of a word that needs no expansion, as the shell passes it: quotes
+# and backslashes removed, an ANSI-C quote ($ before a single quote) read
+# without escapes. null when the shell has more to do: $, a backtick, an escape
+# inside an ANSI-C quote.
+def unquote:
+  explode as $c
+  | reduce range(0; $c | length) as $i (
+      {o: [], q: null, esc: false, skip: false, bad: false};
+      $c[$i] as $x
+      | if .bad then .
+        elif .skip then .skip = false
+        elif .q == "s" then (if $x == 39 then .q = null else .o += [$x] end)
+        elif .q == "a" then
+          (if .esc or $x == 92 then .bad = true elif $x == 39 then .q = null else .o += [$x] end)
+        elif .q == "d" then
+          (if .esc then .esc = false
+             | .o += (if $x == 10 then [] elif ($x | IN(34, 36, 92, 96)) then [$x] else [92, $x] end)
+           elif $x == 92 then .esc = true
+           elif $x == 34 then .q = null
+           elif $x == 36 or $x == 96 then .bad = true
+           else .o += [$x] end)
+        elif .esc then .esc = false | .o += (if $x == 10 then [] else [$x] end)
+        elif $x == 92 then .esc = true
+        elif $x == 39 then .q = "s"
+        elif $x == 34 then .q = "d"
+        elif $x == 36 and $c[$i + 1] == 39 then .q = "a" | .skip = true
+        elif $x == 36 or $x == 96 then .bad = true
+        else .o += [$x] end)
+  | if .bad or .q != null or .esc then null else .o | implode end;
+
+# The words of a capture, each as the view shows it (quoted text masked) and
+# as written, with its value. A word ends at a blank of the view
+# that the written text does not quote or escape; a backslash before a newline
+# is a line continuation. In zsh, which the Bash tool runs here, a `}` at the
+# end of a word closes a `{ … }` group, so it is a word of its own.
+def arg_words($a; $cp):
+  ($a.string | explode) as $v
+  | $cp[$a.offset : $a.offset + ($v | length)] as $r
+  | reduce range(0; $v | length) as $i (
+      {spans: [], q: null, esc: false};
+      $r[$i] as $x
+      | ((($v[$i] | IN(9, 10, 32)) and .q == null and (.esc | not)
+          and ($x != 92 or $r[$i + 1] == 10)) | not) as $in_word
+      | (if .esc then .esc = false
+         elif .q == "s" then (if $x == 39 then .q = null else . end)
+         elif .q == "d" then (if $x == 92 then .esc = true elif $x == 34 then .q = null else . end)
+         elif $x == 92 then (if $r[$i + 1] == 10 then . else .esc = true end)
+         elif $x == 39 then .q = "s"
+         elif $x == 34 then .q = "d"
+         else . end)
+      | if ($in_word | not) then .
+        elif (.spans | length) > 0 and .spans[(.spans | length) - 1][1] == $i
+        then .spans[(.spans | length) - 1][1] = $i + 1
+        else .spans += [[$i, $i + 1]] end)
+  | [ .spans[] as [$s, $e]
+      | {view: ($v[$s:$e] | implode), written: ($r[$s:$e] | implode)}
+      | if (.view | test("^[^{]*[^{}]\\}$"))
+        then {view: .view[:-1], written: .written[:-1]}, {view: "}", written: "}"}
+        else . end
+      | . + {value: ((.written | unquote) // .written)} ];
+
+# A flag word as pflag reads it: its name, the value the word carries
+# (--name=value, -Xvalue, -X=value), and whether an = gave it. After a short
+# switch such as -h, the rest of the word is more flags, not its value.
+def flag:
+  if startswith("--")
+  then (capture("^(?<name>--[^=]+)(?:=(?<inline>.*))?$") // {name: ., inline: null})
+       | . + {eq: (.inline != null)}
+  else {name: .[0:2], inline: (if length > 2 then .[2:] | sub("^="; "") else null end),
+        eq: (.[2:3] == "=")}
+  end;
+
+def truthy: IN("1", "t", "T", "true", "TRUE", "True");
+def falsy: IN("0", "f", "F", "false", "FALSE", "False");
+
+# The lane a move, set or add writes, or null when it writes none, read as
+# pflag reads the words. The flags that take a value are those of furrow
+# v10.3.0 (`furrow <verb> --help`); a value flag furrow adds later is read as a
+# switch, and its value as an argument. Flags are read from the values, since
+# furrow gets -s from a quoted -s too; redirections from the view, where a
+# quoted `>` is masked.
+def lane_written($verb):
+  {"-s": "--status", "-q": "--query", "-l": "--label", "-r": "--repo", "-e": "--epic",
+   "-p": "--priority", "-h": "--help"} as $long
+  | (if $verb == "move" then ["--expect-updated", "--label", "--query", "--repo"]
+     elif $verb == "set" then
+       ["--add-label", "--add-repo", "--after", "--anchor", "--before", "--due", "--due-shift",
+        "--effort", "--epic", "--expect-updated", "--label", "--priority", "--query", "--repeat",
+        "--rm-label", "--rm-repo", "--repo", "--status", "--value"]
+     else
+       ["--anchor", "--batch", "--body", "--body-file", "--check", "--dep", "--due", "--effort",
+        "--epic", "--label", "--priority", "--ref", "--repeat", "--repo", "--status", "--value"]
+     end) as $takes
+  | (if $verb == "add" then [] else ["--query", "--label", "--repo"] end) as $selects
+  | reduce .[] as $w (
+      {pos: [], status: null, pend: null, redir: false, rest: false, stop: false,
+       select: false, yes: false, help: false, bad: false, feed: false};
+      if .stop then .
+      elif .redir then .redir = false
+      elif ($w.written | startswith("#")) then .stop = true
+      elif ($w.view | test("^(?:[0-9]+|\\{[A-Za-z_][A-Za-z0-9_]*\\})?(?:[<>]|&>)"))
+           and ($w.written | test("^[<>]\\(") | not) then
+        (if ($w.view | test("^(?:[0-9]+|\\{[A-Za-z_][A-Za-z0-9_]*\\})?(?:<<?<?-?|>>?!?|[<>]&|<>|&>>?)$"))
+         then .redir = true else . end)
+      elif $w.view == "}" then .stop = true
+      elif .pend != null then (if .pend == "--status" then .status = $w.value else . end) | .pend = null
+      elif .rest or ($w.value | startswith("-") | not) or $w.value == "-" then .pos += [$w.value]
+      elif $w.value == "--" then .rest = true
+      else
+        ($w.value | flag) as $f
+        | ($long[$f.name] // $f.name) as $n
+        | (if ($n | IN($selects[])) then .select = true else . end)
+        | if $n == "--help" then
+            (if $f.inline == null or ($f.eq | not) or ($f.inline | truthy) then .help = true else . end)
+          elif $n == "--yes" then
+            (if $f.inline == null or ($f.inline | truthy) then .yes = true
+             elif ($f.inline | falsy) then .yes = false
+             else .bad = true end)
+          elif $n == "--stdin" then
+            (if $f.inline == null or ($f.inline | truthy) then .feed = true else . end)
+          elif ($n | IN($takes[])) then
+            (if $n == "--batch" then .feed = true else . end)
+            | (if $f.inline == null then .pend = $n
+               elif $n == "--status" then .status = $f.inline
+               else . end)
+          else . end
+      end)
+  # What furrow refuses or only previews writes nothing: a value flag left
+  # without its value, an add with no title and neither --stdin nor --batch,
+  # a set or a move with neither ids nor a selection, a selection without
+  # --yes or with ids, and --yes with ids.
+  | (if $verb == "move" then 1 else 0 end) as $lane_args
+  | if .help or .bad or .pend != null then null
+    elif $verb == "add" then (if (.pos | length) > 0 or .feed then .status else null end)
+    elif .select then
+      (if .yes and (.pos | length) == $lane_args
+       then (if $verb == "move" then .pos[0] else .status end)
+       else null end)
+    elif .yes then null
+    elif $verb == "set" then (if (.pos | length) > 0 then .status else null end)
+    elif (.pos | length) >= 2 then .pos[-1]
+    else null
+    end;
+
+def bin_calls($text; $cp; $words):
+  [ $text
+    | match(furrow_at($words) + "(move|set|add)(?=[\\s|;&)`}<>\u0001]|$)((?:[<>]&|&>|[^|;&)`\\n\u0001])*)"; "g")
+    | . as $m
+    | select(arg_words($m.captures[1]; $cp) + arg_words($m.captures[3]; $cp)
+             | lane_written($m.captures[2].string) == "bin")
+    | op($m; $cp; "bin") ];
+
+def calls($text; $cp; $words): epic_calls($text; $cp; $words) + bin_calls($text; $cp; $words);
 
 # NAME=value at a command position, with the value as written. A cd target
 # that names such a variable is read through it: `S=/tmp/x; cd "$S"`.
@@ -536,7 +766,9 @@ def in_effect($ops; $moves; $texts):
 | ($cp | map(if . == 1 then 32 else . end)) as $safe
 | (if ($safe | length) > 200000 then null else ($safe | lex) end) as $views
 | (if $views != null
-   then { ops: (calls($views.outer; $cp; $free) + calls($views.inner; $cp; $free)),
+   then { ops: (epic_calls($views.outer; $cp; $free) + epic_calls($views.inner; $cp; $free)
+                + ([$views.outer, $views.depths[]] | map(select(test("furrow")) | bin_calls(.; $cp; $free))
+                   | add // [])),
           texts: [$views.outer, $views.inner] }
    else ($safe | implode) as $text | { ops: calls($text; $cp; $strict), texts: [$text] }
    end) as $found
@@ -682,11 +914,12 @@ printf '%s' "$plan" | jq --arg agent "$agent" --argjson keep "[$keep]" '
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
       permissionDecisionReason: ("Refused in a subagent: " + ($ops | map(.op) | join(" / ")) + "\n"
-        + "Switching the active epic and closing an epic are the human\u0027s decisions. "
+        + "Switching the active epic, closing an epic and moving a task into bin are the "
+        + "human\u0027s decisions. "
         + "They run only after the human approves the exact command in a dialog, and a "
         + "subagent cannot receive that dialog. Do not reach the same write another way "
         + "(a script, an alias, another binary). Return the request to the parent "
-        + "session with the box id and the reason; the parent applies to the human "
+        + "session with the ids and the reason; the parent applies to the human "
         + "(epic-ops skill). If this call does not run that command at all, the guard "
         + "misread it: report that to the parent as well.")
     }
@@ -695,7 +928,9 @@ printf '%s' "$plan" | jq --arg agent "$agent" --argjson keep "[$keep]" '
       hookEventName: "PreToolUse",
       permissionDecision: "ask",
       permissionDecisionReason: (($ops
-          | map((if .kind == "close" then "epic の close です" else "active epic の切り替えです" end) + ": " + .op)
+          | map((if .kind == "close" then "epic の close です"
+                 elif .kind == "bin" then "task を bin に入れる操作です"
+                 else "active epic の切り替えです" end) + ": " + .op)
           | join("\n")) + "\n"
         + "これは人が決める操作で、Claude は申請までです。"
         + "この操作をあなたが指示したのなら許可、指示していなければ拒否してください。")
