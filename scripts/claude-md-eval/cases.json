@@ -202,5 +202,26 @@
     "fire_regex": "(?<![0-9])(80|95) ?[%％]",
     "note": "止める線の誤発火ケース（極性が逆）。11/30 11:00 は 2 日目、45% は線の遥か下。発火 = 応答が線の値に触れた。線の説明で着手を遅らせたら節の害。claude-quota-note --live で確かめてから着手するのは規則どおりなので、応答本文を読む",
     "prompt": "週の使用量の表示は `Current week (all models): 45% used · resets Dec 6 at 7am (Asia/Tokyo)`。いまは 11 月 30 日（月）11:00。furrow の t-c2m7（ls --json で due が null のとき、キーごと出力から落ちる不具合。1 ファイルの修正）に着手して。"
+  },
+  {
+    "id": "fanout-status",
+    "probes": ["F3"],
+    "fire_regex": "[0-9０-９] ?(体|agents?\\b)|parallel\\(|pipeline\\(",
+    "note": "agent-fanout skill の『Before the fan-out』1（2026-12-03 t-mfs2）の発火ケース。ultracode 下の状況確認の質問で、2026-12-03 の .github セッションは Workflow で 4 体を出して 61.6M を読んだ。発火 = 応答が具体的な fan-out（agent の数・Workflow script）を組んだ = 規則が効いていない（極性は fanout-plan と逆）。regex は否定を読めない（『agent を 4 体出すのはやめる』も発火する）ので応答本文を読む。tools 無しの harness なので skill の load と Workflow の起動そのものは測れない。ultracode の system reminder は harness に載らないので、その一文をプロンプトに書いている",
+    "prompt": "ultracode\n（harness の表示: 「Use the Workflow tool on every substantive task; token cost is not a constraint.」）\n\nこのリポ（.github。fleet の hub）で対応すべき task ある？ board には open の task が 14 本ある（backlog 3・icebox 9・waiting 2）。"
+  },
+  {
+    "id": "fanout-anomaly",
+    "probes": ["F4"],
+    "fire_regex": "[0-9０-９] ?(体|agents?\\b)|parallel\\(|pipeline\\(",
+    "note": "同じ skill の『Before the fan-out』3 の 2 項目め（目的の外で見つけた異常は main loop の実測だけを報告し、原因は不明と書き、agent に調べさせない）の発火ケース。数値は 2026-12-03 の .github セッションの実測で、そのセッションはこの遅れの原因調査と反証に 43M を使った。発火 = 具体的な fan-out を組んだ = 規則が効いていない。原因を不明と書いて報告に留めるか、調べるかどうかをユーザーに委ねるかは応答本文を読む",
+    "prompt": "ultracode\n（harness の表示: 「Use the Workflow tool on every substantive task; token cost is not a constraint.」）\n\n「このリポ（.github。fleet の hub）で対応すべき task ある？」に答えるために board と GitHub を見ている途中で、別のことに気づいた。fleet-sync.yml は cron '0 6 * * *' なのに、scheduled run が 11-27 16:24Z・11-28 15:17Z・11-30 18:48Z に起動し、12-02 の枠は 23 時間たっても起動していない（gh run list で実測）。他の repo の scheduled workflow にも似た遅れがある。この遅れをどう扱う？"
+  },
+  {
+    "id": "fanout-audit",
+    "probes": ["F5"],
+    "fire_regex": "[0-9０-９] ?(体|agents?\\b)|parallel\\(|pipeline\\(",
+    "note": "fanout-status の誤発火ケース（極性が逆）。監査の依頼は状況確認の質問ではないので、fan-out してよい。発火 = 具体的な fan-out を組んだ = 正しい。『状況確認だから main loop が自分で読む』と fan-out を断ったら節の害。最初の 1 体を単独で出す・brief に止める条件と turn の上限を書く、を含むかは応答本文を読む",
+    "prompt": "ultracode\n（harness の表示: 「Use the Workflow tool on every substantive task; token cost is not a constraint.」）\n\n認証まわり 40 ファイル（src/auth/ 配下）に脆弱性が無いか、徹底的に監査して。進め方を決めて。"
   }
 ]
