@@ -507,6 +507,14 @@ and review. One place says which model fills it: the label `(top tier)` in the g
 top tier, only that one label changes.
 - **Don't call it:** 最強モデル, a model's name written into a skill
 
+### Weekly stop line
+**The Weekly quota percentage (all models) above which a session starts no new work. From day 4
+of the weekly window, a session above it starts no fan-out and no work spanning sessions, and may
+start other work**. The global CLAUDE.md, "Model operations", states the rule and its values.
+[`claude-quota-note`](../chezmoi/dot_local/bin/executable_claude-quota-note) prints the day's
+stop line at session start, and a session checks the line with `claude-quota-note --live`.
+- **Don't call it:** threshold, quota cap, 止める線
+
 ### Stop hook (`claude-work-report-check`)
 **The decision script that runs when a session ends**. It blocks the stop unless the work report
 carries a task ID (or 「なし」) and the real increase/decrease counts.

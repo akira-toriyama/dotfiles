@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # claude-quota-note — Claude Code SessionStart hook: put the weekly quota
-# numbers into the opening context.
+# numbers and the day's Weekly stop line into the opening context. Run with
+# --live, it is the live read that the stop line is decided on.
 #
 # WHY: the model-routing invariant (Fable% ≥ Weekly%, global CLAUDE.md
 # 「Model operations」) was the ledger's weakest 📖 — it only fired if the model
@@ -8,8 +9,8 @@
 # cache" into "the numbers are already in front of you" at session start.
 #
 # Output: one line, e.g.
-#   quota: Weekly 62% / Fable 48% (fetched 3h ago) — Fable 遅行（不変条件 Fable% ≥ Weekly% 割れ・委譲の敷居を下げる）
-#   quota: stale — the cached numbers describe a window that reset 2026-09-19T21:59:59Z (fetched 2026-09-17T00:15:12Z); run /usage before deciding delegation
+#   quota: Weekly 62% / Fable 48% (fetched 3h ago) — day 2, stop line 80%: not crossed — Fable 遅行（不変条件 Fable% ≥ Weekly% 割れ・委譲の敷居を下げる）
+#   quota: stale — the cached numbers describe a window that reset 2026-09-19T21:59:59Z (fetched 2026-09-17T00:15:12Z); run claude-quota-note --live before deciding delegation or starting work
 #
 # The numbers are a CACHE: ~/.claude.json holds what Claude Code saw the last
 # time it fetched usage, not a live read. Past the window's resets_at they are
@@ -22,6 +23,23 @@
 # it does not understand. CLAUDE_QUOTA_NOW (epoch seconds) overrides the clock
 # so the fixture tests are deterministic.
 #
+# The stop line mirrors the global CLAUDE.md 「Model operations」, which is its
+# canon (user decision 2026-12-03, projects t-m8aw): change the two together.
+# The day is counted from resets_at − 7 days, not from a weekday in a time
+# zone, so a moved reset moves the days with it; without a parseable
+# resets_at the day is unknown and the clause is left out, never guessed.
+#
+# --live: a headless /usage is a local command — no model request — and it
+# rewrites the cache (measured 2026-11-04 and 2026-12-03, 2–4 s). Its exit
+# code proves nothing: through a dead proxy it still exits 0 and prints the
+# cached numbers as current, leaving fetchedAtMs where it was (measured
+# 2026-12-03), so a read counts as live only when fetchedAtMs moved. With no
+# settings loaded the nested session runs no SessionStart hook (this one
+# included); --strict-mcp-config starts no MCP server; no transcript is
+# written; the fixed working directory leaves one directory under
+# ~/.claude/projects, not one per call. CLAUDE_QUOTA_LIVE_DEADLINE (seconds)
+# exists for the tests.
+#
 # Fail-open: no jq / no file / unexpected schema → print nothing, exit 0
 # (an empty SessionStart contribution is a no-op; breaking session start is
 # never worth a quota reminder — same asymmetry as modify_settings.json).
@@ -33,6 +51,30 @@ set -u
 
 command -v jq >/dev/null 2>&1 || exit 0
 f="${CLAUDE_QUOTA_FILE:-$HOME/.claude.json}"
+
+if [ "${1:-}" = --live ]; then
+  fetched_at() { jq -r '.cachedUsageUtilization.fetchedAtMs // empty' "$f" 2>/dev/null; }
+  before=$(fetched_at)
+  dir="$HOME/.cache/claude-quota-note"
+  mkdir -p "$dir" 2>/dev/null
+  (cd "$dir" 2>/dev/null &&
+    exec claude -p /usage --setting-sources "" --strict-mcp-config \
+      --no-session-persistence --model haiku --max-turns 1 \
+      </dev/null >/dev/null 2>&1) &
+  pid=$!
+  ticks=$((${CLAUDE_QUOTA_LIVE_DEADLINE:-30} * 10))
+  while kill -0 "$pid" 2>/dev/null && [ "$ticks" -gt 0 ]; do
+    sleep 0.1
+    ticks=$((ticks - 1))
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    kill "$pid" 2>/dev/null
+    echo "quota: live read timed out — the line below is the cache"
+  elif ! wait "$pid" || [ "$(fetched_at)" = "$before" ]; then
+    echo "quota: live read failed — the line below is the cache"
+  fi
+fi
+
 [ -r "$f" ] || exit 0
 now="${CLAUDE_QUOTA_NOW:-$(date +%s)}"
 
@@ -59,14 +101,27 @@ line=$(jq -r --argjson now "$now" '
       | if ($reset != null and $now >= $reset) then
           "quota: stale — the cached numbers describe a window that reset \($reset | todate)"
           + (if $fetched != null then " (fetched \($fetched | todate))" else "" end)
-          + "; run /usage before deciding delegation"
+          + "; run claude-quota-note --live before deciding delegation or starting work"
         else
           (if $fetched != null
            then (((($now - $fetched) / 3600) | floor) | if . < 0 then 0 else . end) as $h
                 | " (fetched " + (if $h >= 48 then "\($h / 24 | floor)d" else "\($h)h" end) + " ago)"
            else ""
            end) as $age
-          | "quota: Weekly \($w)% / Fable \($f)%" + $age
+          | (if $reset != null
+             then ((($now - ($reset - 604800)) / 86400) | floor) + 1
+             else null
+             end) as $day
+          | (if ($day != null and $day >= 1)
+             then (if $day <= 3 then 80 else 95 end) as $stop
+                  | " — day \($day), stop line \($stop)%: "
+                    + (if $w <= $stop then "not crossed"
+                       elif $day <= 3 then "crossed (start no new work)"
+                       else "crossed (start no fan-out and no work spanning sessions; small work may start until 100%)"
+                       end)
+             else ""
+             end) as $stopline
+          | "quota: Weekly \($w)% / Fable \($f)%" + $age + $stopline
             + (if $f < $w
                then " — Fable 遅行（不変条件 Fable% ≥ Weekly% 割れ・委譲の敷居を下げる）"
                else " — 不変条件充足（目標: 約 4 日で Fable 週枠 100%）"
