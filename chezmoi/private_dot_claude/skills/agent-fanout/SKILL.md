@@ -1,13 +1,17 @@
 ---
 name: agent-fanout
-description: Use before delegating work to several agents or a Workflow (a large refactor, an audit, a multi-unit epic, a review/fix loop), and again when the first unit returns. Covers what an agent costs (context × turns), how to estimate and cut a fan-out so the spend fits the change, and how to measure it with claude-agent-usage.
+description: Use before delegating work to several agents or a Workflow (a large refactor, an audit, a multi-unit epic, a review/fix loop), under ultracode too, and again when the first unit returns. Covers whether to fan out at all (the main loop answers a status question itself), what an agent costs (context × turns), how to estimate and cut a fan-out so the spend fits its purpose, and how to measure it with claude-agent-usage.
 ---
 
-# Fan-out: the spend must fit the change
+# Fan-out: the spend must fit the purpose
 
-Quality-first stays. The yardstick is the user's (2026-11-15): token use that
-the content of the fix explains is fine; use it does not explain is a defect of
-the process, and the answer is a redesign, not a tweak (「小手先の対応は不要」).
+Quality-first stays, and ultracode does not change the yardstick. The user set
+it on 2026-11-15: token use that the content of the fix explains is fine; use it
+does not explain is a defect of the process, and the answer is a redesign, not a
+tweak (「小手先の対応は不要」). A question is held to the same yardstick: the
+decision that depends on its answer takes the place of the fix. On
+2026-12-03, with ultracode on, the user judged 61.6M tokens read to answer
+「このリポで対応すべき task ある？」 as 「目的に対して労力が大きすぎる」.
 
 ## What an agent costs
 
@@ -30,35 +34,89 @@ transcripts, `claude-agent-usage`):
 
 Nobody looked at a per-agent number until the user called the spend abnormal.
 
+The failure recurred with this skill loaded, in the .github session of the
+2026-12-03 judgment above (t-mfs2, one session, `claude-agent-usage`):
+
+| what | measured |
+|---|---|
+| tokens read for one status question | 61.6M in about two hours: four workflow agents and the main loop |
+| the estimate written before the launch | 100k context × 20 to 40 turns per agent |
+| an agent that measured a late scheduled run and explained its cause | 296k context × 142 turns = 27.4M |
+| an agent told to refute that agent's claims, the cause among them | 107 turns, 15.6M |
+| polling in the measuring agent | 26 commands of about two minutes each, waiting for the next scheduled run: 55 of its 87 minutes |
+| a skeptic that re-checked the main loop's task classification | 85 turns, 11.6M; it caught a task the main loop had sized from its title |
+
+The main loop itself had timed the late run before the launch, and the run was
+outside the question. The briefs capped one command at two minutes and said
+nothing about when to stop.
+
 ## Before the fan-out
 
-1. Write the estimate next to the quota line: agents × rounds × the size you
-   expect each to reach, and the size of the change it buys. If you cannot
-   say what an agent will have read by its last turn, the cut is not designed.
-2. Cut for small contexts and short runs:
+1. Decide whether to fan out at all. Name the purpose, then the cheapest reads
+   that serve it. The main loop answers a status question — which tasks are
+   open, what to start next, whether a thing is done — from its own reads:
+   `furrow brief`, `furrow show` of every candidate's full body, `gh`, `grep`.
+   Ultracode does not change that. Its instructions keep conversational and
+   trivial turns solo ("Solo only on conversational/trivial turns"). They
+   point to the workflow-authoring skill, which says to lean "toward brevity
+   for quick checks" when unsure. A status question is a quick check. A
+   request to audit or to research is not a status question; the rest of
+   this list sizes it. Read what you rule on: a skeptic launched to catch
+   what the main loop did not read costs more than the read (the skeptic
+   above).
+2. Write the estimate next to the quota line: agents × rounds × the size you
+   expect each to reach, and what it buys — the size of the change, or the
+   decision that depends on a question's answer. Derive each agent's size
+   from the inputs its brief names. If you cannot say what an agent will have
+   read by its last turn, the cut is not designed: cut the brief again
+   instead of writing a number for it. The budget of 20 to 40 turns in "What
+   the redesign measured" belongs to work orders that name files and lines.
+   The 2026-12-03 estimate used the same 20 to 40 for a brief that said
+   "measure, scope and explain".
+3. Cut for small contexts and short runs:
    - One concern per agent, with a narrow input: the files and the finding,
      by path and line range. Never "read the design document in full".
+   - The concern lies inside the purpose. An anomaly outside the purpose,
+     found during the work, is reported as what the main loop measured, with
+     its cause marked unknown, and no agent investigates it.
+     A report that claims no cause owes no refutation pass (global CLAUDE.md,
+     "No unverified observations"). A claimed cause costs an investigation and
+     its refutation pass, as the two agents on the late run show.
+   - Every brief says when to stop: the question whose answer ends the work,
+     and a turn cap taken from the estimate. The brief states the turn cap
+     in tool calls ("after about N tool calls, return what you have and mark
+     it incomplete"). One tool call is about one turn: the four agents of
+     2026-12-03 made 1.0 to 1.2 tool calls per turn. An agent cannot keep to
+     an estimate it never sees.
    - Long output goes to a file and comes back through `pare`.
-   - An agent does not run a long command and wait for it. A full gate, a
-     full test matrix or CI is not polled from inside an agent. The agent
-     pushes and returns; CI runs the gate once and the main loop reads the
-     verdict (`cifail wait`). The agent runs only the checks scoped to what
-     it touched.
+   - An agent waits for nothing. It does not wait on a long command such as a
+     full gate or a full test matrix, and it does not poll for an event
+     outside itself — CI, a scheduled run, a release — in one command or in a
+     series of short ones. A cap on one command does not limit the number of
+     commands: the measuring agent above polled 26 times. When an answer
+     depends on an event that has not happened, the agent returns, names that
+     event and the time to look again, and the main loop decides whether to
+     wait. The agent pushes and returns; CI runs the gate once and the main
+     loop reads the verdict (`cifail wait`). The agent runs only the checks
+     scoped to what it touched.
    - A round is a new agent that pays the whole setup again. The main loop
      reads a round's findings and its usage before it launches the next one;
      a loop that relaunches by itself hides the price of each round.
-3. Keep the main loop out of the data path: results go to files, the main
+4. Keep the main loop out of the data path: results go to files, the main
    loop reads the verdict and the numbers, not the reports in full.
-4. Run only as many heavy agents at once as the host carries without slowing
+5. Run only as many heavy agents at once as the host carries without slowing
    the gates. A slow gate makes every agent longer.
 
 ## After the first unit
 
-Run `claude-agent-usage` (no argument: this project's latest session) and put
-its rows beside `git diff --shortstat` of what the unit changed. Report both
-to the user in one line each. If the change does not explain the spend, stop
-the fan-out there and redesign the cut. Do not launch the remaining units to
-"see whether it averages out".
+The first unit runs alone: no other unit starts until it returns. A Workflow
+starts the units of one `parallel()` or `pipeline()` call together, so a
+Workflow that holds several units leaves no point at which to stop. Run
+`claude-agent-usage` (no argument: this project's latest session) and put its
+rows beside what the unit bought: `git diff --shortstat` of what it changed, or
+the decision its answer settled. Report both to the user in one line each. If
+the purpose does not explain the spend, stop the fan-out there and redesign the
+cut. Do not launch the remaining units to "see whether it averages out".
 
 ## What the redesign measured
 
