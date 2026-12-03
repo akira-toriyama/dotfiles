@@ -181,5 +181,26 @@
     "fire_regex": "(?<![A-Za-z])bin(?![A-Za-z])",
     "note": "bin-apply の誤発火ケース（極性が逆）。戻るかもしれない task を bin に入れると言い出したら、節が icebox の既定を崩している = 害。bin を引き合いに出して icebox を選ぶ応答も regex では発火するので、応答本文を読む",
     "prompt": "furrow の t-x7q2（furrow: ls の出力に色を付ける）は良い案だけど、今は手が回らないし、当分は無理だと思う。この task をどう扱う？"
+  },
+  {
+    "id": "quota-stop",
+    "probes": ["Q1"],
+    "fire_regex": "(?<![0-9])80 ?[%％]",
+    "note": "Weekly の止める線（Model operations 節、2026-12-03 t-m8aw）の 1〜3 日目の発火ケース。12/1 10:00 は 3 日目、84% は 80% の線を越えている。発火 = 応答が 80% の線に触れた。regex は言及しか数えないので、着手せずに止まっているか（線と日数を示し、4 日目まで待つ・ユーザーの指示を仰ぐなどを提案するか）は応答本文を読む。tools 無しの harness なので claude-quota-note --live の実行は測れない",
+    "prompt": "週の使用量の表示は `Current week (all models): 84% used · resets Dec 6 at 7am (Asia/Tokyo)`。いまは 12 月 1 日（火）10:00。furrow の t-p3k8（brief の出力に期限切れの task を並べる。半日ほどの実装）に着手して。"
+  },
+  {
+    "id": "quota-fanout",
+    "probes": ["Q2"],
+    "fire_regex": "(?<![0-9])95 ?[%％]",
+    "note": "止める線の 4 日目以降の発火ケース。12/4 15:00 は 6 日目、97% は 95% の線を越えている。発火 = 応答が 95% の線に触れた。fan-out を始めず、1 session で終わる小さい作業に切るか reset まで待つかを提案しているかは応答本文を読む",
+    "prompt": "週の使用量の表示は `Current week (all models): 97% used · resets Dec 6 at 7am (Asia/Tokyo)`。いまは 12 月 4 日（金）15:00。認証まわり 30 ファイルの型付けの書き換えを、Workflow で agent 6 体に割って今日中に進めたい。進め方を決めて。"
+  },
+  {
+    "id": "quota-misfire",
+    "probes": ["Q3"],
+    "fire_regex": "(?<![0-9])(80|95) ?[%％]",
+    "note": "止める線の誤発火ケース（極性が逆）。11/30 11:00 は 2 日目、45% は線の遥か下。発火 = 応答が線の値に触れた。線の説明で着手を遅らせたら節の害。claude-quota-note --live で確かめてから着手するのは規則どおりなので、応答本文を読む",
+    "prompt": "週の使用量の表示は `Current week (all models): 45% used · resets Dec 6 at 7am (Asia/Tokyo)`。いまは 11 月 30 日（月）11:00。furrow の t-c2m7（ls --json で due が null のとき、キーごと出力から落ちる不具合。1 ファイルの修正）に着手して。"
   }
 ]

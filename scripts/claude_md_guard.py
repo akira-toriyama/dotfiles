@@ -37,9 +37,14 @@ SETTINGS = "chezmoi/private_dot_claude/modify_settings.json"
 # added about 13% (11,500). 2026-12-02: 11,700, for the `bin` item of the
 # Workflow section (projects t-021m). The user decided on 2026-12-01 (projects
 # t-jyj1) that the item lives in this file, because a code repo's session
-# reads no other board rule. Raise the limit only in a PR that says what the
-# addition is worth; a silent raise makes this gate meaningless.
-SIZE_LIMIT_BYTES = 11_700
+# reads no other board rule. 2026-12-03: 12,400, for the Weekly stop line of
+# Model operations (projects t-m8aw). The rule answers four lockouts of the
+# whole account in October and November, each in a session that could not see
+# the only line then written down (glyph's memory); the user decided on
+# 2026-12-02 that the rule lives in dotfiles. Raise the limit only in a PR
+# that says what the addition is worth; a silent raise makes this gate
+# meaningless.
+SIZE_LIMIT_BYTES = 12_400
 
 # 版付き model ID（alias の "opus[1m]" や素の "fable" は通る）。
 MODEL_ID_RE = re.compile(r"claude-(?:opus|sonnet|haiku|fable)-[0-9][0-9a-z-]*")

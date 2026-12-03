@@ -189,6 +189,16 @@ switch the main-loop model, and nothing detects difficulty and switches it.
   outranks "cost is not a constraint". The real numbers appear at every
   session start via the SessionStart hook (canon for reading them = the
   claude-quota-note script).
+- **Weekly stop line** (all models; user decision 2026-12-03). Days 1–3
+  (day 1 = the first 24 hours after the weekly reset): above 80%, start no
+  new work. From day 4: above 95%, start no fan-out and no work spanning
+  sessions, but small work (one session, its state kept in the task body)
+  may start until 100%; the user accepts that at 100% every session stops
+  until the reset. The line outranks the Fable target. Check the line with
+  `claude-quota-note --live` before starting work and before a fan-out.
+  Work already running goes on to its next checkpoint (its agents and CI
+  finish, its state is in the task body); what starts after that is
+  checked like any start.
 - When Opus fails at a hard spot, write 「Opus で N 回失敗（原因）」 into the
   task body each time (conversation memory does not cross sessions). The
   user's 「これ Fable で」 overrides any ratio judgment.
