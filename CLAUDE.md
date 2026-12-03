@@ -114,6 +114,15 @@ The source of the global `~/.claude/CLAUDE.md` is in this repo
   alone cannot tell whether it works — a track record of 2 defective rules among the first
   draft's 8). Edits that only correct facts, turn prose into pointers, or compress are out
   of scope. A full rewrite is measured with `--baseline` (two arms, old version vs new version).
+- Before the run that measures a change to a skill, the cases the change targets are
+  fixed as observation cases. A copy of `cases.json`, saved with the run's results, marks
+  them `"gate": false`, and `judge.py` reads the copy through `--cases`. The release gate
+  runs with `--expect neutral`, so it blocks a change only when the change harms the other
+  cases. For each targeted case, the ledger's Verification status entry for the run states
+  whether the responses follow the change. It also states the judge's reason for each
+  verdict on that case. When a verdict on a targeted case prefers the baseline because of
+  the behavior the change prescribes, the user decides whether the change is distributed,
+  as for a BLOCKED gate.
 - A PR that adds, deletes, or moves a rule updates the relevant row of
   [docs/claude-md-ledger.md](docs/claude-md-ledger.md) (for a deletion, the deletion-log
   section) **in the same PR**.
