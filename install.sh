@@ -294,9 +294,27 @@ clt_ok() {
 
 # gh 認証の前提 gate。ghq-get-mine（gh repo list）と V5b が gh API を必要とし、
 # 無いと ✓ 完了 に構造的に到達できないため、長い phase に入る前に即 fail させる。
+# A token that is set is also sent to the API: the bootstrap PAT expires (furrow
+# t-q1a1), and a rejected token would otherwise fail only at ghq-get-mine, after the
+# long phases. Only HTTP 401 stops the run; an unreachable API or any other status
+# cannot tell a bad token from a network fault, so the run goes on with a warning.
+# The token reaches curl on stdin and never appears in argv.
 df_gate_ghtoken() {
-  if [ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]; then
-    df_check_ok P1-ghtoken "GH_TOKEN/GITHUB_TOKEN あり"
+  df_tok="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+  if [ -n "$df_tok" ]; then
+    df_code=$(printf 'Authorization: Bearer %s\n' "$df_tok" |
+      curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -H @- https://api.github.com/rate_limit 2>/dev/null) || df_code=000
+    case "$df_code" in
+    200) df_check_ok P1-ghtoken "GH_TOKEN/GITHUB_TOKEN を API が受け付けた" ;;
+    401)
+      df_check_fail P1-ghtoken "GH_TOKEN/GITHUB_TOKEN を API が拒否した（HTTP 401: 期限切れか revoke 済み）"
+      df_say "  GitHub → Settings → Developer settings → Fine-grained tokens で PAT を Regenerate（期限 1 年）し、"
+      df_say "  1Password の item を新しい値に更新して \`export GH_TOKEN=<PAT>\` し直してから再実行すること"
+      df_say "  （item 名・vault・PAT の作り方 = private repo dotfiles-private の docs/bootstrap.md 事前準備 3）"
+      exit 1
+      ;;
+    *) df_say "  warn [P1-ghtoken] token を API で確かめられなかった（HTTP $df_code）— 先へ進む" ;;
+    esac
   elif env PATH="$HM_PATH:$PATH" gh auth status >/dev/null 2>&1; then
     df_check_ok P1-ghtoken "gh auth 済み"
   else
