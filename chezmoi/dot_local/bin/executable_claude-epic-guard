@@ -6,7 +6,9 @@
 # ASKS before a Bash call runs one of them against a board this machine is
 # configured to use: `furrow epic activate`, `furrow epic deactivate` or
 # `furrow epic done`, or a `furrow move`, `furrow set` or `furrow add` that
-# puts a task into `bin`. The rule it carries (user decisions 2026-11-16,
+# puts a task into `bin`. A `furrow epic done <box> --activate <next>` closes
+# one box and opens another in one call, and its line in the dialog names both
+# (furrow#584, projects t-q11z). The rule it carries (user decisions 2026-11-16,
 # projects t-9cby, and 2026-12-01, projects t-021m): Claude may APPLY for any of
 # them, and each runs only on the human's instruction naming that operation — a
 # bare "GO" is not one. The dialog shows the exact command, so the human's
@@ -53,7 +55,15 @@
 # same board — and a wrapper function of its own (`step furrow epic done e-1`
 # closed a box on 2026-11-05). echo and printf are not wrappers, and neither
 # is furrow itself (`furrow note <id> furrow epic …`). An occurrence carrying
-# --help / -h is a read and passes.
+# --help / -h is a read and passes. Flags may stand between furrow, epic and
+# the verb, as `--name=value` and, for --activate and --reason (the value flags
+# of the epic verbs), with the value as the next word too. A done is named as
+# a close and a switch when its words, read the way pflag reads them, give
+# --activate a value that is not empty: in front of the verb or after it, the
+# last one winning, never after `--`, nor as the value of --reason. Measured
+# with furrow v10.3.0-17-g7d40427 on a scratch board (2026-12-11): each of
+# those spellings closed and switched, and the ones left a close alone
+# switched nothing.
 #
 # A move into bin is looked for the same way, as `furrow move`, `furrow set` or
 # `furrow add` behind the same run of words. The flags in front of the verb and
@@ -131,8 +141,9 @@
 #   - a value flag that furrow adds after v10.3.0: its value is read as an
 #     argument, which can hide a move's lane (and can make a harmless call
 #     asked about). A flag value spaced from its flag in front of the verb
-#     (`furrow -s bin set <id>`) stops the match, and a call nested deeper
-#     than 8 substitutions is not read.
+#     (`furrow -s bin set <id>`) stops the match, unless the flag is
+#     --activate or --reason in front of an epic verb, and a call nested
+#     deeper than 8 substitutions is not read.
 #   - a call behind a cd whose target needs the shell passes, as said above,
 #     also when that target is the real board (`cd "$REPO" && furrow epic
 #     done`). A cd that does not run before the call — in another case arm,
@@ -516,10 +527,11 @@ def env_value($name):
 def cut($cp; $from; $length): $cp[$from : $from + $length] | implode;
 
 # A call begins at a command position with a run of words in front of furrow
-# (group 1), then furrow and the flags in front of its verb (group 2). Group 3
-# is the verb.
-def furrow_at($words):
-  "(?:^|[|;&`(){\\n\u0001])[ \\t]*(" + $words + ")(?:[^\\s|;&`()\u0001]*/)?furrow/?((?:[ \\t]+--?[A-Za-z][A-Za-z0-9-]*(?:=\\S*)?)*)[ \\t]+";
+# (group 1), then furrow and the flags in front of its verb (group 2), each of
+# them one $flag. Group 3 is the verb.
+def flag_word: "--?[A-Za-z][A-Za-z0-9-]*(?:=\\S*)?";
+def furrow_at($words; $flag):
+  "(?:^|[|;&`(){\\n\u0001])[ \\t]*(" + $words + ")(?:[^\\s|;&`()\u0001]*/)?furrow/?((?:[ \\t]+(?:" + $flag + "))*)[ \\t]+";
 
 def is_help: test("[ \\t](?:--help|-h)(?:[ \\t]|$)");
 
@@ -533,13 +545,6 @@ def op($m; $cp; $kind):
       own_config: ($front | test("(?:^|[ \\t])XDG_CONFIG_HOME=")),
       furrow_dir: ($front | env_value("FURROW_DIR")),
       furrow_board: ($front | env_value("FURROW_BOARD")) };
-
-def epic_calls($text; $cp; $words):
-  [ $text
-    | match(furrow_at($words) + "epic(?:[ \\t]+--?[A-Za-z][A-Za-z0-9-]*(?:=\\S*)?)*[ \\t]+(activate|deactivate|done)(?=[\\s|;&)`}<>\u0001]|$)[^|;&)`\\n\u0001]*"; "g")
-    | . as $m
-    | select($m.string | is_help | not)
-    | op($m; $cp; if $m.captures[2].string == "done" then "close" else "switch" end) ];
 
 # The value of a word that needs no expansion, as the shell passes it: quotes
 # and backslashes removed, an ANSI-C quote ($ before a single quote) read
@@ -613,6 +618,14 @@ def flag:
         eq: (.[2:3] == "=")}
   end;
 
+# A redirection, read from the view, where a quoted `>` is masked; `<(` and
+# `>(` are process substitutions. A bare one takes the next word as its target.
+def redirection:
+  (.view | test("^(?:[0-9]+|\\{[A-Za-z_][A-Za-z0-9_]*\\})?(?:[<>]|&>)"))
+  and (.written | test("^[<>]\\(") | not);
+def bare_redirection:
+  .view | test("^(?:[0-9]+|\\{[A-Za-z_][A-Za-z0-9_]*\\})?(?:<<?<?-?|>>?!?|[<>]&|<>|&>>?)$");
+
 def truthy: IN("1", "t", "T", "true", "TRUE", "True");
 def falsy: IN("0", "f", "F", "false", "FALSE", "False");
 
@@ -641,10 +654,7 @@ def lane_written($verb):
       if .stop then .
       elif .redir then .redir = false
       elif ($w.written | startswith("#")) then .stop = true
-      elif ($w.view | test("^(?:[0-9]+|\\{[A-Za-z_][A-Za-z0-9_]*\\})?(?:[<>]|&>)"))
-           and ($w.written | test("^[<>]\\(") | not) then
-        (if ($w.view | test("^(?:[0-9]+|\\{[A-Za-z_][A-Za-z0-9_]*\\})?(?:<<?<?-?|>>?!?|[<>]&|<>|&>>?)$"))
-         then .redir = true else . end)
+      elif ($w | redirection) then (if ($w | bare_redirection) then .redir = true else . end)
       elif $w.view == "}" then .stop = true
       elif .pend != null then (if .pend == "--status" then .status = $w.value else . end) | .pend = null
       elif .rest or ($w.value | startswith("-") | not) or $w.value == "-" then .pos += [$w.value]
@@ -687,11 +697,48 @@ def lane_written($verb):
 
 def bin_calls($text; $cp; $words):
   [ $text
-    | match(furrow_at($words) + "(move|set|add)(?=[\\s|;&)`}<>\u0001]|$)((?:[<>]&|&>|[^|;&)`\\n\u0001])*)"; "g")
+    | match(furrow_at($words; flag_word) + "(move|set|add)(?=[\\s|;&)`}<>\u0001]|$)((?:[<>]&|&>|[^|;&)`\\n\u0001])*)"; "g")
     | . as $m
     | select(arg_words($m.captures[1]; $cp) + arg_words($m.captures[3]; $cp)
              | lane_written($m.captures[2].string) == "bin")
     | op($m; $cp; "bin") ];
+
+# Whether a close opens a box too: the --activate furrow reads, as pflag reads
+# the words in front of the verb and after it. The last value wins, an empty
+# one is refused before anything is written, and a value the shell supplies
+# counts as a box. After `--` the words are arguments, and --reason takes the
+# next word as its value whatever it is.
+def opens_a_box:
+  reduce .[] as $w ({on: false, pend: null, redir: false, stop: false};
+    if .stop then .
+    elif .redir then .redir = false
+    elif ($w.written | startswith("#")) then .stop = true
+    elif ($w | redirection) then (if ($w | bare_redirection) then .redir = true else . end)
+    elif $w.view == "}" then .stop = true
+    elif .pend != null then
+      (if .pend == "--activate" then .on = ($w.value != "") else . end) | .pend = null
+    elif $w.value == "--" then .stop = true
+    elif ($w.value | IN("--activate", "--reason")) then .pend = $w.value
+    elif ($w.value | startswith("--activate=")) then .on = ($w.value != "--activate=")
+    else . end)
+  | .on;
+
+# The flags of the epic verbs that take a value — --activate of done, --reason
+# of activate and done (furrow v10.3.0-17-g7d40427) — may stand in front of
+# the verb with their value as the next word, and furrow still runs the call.
+# Groups: 1 the run of words, 2 the flags of furrow, 3 the flags of epic, 4 the
+# verb, 5 the words after it.
+def epic_flag: "--(?:activate|reason)[ \\t]+[^\\s|;&`()\u0001]+|" + flag_word;
+
+def epic_calls($text; $cp; $words):
+  [ $text
+    | match(furrow_at($words; epic_flag) + "epic((?:[ \\t]+(?:" + epic_flag + "))*)[ \\t]+(activate|deactivate|done)(?=[\\s|;&)`}<>\u0001]|$)([^|;&)`\\n\u0001]*)"; "g")
+    | . as $m
+    | select($m.string | is_help | not)
+    | op($m; $cp;
+         if $m.captures[3].string != "done" then "switch"
+         elif [$m.captures[1, 2, 4] | arg_words(.; $cp)[]] | opens_a_box then "close-switch"
+         else "close" end) ];
 
 def calls($text; $cp; $words): epic_calls($text; $cp; $words) + bin_calls($text; $cp; $words);
 
@@ -906,7 +953,8 @@ EOF
 
 agent=$(printf '%s' "$input" | jq -r '.agent_id // empty | strings' 2>/dev/null)
 
-# One line per command, each named as the one decision it is.
+# One line per command, each named as the one decision it is: a close that
+# opens a box is one decision of the human's, and its line names both halves.
 printf '%s' "$plan" | jq --arg agent "$agent" --argjson keep "[$keep]" '
   [.ops[$keep[]]] as $ops
   | if $agent != "" then {
@@ -929,6 +977,7 @@ printf '%s' "$plan" | jq --arg agent "$agent" --argjson keep "[$keep]" '
       permissionDecision: "ask",
       permissionDecisionReason: (($ops
           | map((if .kind == "close" then "epic の close です"
+                 elif .kind == "close-switch" then "epic の close と active epic の切り替えです"
                  elif .kind == "bin" then "task を bin に入れる操作です"
                  else "active epic の切り替えです" end) + ": " + .op)
           | join("\n")) + "\n"

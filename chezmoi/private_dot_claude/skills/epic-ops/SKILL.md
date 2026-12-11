@@ -15,6 +15,7 @@ CLAUDE.md §3 says what `bin` means.
 |---|---|---|---|
 | Switch the active epic | `furrow epic activate` / `furrow epic deactivate` | applies | decides, approves the dialog |
 | Close an epic | `furrow epic done` | applies | decides, approves the dialog |
+| Close an epic and switch the active epic | `furrow epic done <box> --activate <next>` | applies | decides, approves the dialog |
 | Move a task into bin | `furrow move <ids> bin` / `furrow set <ids> -s bin` / `furrow add -s bin` | applies | decides, approves the dialog |
 
 ## When Claude may apply for a switch or a close
@@ -63,6 +64,12 @@ reason in one line.
 Run it only after the human answers the application. The dialog that follows
 puts the exact command in front of the human; that approval is the decision.
 
+- When the human's answer settles both the close and the box to open next, run
+  the close and the switch as one command:
+  `furrow epic done <box> --activate <next> --reason "<who asked, and why>"`.
+  Its dialog comes once and names the close and the switch. When the next box
+  is not settled, run `furrow epic done <box>` with neither flag: furrow
+  accepts `--reason` only beside `--activate`.
 - Before a move into bin, write each task's reason into its body with
   `furrow note`; neither `furrow move` nor `furrow set` accepts a note. Then move all
   the tasks with one `furrow move <ids> bin`, so that the dialog comes once.
