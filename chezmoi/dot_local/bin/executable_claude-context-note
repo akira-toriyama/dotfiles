@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# claude-context-note — Claude Code PostToolUse hook: once the main loop's
+# context passes 20% of the window, add a note asking Claude to consider
+# handing the work over to a new session; again at every further 5%.
+#
+# WHY: the user typed that request by hand in 26 of 156 sessions
+# (2026-11-27 to 2026-12-11), at a median context of 243k tokens. Claude is
+# not told its own context use, so a rule in prose cannot fire when the
+# context reaches a given size (projects t-tybh). The hook measures and the
+# note carries the instruction; the global CLAUDE.md holds no rule for it
+# (user decision 2026-12-11).
+#
+# The measure is the usage of the newest main-loop assistant record in the
+# hook input's transcript_path: input_tokens + cache_read_input_tokens +
+# cache_creation_input_tokens, the context of the request that issued the
+# tool call. Records with no usage, or a usage of 0, are skipped: every
+# synthetic record (an API error, a usage-limit message) carries 0 (107 of
+# 107 in this machine's transcripts, 2026-12-11). Only the last 2 MiB are read,
+# because the hook runs after every tool call. The transcript format is not a
+# public interface: when it changes, the hook prints nothing and the user is
+# back to typing the request.
+#
+# The window size is in neither the hook input, the transcript nor the
+# settings files (measured 2026-12-11, Claude Code 2.1.325), so it is the
+# constant `limit`. Headless runs reported a contextWindow of 1,000,000 for
+# opus, opus[1m], fable and sonnet. When the window grows, change `limit`
+# only: the 20% line and the 5% steps are fractions of it.
+#
+# Silent in a subagent: its hook input carries agent_id, and its
+# transcript_path names the main session's transcript (both measured
+# 2026-12-11), so without the check a subagent would get the main loop's note.
+#
+# One note per stage per session. A stage is the percentage rounded down to a
+# multiple of 5; a note fires when this run creates the stage's marker,
+# $HOME/.cache/claude-context-note/<session_id>.<stage>. The create is
+# exclusive (set -C), so parallel tool calls fire one note between them.
+# Firing also creates the markers of the lower stages: a context that drops
+# (a compaction) stays silent until it passes its highest stage again.
+# Markers older than 7 days are deleted when a note fires.
+#
+# Output: {"hookSpecificOutput":{"hookEventName":"PostToolUse",
+# "additionalContext":<note>}} when a note fires, nothing otherwise.
+#
+# Fail-open: no jq / unparseable stdin / no session id that is a file name /
+# no transcript / no usage record / no writable cache directory → print
+# nothing, exit 0. This hook runs after every tool call, and breaking one is
+# never worth a note (same asymmetry as modify_settings.json).
+#
+# Owned by dotfiles (chezmoi → ~/.local/bin/claude-context-note). Wired from
+# ~/.claude/settings.json hooks.PostToolUse by modify_settings.json
+# (step 15). Tests: scripts/test_claude_context_note.py (unittest, CI).
+set -u
+
+limit=1000000
+first=20
+step=5
+
+command -v jq >/dev/null 2>&1 || exit 0
+[ -n "${HOME:-}" ] || exit 0
+
+input=$(cat 2>/dev/null) || exit 0
+
+fields=$(printf '%s' "$input" | jq -r '
+  select((.agent_id // "") == "")
+  | [ (.session_id | strings | select(test("\\A[A-Za-z0-9_-]+\\z"))),
+      (.transcript_path | strings | select(. != "")) ]
+  | select(length == 2)
+  | @tsv
+' 2>/dev/null) || exit 0
+[ -n "$fields" ] || exit 0
+IFS=$'\t' read -r sid transcript <<<"$fields"
+[ -f "$transcript" ] && [ -r "$transcript" ] || exit 0
+
+tokens=$(tail -c 2097152 "$transcript" 2>/dev/null | jq -nR '
+  [ inputs | fromjson? | objects
+    | select(.type == "assistant" and .isSidechain != true)
+    | .message | objects | .usage | objects
+    | [.input_tokens, .cache_read_input_tokens, .cache_creation_input_tokens]
+    | map(numbers) | add | numbers | select(. > 0) ]
+  | last // empty
+' 2>/dev/null) || exit 0
+case $tokens in '' | *[!0-9]*) exit 0 ;; esac
+
+stage=$((tokens * 100 / limit / step * step))
+[ "$stage" -ge "$first" ] || exit 0
+
+dir=$HOME/.cache/claude-context-note
+[ -e "$dir/$sid.$stage" ] && exit 0
+mkdir -p "$dir" 2>/dev/null || exit 0
+(set -C && : >"$dir/$sid.$stage") 2>/dev/null || exit 0
+s=$first
+while [ "$s" -lt "$stage" ]; do
+  : 2>/dev/null >>"$dir/$sid.$s"
+  s=$((s + step))
+done
+find "$dir" -type f -mtime +7 -delete 2>/dev/null
+
+jq -cn --argjson t "$tokens" --argjson limit "$limit" --argjson first "$first" '
+  (if $limit % 1000000 == 0 then "\($limit / 1000000)M" else "\($limit / 1000 | floor)k" end) as $window
+  | "Your context is at \($t * 100 / $limit | floor)% (\($t / 1000 | floor)k of \($window) tokens), past the \($first)% line. At a clean break, consider handing the work over to a new session. This is strongly recommended, and the decision is yours.\n"
+    + "- If little work remains, finish it in this session. Do not leave work half done.\n"
+    + "- Do not stop running subagents. Wait for them to return before you hand over.\n"
+    + "- To hand over, update the task body as for an interruption: tick its checkboxes and leave one line on what the next session should do. If the work has no task, file one. Last, show the line to type in the next session: `t-xxxx GO`."
+  | {hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: .}}
+'
+exit 0

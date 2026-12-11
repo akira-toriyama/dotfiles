@@ -37,6 +37,7 @@ FANOUT_GUARD = "$HOME/.local/bin/claude-fanout-cwd-guard"
 BASH_CWD_GUARD = "$HOME/.local/bin/claude-bash-cwd-guard"
 EPIC_GUARD = "$HOME/.local/bin/claude-epic-guard"
 LIST_TABLE_NOTE = "$HOME/.local/bin/claude-list-table-note"
+CONTEXT_NOTE = "$HOME/.local/bin/claude-context-note"
 WO_DELETE_ALLOW = "Bash(git-wo-delete:*)"
 REF_DELETE_ASKS = [
     "Bash(git *push * --delete *)",
@@ -104,6 +105,7 @@ class FailSafe(unittest.TestCase):
             {"hooks": {"SessionStart": "x"}},
             {"hooks": {"Stop": {}}},
             {"hooks": {"PreToolUse": 7}},
+            {"hooks": {"PostToolUse": "x"}},
             {"hooks": []},
             {"permissions": {"allow": "Bash(rg:*)"}},
             {"permissions": {"ask": "Bash(rg:*)"}},
@@ -230,6 +232,15 @@ class Seeds(unittest.TestCase):
             entries, [{"hooks": [{"type": "command", "command": LIST_TABLE_NOTE}]}]
         )
 
+    def test_it_adds_the_context_note_on_every_tool_call(self) -> None:
+        """The only PostToolUse hook. No matcher, so every tool call measures
+        the context; the hook itself is silent in a subagent."""
+        got = json.loads(run("{}").stdout)
+        self.assertEqual(
+            got["hooks"]["PostToolUse"],
+            [{"hooks": [{"type": "command", "command": CONTEXT_NOTE, "timeout": 10}]}],
+        )
+
     def test_a_remote_ref_deletion_is_allowed_only_through_git_wo_delete(self) -> None:
         """An allow rule on `git push origin --delete wo/*` also matched a tag
         that followed the `wo/` ref, and the classifier let a tag deletion pass
@@ -287,6 +298,7 @@ class Idempotent(unittest.TestCase):
         self.assertEqual(commands(got, "PreToolUse").count(BASH_CWD_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(EPIC_GUARD), 1)
         self.assertEqual(commands(got, "UserPromptSubmit").count(LIST_TABLE_NOTE), 1)
+        self.assertEqual(commands(got, "PostToolUse").count(CONTEXT_NOTE), 1)
 
     def test_allow_entries_are_not_duplicated(self) -> None:
         permissions = json.loads(run(run("{}").stdout).stdout)["permissions"]

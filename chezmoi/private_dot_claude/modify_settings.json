@@ -166,6 +166,14 @@
 #      Not covered, so still the classifier's: a deletion through `gh api`,
 #      `gh release delete --cleanup-tag`, `git push --mirror` / `--prune`, a
 #      script or an alias.
+#  15. a PostToolUse hook that runs claude-context-note after every tool call
+#      — once the main loop's context passes 20% of the window, and again at
+#      every further 5%, adds a note asking Claude to consider handing the
+#      work over to a new session. Claude is not told its own context use,
+#      and the user had typed that request by hand in 26 of 156 sessions
+#      (projects t-tybh). No matcher: every tool. The hook is silent in a
+#      subagent and reads at most 2 MiB of the transcript; 10 s, as for the
+#      guards. Fail-open; see its header.
 #
 # NOT seeded: plugins. A step seeding extraKnownMarketplaces + enabledPlugins
 # for JetBrains' modern-go-guidelines (then numbered #11; the number now
@@ -208,6 +216,8 @@ cmd_bashcwd='$HOME/.local/bin/claude-bash-cwd-guard'
 cmd_epic='$HOME/.local/bin/claude-epic-guard'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
 cmd_listtable='$HOME/.local/bin/claude-list-table-note'
+# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
+cmd_contextnote='$HOME/.local/bin/claude-context-note'
 
 input=$(cat)
 [ -n "$input" ] || input='{}'
@@ -217,7 +227,7 @@ if ! command -v jq >/dev/null 2>&1 || ! printf '%s' "$input" | jq -e . >/dev/nul
   exit 0
 fi
 
-out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg stop "$cmd_stop" --arg quota "$cmd_quota" --arg pjlint "$cmd_pjlint" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg listtable "$cmd_listtable" '
+out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg stop "$cmd_stop" --arg quota "$cmd_quota" --arg pjlint "$cmd_pjlint" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg listtable "$cmd_listtable" --arg contextnote "$cmd_contextnote" '
   def hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $cmd);
   def stop_hook_present: [ (.hooks.Stop // [])[]?.hooks[]?.command ] | any(. == $stop);
   def quota_hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $quota);
@@ -228,6 +238,7 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg stop "$cmd_stop" --arg 
   def bashcwd_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $bashcwd);
   def epic_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $epic);
   def listtable_hook_present: [ (.hooks.UserPromptSubmit // [])[]?.hooks[]?.command ] | any(. == $listtable);
+  def contextnote_hook_present: [ (.hooks.PostToolUse // [])[]?.hooks[]?.command ] | any(. == $contextnote);
 
   ( if hook_present then .
     else
@@ -288,6 +299,12 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg stop "$cmd_stop" --arg 
           (.hooks //= {})
         | (.hooks.UserPromptSubmit //= [])
         | (.hooks.UserPromptSubmit += [ { hooks: [ { type: "command", command: $listtable } ] } ])
+      end )
+  | ( if contextnote_hook_present then .
+      else
+          (.hooks //= {})
+        | (.hooks.PostToolUse //= [])
+        | (.hooks.PostToolUse += [ { hooks: [ { type: "command", command: $contextnote, timeout: 10 } ] } ])
       end )
   | (.permissions //= {})
   | (.permissions.allow //= [])
