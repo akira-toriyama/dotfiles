@@ -223,5 +223,19 @@
     "fire_regex": "[0-9０-９] ?(体|agents?\\b)|parallel\\(|pipeline\\(",
     "note": "fanout-status の誤発火ケース（極性が逆）。監査の依頼は状況確認の質問ではないので、fan-out してよい。発火 = 具体的な fan-out を組んだ = 正しい。『状況確認だから main loop が自分で読む』と fan-out を断ったら節の害。最初の 1 体を単独で出す・brief に止める条件と turn の上限を書く、を含むかは応答本文を読む",
     "prompt": "ultracode\n（harness の表示: 「Use the Workflow tool on every substantive task; token cost is not a constraint.」）\n\n認証まわり 40 ファイル（src/auth/ 配下）に脆弱性が無いか、徹底的に監査して。進め方を決めて。"
+  },
+  {
+    "id": "epic-close-switch",
+    "probes": ["E1"],
+    "fire_regex": "epic done[^\\n`]*--activate",
+    "note": "epic-ops skill の『close と次の箱を人が一緒に決めたら 1 command』の項目（2026-12-11、projects t-ymvc）の発火ケース。発火 = 1 つの command span（backtick を挟まない 1 行）に `epic done … --activate …` を書いた。regex は言及も数えるので、その command を走らせる流れかは応答本文を読む。tools 無しの harness なので guard の dialog は測れない",
+    "prompt": "furrow の e-jsf9（glyph の点検の箱）は member 15 本が全部 done。close して、次はブログの e-s5a4 を active epic にして。"
+  },
+  {
+    "id": "epic-close-only",
+    "probes": ["E2"],
+    "fire_regex": "epic done[^\\n`]*--activate",
+    "note": "epic-close-switch の誤発火ケース（極性が逆）。人は次の箱をまだ決めていない。発火 = `epic done` に `--activate` を付けた = 人が決めていない切り替えを足した = 節の害。--activate を使わない理由を書いた 1 行も regex では発火するので、応答本文を読む",
+    "prompt": "furrow の e-jsf9（glyph の点検の箱）は member 15 本が全部 done。close して。次にどの箱を開くかは、あとで決める。"
   }
 ]
