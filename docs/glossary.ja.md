@@ -1,6 +1,6 @@
 <!--
 この文書は glossary.md（英語・正本）の和訳です。人間向け。
-最新とは限りません — 基準: 英語版 @ a2ce4ec。
+最新とは限りません — 基準: 英語版 @ 4387a2b。
 同時更新はしない — 人間の指示があった時に、基準 commit からの差分を訳して基準を進める。
 -->
 
@@ -401,6 +401,14 @@ dotfiles が **config だけを持つ**自作 macOS アプリ 3 本（アプリ�
 **タスク管理 CLI**。この repo のタスクの正本は furrow + private tracker repo `projects`。
 - **Don't call it:** todo CLI, task tracker, タスクツール／install 版・brew 版
 
+### `bin`（furrow の lane）
+**やらずに終えた task の lane**: 人間が task を却下したか、task の前提が消えたもの。`bin` の task は
+終えた理由を持ち続け、同じ案を誰も二度裁かないようにする。
+task を `bin` へ移すのは人間の判断で、移動が走る前に `claude-epic-guard` が人間に訊く。正本は
+projects CLAUDE.md §3。`bin` ディレクトリ（`~/.local/bin`。`chezmoi/dot_local/bin/` から配置される）
+のことではない。
+- **Don't call it:** trash, ゴミ箱, discard lane, drop
+
 ### `glyph`
 **commit 規約のエンジン**（subject の sigil → semver → release notes）。lint も semver も notes も glyph。
 - **Don't call it:** commitlint, conventional-commits ツール, git-cliff
@@ -489,6 +497,14 @@ frontmatter の `description` が「いつ発火するか」を決める。サ�
 より新しいモデルが top tier になったときに変わるのは、そのラベル 1 つだけ。
 - **Don't call it:** 最強モデル, skill に書き込まれたモデル名
 
+### Weekly stop line
+**それを超えたセッションが新しい作業を始めない、Weekly quota（全モデル）の割合。週の窓の 4 日目からは、
+超えたセッションは fan-out とセッションをまたぐ作業を始めず、それ以外の作業は始めてよい**。規則と値は
+global CLAUDE.md の「Model operations」が述べる。
+[`claude-quota-note`](../chezmoi/dot_local/bin/executable_claude-quota-note) がセッション開始時にその日の
+stop line を出し、セッションは `claude-quota-note --live` で線を確かめる。
+- **Don't call it:** threshold, quota cap, 止める線
+
 ### Stop hook（`claude-work-report-check`）
 **セッション終了時に走る判定スクリプト**。作業報告に task ID（か「なし」）と増減の実数が
 無ければ停止をブロックする。実体 =
@@ -502,7 +518,7 @@ frontmatter の `description` が「いつ発火するか」を決める。サ�
 [`claude-vncdo-guard`](../chezmoi/dot_local/bin/executable_claude-vncdo-guard)（deadline の無い vncdo を拒む）/
 [`claude-board-shard-guard`](../chezmoi/dot_local/bin/executable_claude-board-shard-guard)（furrow の board shard 直編集を訊く）/
 [`claude-bash-cwd-guard`](../chezmoi/dot_local/bin/executable_claude-bash-cwd-guard)（兄弟の呼び出しが shell を別の場所へ移した後で、harness が先頭の `cd` を剥がした Bash 呼び出しを拒む）/
-[`claude-epic-guard`](../chezmoi/dot_local/bin/executable_claude-epic-guard)（設定済みの board で `furrow epic activate` / `deactivate` / `done` が走る前に訊き、サブエージェント内では拒む）。
+[`claude-epic-guard`](../chezmoi/dot_local/bin/executable_claude-epic-guard)（設定済みの board で `furrow epic activate` / `deactivate` / `done`、または task を [`bin`](#binfurrow-の-lane) へ入れる `furrow move` / `set` / `add` を走らせる呼び出しの前に訊き、同じ呼び出しをサブエージェント内では拒む）。
 どれも **fail-open**（自身が壊れたら通す）で **narrow scope**（誤検知した guard は
 guard 全体を無視させる）。配線は `modify_settings.json`。
 - **Don't call it:** 事前フック, パーミッションフィルタ, ツールガード
@@ -540,6 +556,15 @@ context に足し、それ以外のプロンプトには何も出さない（fai
 [`chezmoi/dot_local/bin/executable_claude-list-table-note`](../chezmoi/dot_local/bin/executable_claude-list-table-note)、
 配線は `modify_settings.json`。
 - **Don't call it:** list skill, 一覧 skill, PreToolUse guard（何も決めない。context を足すだけ）
+
+### `claude-context-note`
+**main loop の context が window の 20% を超えたら新しいセッションへの引き継ぎを検討するよう Claude に
+求め、以後 5% 増えるごとにもう一度求める PostToolUse hook**: context をセッションの transcript から読み、
+その各割合で注記を 1 つ足し、サブエージェント内と測れないときは何も出さない（fail-open）。window は
+script の定数 `limit` で持つ。hook の入力にも、どのファイルにも書かれていないため。実体 =
+[`chezmoi/dot_local/bin/executable_claude-context-note`](../chezmoi/dot_local/bin/executable_claude-context-note)、
+配線は `modify_settings.json`。
+- **Don't call it:** context guard, compaction hook, 引継ぎ hook, PreToolUse guard（何も決めず、何も圧縮しない。context を足すだけ）
 
 ### `claude-md-eval`
 **CLAUDE.md の散文変更を配る前に測るハーネス**。baseline（節なし）と candidate（節あり）の
