@@ -15,7 +15,8 @@ side has the most cases.
 Pinned here:
   1. A decision on the configured board → ask, only at a command position.
      Text in quotes, in a heredoc body or in a comment is not a command; a
-     `$( )` or a backtick span inside double quotes is.
+     `$( )` or a backtick span inside double quotes is. A done that opens a
+     box too (--activate) is named as a close and a switch.
   2. A subagent (agent_id set) → deny.
   3. Other furrow commands, other lanes, text that only mentions a decision,
      --help, and a selection that only previews → allow.
@@ -266,6 +267,7 @@ class AllowsEverythingElse(unittest.TestCase):
             "furrow epic activate -h",
             "furrow epic --help",
             "furrow epic done --help 2>&1 | head -20",
+            "furrow epic done e-1 --activate e-2 --help",
         ):
             with self.subTest(command=command):
                 self.assert_allowed_without_asking_furrow(command)
@@ -279,6 +281,7 @@ class AllowsEverythingElse(unittest.TestCase):
             "printf furrow epic done e-1",
             "furrow note t-9cby furrow epic done e-1",
             "furrow sync; echo furrow epic activate e-1",
+            "echo furrow epic --activate e-2 done e-1",
             'rg -n "furrow epic (activate|deactivate|done)" .',
             "man furrow-epic-done",
         ):
@@ -514,6 +517,89 @@ class TheReasonNamesWhatRuns(unittest.TestCase):
         got = bash("furrow epic done e-1; furrow epic done e-2", agent="a1")
         self.assertEqual(got.decision, "deny")
         self.assertIn("furrow epic done e-1 / furrow epic done e-2", got.reason)
+
+
+CLOSE = "epic の close です: "
+CLOSE_SWITCH = "epic の close と active epic の切り替えです: "
+SWITCH = "active epic の切り替えです: "
+
+
+class ACloseThatOpensABoxNamesBoth(unittest.TestCase):
+    """`furrow epic done <closed> --activate <next>` closes one box and opens
+    another in one call (furrow#584, projects t-q11z), so its line in the dialog
+    names both halves of the decision. Measured with furrow v10.3.0-17-g7d40427
+    on a scratch board (2026-12-11): each spelling asked about here as both
+    closed the box and switched, and each one named as a close alone switched
+    nothing."""
+
+    def assert_named(self, command: str, want: str) -> None:
+        got = bash(command)
+        self.assertEqual(got.decision, "ask", command)
+        self.assertEqual(got.reason.split("\n")[0], want + command)
+
+    def test_spellings_that_close_and_switch(self) -> None:
+        for command in (
+            "furrow epic done e-1 --activate e-2",
+            "furrow epic done --activate e-2 e-1",
+            "furrow epic done --activate=e-2 e-1",
+            'furrow epic done e-1 --activate e-2 --reason "user: e-2 next"',
+            "furrow epic done e-1 --json --activate e-2",
+            "furrow epic --activate=e-2 done e-1",
+            "furrow --activate=e-2 epic done e-1",
+            "furrow epic done e-1 --activate '' --activate e-2",
+            "furrow epic done e-1 '--activate' e-2",
+            'furrow epic done e-1 --activate "$NEXT"',
+        ):
+            with self.subTest(command=command):
+                self.assert_named(command, CLOSE_SWITCH)
+
+    def test_a_value_flag_spaced_in_front_of_the_verb(self) -> None:
+        """Missed before: the flags in front of the verb were read only as
+        `--name=value`, so these ran without a dialog."""
+        for command, want in (
+            ("furrow epic --activate e-2 done e-1", CLOSE_SWITCH),
+            ("furrow --activate e-2 epic done e-1", CLOSE_SWITCH),
+            ('furrow epic --reason "x y" --activate e-2 done e-1', CLOSE_SWITCH),
+            ("furrow epic --reason next activate e-2", SWITCH),
+            ('furrow --reason "user: next" epic activate e-2', SWITCH),
+        ):
+            with self.subTest(command=command):
+                self.assert_named(command, want)
+
+    def test_an_activate_that_furrow_does_not_act_on_leaves_a_close(self) -> None:
+        for command in (
+            'furrow epic done e-1 --reason "--activate e-2"',
+            "furrow epic done e-1 --reason --activate e-2",
+            "furrow epic done e-1 -- --activate e-2",
+            "furrow epic done e-1 --activate=",
+            "furrow epic done e-1 --activate e-2 --activate ''",
+            "furrow epic done e-1 > --activate e-2",
+            "furrow epic done e-1 # --activate e-2",
+        ):
+            with self.subTest(command=command):
+                self.assert_named(command, CLOSE)
+
+    def test_the_line_is_cut_where_the_command_ends(self) -> None:
+        got = bash(
+            "furrow sync && furrow epic done e-1 --activate e-2 2>&1 | tail -3"
+            " && echo --activate e-3"
+        )
+        self.assertEqual(
+            got.reason.split("\n")[0],
+            CLOSE_SWITCH + "furrow epic done e-1 --activate e-2",
+        )
+
+    def test_the_raw_text_fallback_reads_it_too(self) -> None:
+        got = bash('furrow epic --activate e-2 done e-1; echo "open')
+        self.assertEqual(
+            got.reason.split("\n")[0],
+            CLOSE_SWITCH + "furrow epic --activate e-2 done e-1",
+        )
+
+    def test_a_subagent_is_denied(self) -> None:
+        got = bash("furrow epic done e-1 --activate e-2", agent="a1")
+        self.assertEqual(got.decision, "deny")
+        self.assertIn("furrow epic done e-1 --activate e-2", got.reason)
 
 
 class TheLexerDoesNotHideRealCalls(unittest.TestCase):
