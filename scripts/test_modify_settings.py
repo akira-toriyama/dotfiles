@@ -39,6 +39,7 @@ EPIC_GUARD = "$HOME/.local/bin/claude-epic-guard"
 LIST_TABLE_NOTE = "$HOME/.local/bin/claude-list-table-note"
 CONTEXT_NOTE = "$HOME/.local/bin/claude-context-note"
 WO_DELETE_ALLOW = "Bash(git-wo-delete:*)"
+FURROW_STATE_DIR = "~/.local/state/furrow"
 REF_DELETE_ASKS = [
     "Bash(git *push * --delete *)",
     "Bash(git *push --delete *)",
@@ -255,6 +256,36 @@ class Seeds(unittest.TestCase):
         prefix syntax and matched nothing (measured)."""
         ask = json.loads(run("{}").stdout)["permissions"]["ask"]
         self.assertEqual(ask, REF_DELETE_ASKS)
+
+    def test_sandboxed_furrow_can_write_its_state_directory(self) -> None:
+        """Inside the Bash sandbox furrow could not record a session warning,
+        so the warning came back on every board write (measured 2026-12-13)."""
+        got = json.loads(run("{}").stdout)
+        self.assertEqual(got["sandbox"]["filesystem"]["allowWrite"], [FURROW_STATE_DIR])
+
+    def test_the_sandbox_seed_opens_nothing_but_that_directory(self) -> None:
+        """Turning the sandbox on or off is the user's, and so is every host,
+        socket and excluded command: the seed is the one write path."""
+        got = json.loads(run("{}").stdout)
+        self.assertEqual(
+            got["sandbox"], {"filesystem": {"allowWrite": [FURROW_STATE_DIR]}}
+        )
+
+    def test_the_users_own_sandbox_settings_survive(self) -> None:
+        given = {
+            "sandbox": {
+                "enabled": True,
+                "network": {"allowedDomains": ["example.com"]},
+                "filesystem": {"allowWrite": ["/tmp/build"], "denyRead": ["~/.pgpass"]},
+            }
+        }
+        got = json.loads(run(json.dumps(given)).stdout)["sandbox"]
+        self.assertIs(got["enabled"], True)
+        self.assertEqual(got["network"], {"allowedDomains": ["example.com"]})
+        self.assertEqual(got["filesystem"]["denyRead"], ["~/.pgpass"])
+        self.assertEqual(
+            got["filesystem"]["allowWrite"], ["/tmp/build", FURROW_STATE_DIR]
+        )
 
     def test_home_stays_literal(self) -> None:
         """hook の command は Claude が実行時に展開する。生成時に展開すると

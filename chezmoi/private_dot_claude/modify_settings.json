@@ -174,6 +174,25 @@
 #      (projects t-tybh). No matcher: every tool. The hook is silent in a
 #      subagent and reads at most 2 MiB of the transcript; 10 s, as for the
 #      guards. Fail-open; see its header.
+#  16. a Bash-sandbox write path for furrow's session-guard record (projects
+#      t-19ed): `sandbox.filesystem.allowWrite` gains `~/.local/state/furrow`.
+#      Inside the sandbox furrow could not write `session-warn.json` there, so
+#      the same session warning came back on every board write (measured
+#      2026-12-13 in two threads). The directory holds that one record and
+#      nothing that runs; a sandboxed command that writes it can at most
+#      silence the warning. `sandbox.enabled` is NOT seeded — turning the
+#      sandbox on or off stays the user's — and the entry does nothing while
+#      it is off.
+#      Deliberately not seeded, after measuring what each would open (the
+#      table is in the task body): `network.allowedDomains` for github.com,
+#      `network.allowUnixSockets` for the SSH agent and
+#      `enableWeakerNetworkIsolation` would hand GitHub, the agent's keys and
+#      the TLS trust service to every sandboxed command, a test's
+#      dependencies included, and the gh token in the keychain is readable in
+#      there. `excludedCommands` matches no call that has a `cd`, a pipe, a
+#      redirection or an env prefix, which is how sessions write them. The
+#      commands that need those start outside the sandbox instead (global
+#      CLAUDE.md「Tools」, the Bash sandbox bullet).
 #
 # NOT seeded: plugins. A step seeding extraKnownMarketplaces + enabledPlugins
 # for JetBrains' modern-go-guidelines (then numbered #11; the number now
@@ -322,6 +341,10 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg stop "$cmd_stop" --arg 
                           ] - .permissions.ask )
   | (.model //= "opus[1m]")
   | (.effortLevel //= "xhigh")
+  | (.sandbox //= {})
+  | (.sandbox.filesystem //= {})
+  | (.sandbox.filesystem.allowWrite //= [])
+  | .sandbox.filesystem.allowWrite += ( [ "~/.local/state/furrow" ] - .sandbox.filesystem.allowWrite )
 ')
 
 # jq fails with nothing on stdout when a value has a shape the transform
