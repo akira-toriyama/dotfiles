@@ -1495,8 +1495,8 @@ class AllowsEveryOtherLane(unittest.TestCase):
         """retire moves an archived repo's open tasks into bin through a
         script, and the hook sees only the line that runs the script.
         Archiving the repo was the human's decision; --force, for a repo
-        without the archived mark, is the human's call by the epic-ops skill
-        alone (projects CLAUDE.md §3)."""
+        without the archived mark, is the human's call (projects CLAUDE.md,
+        section 2)."""
         for command in (
             "projects repo retire akira-toriyama/vista",
             "scripts/projects_cli.py repo retire akira-toriyama/vista --force",

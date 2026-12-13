@@ -539,5 +539,4 @@ settings by hand.
 
 - [CLAUDE.md](../CLAUDE.md) — iron rules, ownership split, decision flows, known pitfalls
 - [docs/reproduction-architecture.md](reproduction-architecture.md) — the overall architecture, the design of the new-PC bootstrap
-- [docs/roadmap.md](roadmap.md) — progress, open questions
 - [docs/system-inventory.md](system-inventory.md) — the inventory of environment source material

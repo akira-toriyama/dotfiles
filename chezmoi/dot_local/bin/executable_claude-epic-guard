@@ -15,8 +15,8 @@
 # approval of it IS that instruction; the rule therefore lives here and not as
 # prose in a CLAUDE.md. Before this guard the activate half was written in five
 # places that disagreed with each other, and the close half nowhere. When Claude
-# may apply is a judgment and stays prose: the epic-ops skill. What `bin` means
-# is projects CLAUDE.md §3.
+# may apply is a judgment and stays prose: projects CLAUDE.md, section 2. What
+# `bin` means is its Lanes section.
 #
 # A subagent gets a DENY, not an ask. A non-interactive subagent has nobody to
 # answer a dialog and stops for good — measured on the first version of
@@ -91,7 +91,7 @@
 # a `}` at the end of a word closes a `{ … }` group, so the lane is read from
 # what stands before that `}`. The lane a task leaves is not looked at: from `done` too, a move into
 # bin is asked about, and a move out of bin needs no application (projects
-# CLAUDE.md §3).
+# CLAUDE.md, Lanes).
 #
 # ONLY the configured boards are in scope, and the board is not guessed from the
 # path: the guard asks furrow itself (`furrow board --json`, a read) from the
@@ -128,8 +128,8 @@
 #     which this case-insensitive disk runs). `projects repo retire` closes
 #     boxes and moves tasks into bin through a script, by design: archiving
 #     the repo was the human's decision, and the command's --force, for a repo
-#     without the archived mark, is the human's call by the epic-ops skill
-#     alone.
+#     without the archived mark, is the human's call (projects CLAUDE.md,
+#     section 2).
 #   - a lane that is not a word of the call: the `status` of a line that
 #     `furrow add --batch` reads, a SetStatus-task line that `furrow apply`
 #     reads. A pull request's SetStatus-task footer is applied in CI and never
@@ -968,7 +968,7 @@ printf '%s' "$plan" | jq --arg agent "$agent" --argjson keep "[$keep]" '
         + "subagent cannot receive that dialog. Do not reach the same write another way "
         + "(a script, an alias, another binary). Return the request to the parent "
         + "session with the ids and the reason; the parent applies to the human "
-        + "(epic-ops skill). If this call does not run that command at all, the guard "
+        + "(projects CLAUDE.md, section 2). If this call does not run that command at all, the guard "
         + "misread it: report that to the parent as well.")
     }
   } else {

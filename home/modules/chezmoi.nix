@@ -17,7 +17,7 @@
   #   ghq-get-mine（正本 clone 降臨）の順なので矛盾しない。clone 前に素の
   #   chezmoi を叩いた場合は「source が無い」と loud に失敗する（silent よりよい）。
   # ・機体差分（複数マシン）が要るようになったら .chezmoi.toml.tmpl + chezmoi init
-  #   方式へ乗り換えを検討する（roadmap フェーズ1 の据え置き項目）。
+  #   方式へ乗り換えを検討する。
   home.file.".config/chezmoi/chezmoi.toml".text = ''
     # Managed by home-manager (home/modules/chezmoi.nix). Do not edit by hand.
     sourceDir = "/Volumes/workspace/github.com/akira-toriyama/dotfiles"

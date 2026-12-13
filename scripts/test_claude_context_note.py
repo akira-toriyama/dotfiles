@@ -39,16 +39,10 @@ SCRIPT = ROOT / "chezmoi" / "dot_local" / "bin" / "executable_claude-context-not
 def note(pct: int, k: int) -> str:
     return (
         f"Your context is at {pct}% ({k}k of 1M tokens), past the 20% line. "
-        "At a clean break, consider handing the work over to a new session. "
-        "This is strongly recommended, and the decision is yours.\n"
-        "- If little work remains, finish it in this session. "
-        "Do not leave work half done.\n"
-        "- Do not stop running subagents. "
-        "Wait for them to return before you hand over.\n"
-        "- To hand over, update the task body as for an interruption: tick its "
-        "checkboxes and leave one line on what the next session should do. If "
-        "the work has no task, file one. Last, show the line to type in the "
-        "next session: `t-xxxx GO`."
+        "At a clean break, consider handing the work over; if little is left, "
+        "finish it here.\n"
+        "To hand over, write in the task body where you stopped and what is "
+        "left (projects CLAUDE.md, section 3)."
     )
 
 

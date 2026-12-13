@@ -208,7 +208,7 @@ in
     # ruff / mypy はここに置かない: lint スイートの外で単独に叩く用途が無く、
     # devShells.lint の供給で足りている（brew にも入っていない）。
 
-    # === 再現テスト基盤（roadmap Phase 6: 新 PC install.sh 自動検証）===
+    # === 再現テスト基盤（新 PC install.sh 自動検証）===
     # Tart: Apple Silicon ネイティブの macOS/Linux 仮想化。
     # cirruslabs/macos-sequoia-base イメージで「新 Mac 同然」の VM を立て、
     # install.sh の一発再現を確認できる (GitHub Actions の macos-15 runner も
