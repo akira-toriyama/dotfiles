@@ -14,6 +14,11 @@
 # sits beside a deferral in the prose (「1 か月後に」, "later", 「来月」) that
 # names no furrow id or due. Everything else — including malformed input —
 # must allow.
+#
+# The text under test is the one that reaches the user: when the transcript
+# holds a mcp__hearthbot__post_message call in the current turn, the `text` of
+# the last one replaces last_assistant_message, and a close that only
+# last_assistant_message carries blocks (the last section below).
 set -u
 
 script="$(cd "$(dirname "$0")/.." && pwd)/chezmoi/dot_local/bin/executable_claude-work-report-check"
@@ -328,6 +333,151 @@ PATH="$shimdir:$PATH" run "transcript が読めない → allow (fail-open)" "$r
 printf 'no timestamps here\n' >"$transcript"
 mkshim '{"created":0,"closed":1,"created_ids":[],"closed_ids":["t-a1"]}'
 PATH="$shimdir:$PATH" run "transcript に timestamp が無い → allow (fail-open)" "$(mkt "$close_msg")" allow
+
+# ---- thread: ユーザーに届く文面を検査する (projects t-ef31) --------------------
+# Claude Code の project の thread では、ユーザーに届くのは
+# mcp__hearthbot__post_message の text だけで、last_assistant_message（地の文）は
+# 誰にも届かない。その turn に post があれば最後の 1 通を検査し、地の文は読まない。
+# 締めが地の文にしか無ければ block する。turn の境目は、tool_result だけでない最後の
+# user record。board 照合は shim で固定する（実数は closed 2 / created 0）。
+
+t_prompt() { # $1=text  $2=isMeta (default false) → a record that starts a turn
+  jq -cn --arg c "$1" --argjson meta "${2:-false}" \
+    '{type: "user", timestamp: "2026-08-02T00:00:00Z", isMeta: $meta, message: {role: "user", content: $c}}'
+}
+t_post() { # $1=text  $2=tool name  $3=record type  $4=isSidechain
+  jq -cn --arg t "$1" --arg n "${2:-mcp__hearthbot__post_message}" --arg ty "${3:-assistant}" --argjson side "${4:-false}" \
+    '{type: $ty, isSidechain: $side, message: {role: "assistant", content: [{type: "tool_use", id: "toolu_1", name: $n, input: {text: $t}}]}}'
+}
+t_result() {
+  jq -cn '{type: "user", message: {role: "user", content: [{type: "tool_result", tool_use_id: "toolu_1", content: "posted"}]}}'
+}
+
+plain='結果を送りました。'
+no_decl='closed 2 / created 0'
+wrong_counts='やり残し: なし
+closed 9 / created 0'
+win='{"created":0,"closed":2,"created_ids":[],"closed_ids":["t-a1","t-b2"]}'
+mkshim "$win"
+
+{
+  t_prompt 'wake'
+  t_post "$no_decl"
+  t_result
+} >"$transcript"
+PATH="$shimdir:$PATH" run "post の締めに やり残し が無く、地の文に締めが無い → block" "$(mkt "$plain")" block
+PATH="$shimdir:$PATH" run "地の文が空でも post の締めは検査する → block" "$(mkt '')" block
+PATH="$shimdir:$PATH" run "post に違反があっても stop_hook_active=true は素通し → allow" \
+  "$(jq -n --arg t "$transcript" '{stop_hook_active: true, last_assistant_message: "", transcript_path: $t}')" allow
+
+n=$((n + 1))
+reason=$(mkt "$plain" | PATH="$shimdir:$PATH" bash "$script" | jq -r '.reason // ""')
+case "$reason" in
+*mcp__hearthbot__post_message*) printf '  ✓ post を検査した block の文面は、同じ tool で送り直すよう伝える\n' ;;
+*) printf '  ✗ post を検査した block の文面に tool の名前が無い: %s\n' "$reason" && fail=1 ;;
+esac
+
+{
+  t_prompt 'wake'
+  t_post "$close_msg"
+  t_result
+} >"$transcript"
+PATH="$shimdir:$PATH" run "post の締めが 2 要素を満たし、地の文に締めが無い → allow" "$(mkt "$plain")" allow
+PATH="$shimdir:$PATH" run "post の締めが正しければ、地の文の数字が board と食い違っても読まない → allow" \
+  "$(mkt "$wrong_counts")" allow
+
+{
+  t_prompt 'wake'
+  t_post "$wrong_counts"
+  t_result
+} >"$transcript"
+PATH="$shimdir:$PATH" run "post の数字が board と食い違えば、地の文が正しくても → block" "$(mkt "$close_msg")" block
+
+{
+  t_prompt 'wake'
+  t_post "$plain"
+  t_result
+} >"$transcript"
+PATH="$shimdir:$PATH" run "締めが地の文にだけある（やり残し 無し）→ block" "$(mkt "$no_decl")" block
+PATH="$shimdir:$PATH" run "締めが地の文にだけある（2 要素は揃っている）→ block" "$(mkt "$close_msg")" block
+PATH="$shimdir:$PATH" run "post にも地の文にも締めが無い → allow" "$(mkt "$plain")" allow
+
+n=$((n + 1))
+reason=$(mkt "$close_msg" | PATH="$shimdir:$PATH" bash "$script" | jq -r '.reason // ""')
+case "$reason" in
+*地の文にだけ*) printf '  ✓ 地の文だけの締めの block は、届いていないことを伝える\n' ;;
+*) printf '  ✗ 地の文だけの締めの block の文面が違う: %s\n' "$reason" && fail=1 ;;
+esac
+
+{
+  t_prompt 'wake'
+  t_post "$no_decl"
+  t_result
+  t_post "$close_msg"
+  t_result
+} >"$transcript"
+PATH="$shimdir:$PATH" run "同じ turn に post が 2 通 → 最後の 1 通で判定（最後が正しい）→ allow" "$(mkt "$plain")" allow
+
+{
+  t_prompt 'wake'
+  t_post "$close_msg"
+  t_result
+  t_post "$no_decl"
+  t_result
+} >"$transcript"
+PATH="$shimdir:$PATH" run "同じ turn に post が 2 通 → 最後の 1 通で判定（最後が違反）→ block" "$(mkt "$plain")" block
+
+{
+  t_prompt 'wake'
+  t_post "$no_decl"
+  t_result
+  t_prompt 'next wake'
+} >"$transcript"
+PATH="$shimdir:$PATH" run "前の turn の post は検査しない → allow" "$(mkt "$plain")" allow
+PATH="$shimdir:$PATH" run "この turn に post が無ければ地の文を検査する（従来どおり）→ block" "$(mkt "$no_decl")" block
+
+n=$((n + 1))
+reason=$(mkt "$no_decl" | PATH="$shimdir:$PATH" bash "$script" | jq -r '.reason // ""')
+case "$reason" in
+*mcp__hearthbot__post_message*) printf '  ✗ 地の文を検査した block の文面に tool の名前がある: %s\n' "$reason" && fail=1 ;;
+*やり残し*) printf '  ✓ 地の文を検査した block の文面は従来のまま\n' ;;
+*) printf '  ✗ 地の文を検査した block の文面が空: %s\n' "$reason" && fail=1 ;;
+esac
+
+{
+  t_prompt 'wake'
+  t_post "$no_decl"
+  t_result
+  t_prompt '<system-reminder>injected</system-reminder>' true
+} >"$transcript"
+PATH="$shimdir:$PATH" run "post の後に isMeta の user record → そこが境目（地の文を読む側に倒れる）→ allow" "$(mkt "$plain")" allow
+
+{
+  t_prompt 'wake'
+  t_post "$no_decl" mcp__slack__post_message
+  t_result
+} >"$transcript"
+PATH="$shimdir:$PATH" run "別の MCP server の post_message は読まない → allow" "$(mkt "$plain")" allow
+
+{
+  t_prompt 'wake'
+  t_post "$no_decl" mcp__hearthbot__post_message api-request-blob
+  t_result
+} >"$transcript"
+PATH="$shimdir:$PATH" run "api-request-blob の中の写しは tool 呼び出しではない → allow" "$(mkt "$plain")" allow
+
+{
+  t_prompt 'wake'
+  t_post "$no_decl" mcp__hearthbot__post_message assistant true
+  t_result
+} >"$transcript"
+PATH="$shimdir:$PATH" run "sidechain の post は読まない → allow" "$(mkt "$plain")" allow
+
+{
+  t_prompt 'wake'
+  printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__hearthbot__post_message","input":{"text":"closed 2 / cre\n'
+} >"$transcript"
+PATH="$shimdir:$PATH" run "post の record が壊れている → 地の文を読む (fail-open) → allow" "$(mkt "$plain")" allow
 
 rm -rf "$shimdir" "$transcript"
 

@@ -30,6 +30,32 @@
 # ids and numbers can. On violation we emit {"decision":"block","reason":…}
 # so Claude gets exactly one repair round.
 #
+# WHICH TEXT IS CHECKED (projects t-ef31): the text that reaches the user. In
+# an ordinary session that is the Stop payload's last_assistant_message. In a
+# thread of a Claude Code project the user reads only what the
+# mcp__hearthbot__post_message tool posts, and last_assistant_message reaches
+# nobody. So when this turn's transcript holds a call of that tool, the `text`
+# of the last one is checked INSTEAD of last_assistant_message:
+#   - both carry a close → the posted one decides; the other reaches nobody
+#     and is not read.
+#   - only last_assistant_message carries a close → block: the close was
+#     written where the user cannot see it.
+# "This turn" = the transcript after the last `user` record that is not purely
+# tool results (a prompt, a notification, hook feedback). A later
+# boundary than the true one only loses the posted text, and the hook then
+# reads last_assistant_message as it always did; an earlier one would re-check
+# a close of a past turn against a board that has moved since.
+# The tool name is matched exactly. `post_message` under another MCP server
+# (Slack's, say) posts to someone else, and the copies of the call in
+# `api-request-blob` records are not calls. Only the last 512 KiB are read,
+# because the hook runs at every Stop of every session: the last post of a
+# turn sat 7–35 kB before the Stop in ten threads (2026-12-13). The read is
+# `dd` with a block skip, which seeks. `tail -c 2097152` of macOS took about
+# 100 ms of CPU by itself on a 15 MB transcript; `wc`, `dd` and jq over
+# 512 KiB took about 15 ms together (hyperfine, 2026-12-13). The transcript
+# format is not a public interface: when it changes, no call is found and the
+# hook reads last_assistant_message again.
+#
 # WHAT IT CANNOT ENFORCE (scope decision, furrow t-m2bf): that a work session
 # closes with the contract at all. Whether a turn was a work request needs
 # semantic classification of the conversation — the Stop payload carries no
@@ -54,8 +80,41 @@ printf '%s' "$input" | jq -e . >/dev/null 2>&1 || exit 0
 
 [ "$(printf '%s' "$input" | jq -r '.stop_hook_active // false')" = "true" ] && exit 0
 
-msg=$(printf '%s' "$input" | jq -r '.last_assistant_message // empty')
+prose=$(printf '%s' "$input" | jq -r '.last_assistant_message // empty')
+transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty')
+
+post_tool=mcp__hearthbot__post_message
+posted=""
+window=524288
+if [ -n "$transcript" ] && [ -r "$transcript" ]; then
+  size=$(wc -c <"$transcript" 2>/dev/null) || size=""
+  size=${size//[!0-9]/}
+  if [ -n "$size" ]; then
+    skip=0
+    [ "$size" -gt "$window" ] && skip=$(((size - window) / 4096))
+    posted=$(dd if="$transcript" bs=4096 skip="$skip" 2>/dev/null | jq -nrR --arg tool "$post_tool" '
+      reduce (inputs | fromjson? | objects | select(.isSidechain != true)) as $e (null;
+        if $e.type == "user" then
+          if ($e.message.content | type == "array" and all(.[]; .type? == "tool_result")) then . else null end
+        elif $e.type == "assistant" then
+          ([$e.message.content[]? | objects | select(.type == "tool_use" and .name == $tool) | .input.text | strings] | last) // .
+        else . end)
+      | strings
+    ' 2>/dev/null) || posted=""
+  fi
+fi
+
+msg=$prose
+repair_hint=""
+if [ -n "$posted" ]; then
+  msg=$posted
+  repair_hint=$'\n\n'"検査したのは、この turn で最後に ${post_tool} が送った文面です。thread でユーザーに届くのはその tool の文面だけなので、直した締めも同じ tool で送り直してください（地の文を直してもユーザーには届きません）。"
+fi
 [ -n "$msg" ] || exit 0
+
+with_hint() { # stdin: a {decision, reason} object
+  jq -c --arg hint "$repair_hint" '.reason += $hint'
+}
 
 # Counts shape, shared by arming and the budget check below — one regex, not
 # two drifting copies.
@@ -69,15 +128,18 @@ counts_re='closed[^0-9]{0,3}[0-9]+[^0-9]{0,3}/[^0-9]{0,3}created[^0-9]{0,3}[0-9]
 # Wide on purpose: a false arm costs one bounded repair round (stop_hook_active
 # guard above), a miss is undetectable. Ordinary conversation ABOUT the
 # workflow can hit (b)/(c); same bounded cost.
-armed=0
-if printf '%s' "$msg" | grep -qF '品質担保できる範囲まで'; then
-  armed=1
-elif printf '%s' "$msg" | grep -qF 'やり残し'; then
-  armed=1
-elif printf '%s' "$msg" | grep -qiE "$counts_re"; then
-  armed=1
+is_armed() { # $1=text
+  printf '%s' "$1" | grep -qF '品質担保できる範囲まで' ||
+    printf '%s' "$1" | grep -qF 'やり残し' ||
+    printf '%s' "$1" | grep -qiE "$counts_re"
+}
+if ! is_armed "$msg"; then
+  if [ -n "$posted" ] && is_armed "$prose"; then
+    jq -n --arg tool "$post_tool" '{decision: "block", reason: "作業の締めが地の文にだけあります。この turn は \($tool) でユーザーに文面を送っていますが、その最後の 1 通に締めがありません。thread でユーザーに届くのはその tool の文面だけで、地の文は誰にも届きません。締めの 2 要素（「やり残し: t-xxxx」か「やり残し: なし」、「closed N / created M」）を同じ tool で送ってください。作業の締めでないなら、何も送らずそのまま停止してよい（判定語は「やり残し」の語・「closed N / created M」形・旧冒頭文の 3 つで、引用や説明のための出現も区別しません）。"}'
+    exit 0
+  fi
+  exit 0
 fi
-[ "$armed" -eq 1 ] || exit 0
 
 # The declaration line itself must carry the proof: a furrow id or 「なし」.
 # Scoped to やり残し lines on purpose — a stray 「問題なし」 elsewhere in the
@@ -91,7 +153,7 @@ if [ -n "$decl" ]; then
 fi
 
 if [ "$ok_decl" -eq 0 ]; then
-  jq -n '{decision: "block", reason: "作業の締めに検証可能な「やり残し」宣言がありません（global CLAUDE.md「Work closing」— ID は furrow show で検証できるが、文だけでは検証できない）。「やり残し: t-xxxx, t-yyyy」と ID を列挙するか、本当に無ければ「やり残し: なし」と書いてください。作業の締めでないなら、断り書きを足すのではなく判定語を本文から消してください（「締めではない」と書き添えても語が残る限り次のターンでまた止まります。arming は「やり残し」の語・「closed N / created M」形・旧冒頭文の 3 つで、引用や説明のための出現も区別しません）。直したらそのまま停止してよい。"}'
+  jq -n '{decision: "block", reason: "作業の締めに検証可能な「やり残し」宣言がありません（global CLAUDE.md「Work closing」— ID は furrow show で検証できるが、文だけでは検証できない）。「やり残し: t-xxxx, t-yyyy」と ID を列挙するか、本当に無ければ「やり残し: なし」と書いてください。作業の締めでないなら、断り書きを足すのではなく判定語を本文から消してください（「締めではない」と書き添えても語が残る限り次のターンでまた止まります。arming は「やり残し」の語・「closed N / created M」形・旧冒頭文の 3 つで、引用や説明のための出現も区別しません）。直したらそのまま停止してよい。"}' | with_hint
   exit 0
 fi
 
@@ -121,7 +183,7 @@ counts=""
 [ -n "$counts_lineno" ] &&
   counts=$(printf '%s\n' "$msg" | sed -n "${counts_lineno}p" | grep -oiE "$counts_re" | tail -1)
 if [ -z "$counts" ]; then
-  jq -n '{decision: "block", reason: "作業の締めに増減の実数がありません。「closed N / created M」の行を足してください（board は放っておくと単調増加する — 実測で完了は週 100 件超なのに未完は 95 → 295 に増えた。数字を出さない限り収束しているか誰にも分からない）。作業の締めでないなら、断り書きを足すのではなく判定語を本文から消してください（「締めではない」と書き添えても語が残る限り次のターンでまた止まります。arming は「やり残し」の語・「closed N / created M」形・旧冒頭文の 3 つで、引用や説明のための出現も区別しません）。直したらそのまま停止してよい。"}'
+  jq -n '{decision: "block", reason: "作業の締めに増減の実数がありません。「closed N / created M」の行を足してください（board は放っておくと単調増加する — 実測で完了は週 100 件超なのに未完は 95 → 295 に増えた。数字を出さない限り収束しているか誰にも分からない）。作業の締めでないなら、断り書きを足すのではなく判定語を本文から消してください（「締めではない」と書き添えても語が残る限り次のターンでまた止まります。arming は「やり残し」の語・「closed N / created M」形・旧冒頭文の 3 つで、引用や説明のための出現も区別しません）。直したらそのまま停止してよい。"}' | with_hint
   exit 0
 fi
 
@@ -157,7 +219,7 @@ if ! printf '%s' "$decl" | grep -qE 't-[a-z0-9]{3,}'; then
       fi
     fi
     if [ "$tracked" -eq 0 ]; then
-      jq -n --arg line "$line" '{decision: "block", reason: ("「やり残し: なし」なのに、本文に先送りの予定があります: 「\($line)」。予定を prose に書いても誰も再読しません（done になった task の body も、締めの文章も、次のセッションには届かない — 閉じた task の ID を添えても同じ）。期日のある予定は due 付きの waiting task にしてください — `furrow add \"<title>\" -s waiting --due <YYYY-MM-DD>`（brief の due 帯と lint の due-today に出る）— そしてその open な ID をこの行に書くか、やり残し に列挙してください。先送りでないなら、その行から先送り表現を消してください。直したらそのまま停止してよい。")}'
+      jq -n --arg line "$line" '{decision: "block", reason: ("「やり残し: なし」なのに、本文に先送りの予定があります: 「\($line)」。予定を prose に書いても誰も再読しません（done になった task の body も、締めの文章も、次のセッションには届かない — 閉じた task の ID を添えても同じ）。期日のある予定は due 付きの waiting task にしてください — `furrow add \"<title>\" -s waiting --due <YYYY-MM-DD>`（brief の due 帯と lint の due-today に出る）— そしてその open な ID をこの行に書くか、やり残し に列挙してください。先送りでないなら、その行から先送り表現を消してください。直したらそのまま停止してよい。")}' | with_hint
       exit 0
     fi
   done <<EOF_DEFER
@@ -184,7 +246,7 @@ created_n=$(printf '%s' "$counts" | grep -oE '[0-9]+' | tail -1)
 if [ "$created_n" -gt 0 ] && [ "$created_n" -ge "$closed_n" ]; then
   reason_zone=$(printf '%s\n' "$msg" | sed -n "${counts_lineno},$((counts_lineno + 1))p")
   if ! printf '%s' "$reason_zone" | grep -qE '理由|例外|blocker|ブロッカー'; then
-    jq -n --arg c "$closed_n" --arg m "$created_n" '{decision: "block", reason: ("生成予算を超えています（closed \($c) / created \($m)）。projects/CLAUDE.md §5 Converge the board — 予算は created ≤ closed − 1 で、超えてよいのは今日の作業が生んだ blocker だけです。**起票したあとで数字は下げられません** — furrow に起票の取り消しコマンドは無く、created は lane と無関係に窓内の起票を数えるので、icebox へ落としても実数は変わらず、申告だけ減らすと下の board 実数照合が created 過少申告として弾きます。取れる手は 2 つだけです: (a) まだ起票していないものを起票せずにその場で直す（effort ≤ 2 かつ今触っているコード内）(b) 超過の理由を counts 行かその直後の行に 1 行添える。直したらそのまま停止してよい。")}'
+    jq -n --arg c "$closed_n" --arg m "$created_n" '{decision: "block", reason: ("生成予算を超えています（closed \($c) / created \($m)）。projects/CLAUDE.md §5 Converge the board — 予算は created ≤ closed − 1 で、超えてよいのは今日の作業が生んだ blocker だけです。**起票したあとで数字は下げられません** — furrow に起票の取り消しコマンドは無く、created は lane と無関係に窓内の起票を数えるので、icebox へ落としても実数は変わらず、申告だけ減らすと下の board 実数照合が created 過少申告として弾きます。取れる手は 2 つだけです: (a) まだ起票していないものを起票せずにその場で直す（effort ≤ 2 かつ今触っているコード内）(b) 超過の理由を counts 行かその直後の行に 1 行添える。直したらそのまま停止してよい。")}' | with_hint
     exit 0
   fi
 fi
@@ -215,7 +277,6 @@ fi
 # Fail-open at every step (no furrow, no board in scope, no transcript, no
 # parsable timestamp): a broken probe must not break every session stop.
 command -v furrow >/dev/null 2>&1 || exit 0
-transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty')
 [ -n "$transcript" ] && [ -r "$transcript" ] || exit 0
 t0=$(head -20 "$transcript" | jq -r '.timestamp // empty' 2>/dev/null | grep -m1 . || true)
 [ -n "$t0" ] || exit 0
@@ -228,7 +289,7 @@ case "$closed_actual$created_actual" in *[!0-9]* | "") exit 0 ;; esac
 if [ "$closed_n" -gt "$closed_actual" ]; then
   closed_ids=$(printf '%s' "$window" | jq -r '.closed_ids | join(", ")')
   jq -n --arg d "$closed_n" --arg a "$closed_actual" --arg ids "$closed_ids" --arg t0 "$t0" --arg q "''" \
-    '{decision: "block", reason: ("締めの closed \($d) 件に対し、board の実数はセッション開始（\($t0)）以降 \($a) 件です（実 ID: \(if $ids == "" then "なし" else $ids end)）。閉じたつもりの task が board に反映されていないか（`furrow done` 忘れ・sync 前）、数え間違いです。`furrow stats -r \($q) --since \($t0) --json` の window で確認し、counts 行を実数に直すか、閉じ漏れを `furrow done` してください。直したらそのまま停止してよい。")}'
+    '{decision: "block", reason: ("締めの closed \($d) 件に対し、board の実数はセッション開始（\($t0)）以降 \($a) 件です（実 ID: \(if $ids == "" then "なし" else $ids end)）。閉じたつもりの task が board に反映されていないか（`furrow done` 忘れ・sync 前）、数え間違いです。`furrow stats -r \($q) --since \($t0) --json` の window で確認し、counts 行を実数に直すか、閉じ漏れを `furrow done` してください。直したらそのまま停止してよい。")}' | with_hint
   exit 0
 fi
 if [ "$created_n" -lt "$created_actual" ]; then
@@ -241,7 +302,7 @@ if [ "$created_n" -lt "$created_actual" ]; then
   if [ "$created_n" -lt "$mine_n" ]; then
     created_ids=$(printf '%s\n' "$mine" | paste -sd, - | sed 's/,/, /g')
     jq -n --arg d "$created_n" --arg a "$mine_n" --arg ids "$created_ids" --arg t0 "$t0" \
-      '{decision: "block", reason: ("締めの created \($d) 件に対し、セッション開始（\($t0)）以降に起票され、このセッションの transcript に ID が出てくる task は \($a) 件です（実 ID: \($ids)）。起票を数え漏らしていないか確認してください（一覧で見ただけの並走セッションの起票が混ざっている場合は、その ID と旨を counts 行の直後に 1 行で明記して数字はそのままでよい）。直したらそのまま停止してよい。")}'
+      '{decision: "block", reason: ("締めの created \($d) 件に対し、セッション開始（\($t0)）以降に起票され、このセッションの transcript に ID が出てくる task は \($a) 件です（実 ID: \($ids)）。起票を数え漏らしていないか確認してください（一覧で見ただけの並走セッションの起票が混ざっている場合は、その ID と旨を counts 行の直後に 1 行で明記して数字はそのままでよい）。直したらそのまま停止してよい。")}' | with_hint
     exit 0
   fi
 fi

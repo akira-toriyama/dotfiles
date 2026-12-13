@@ -517,7 +517,9 @@ stop line at session start, and a session checks the line with `claude-quota-not
 
 ### Stop hook (`claude-work-report-check`)
 **The decision script that runs when a session ends**. It blocks the stop unless the work report
-carries a task ID (or 「なし」) and the real increase/decrease counts.
+carries a task ID (or 「なし」) and the real increase/decrease counts. In a thread of a Claude Code
+project the work report it reads is the text of the last `mcp__hearthbot__post_message` call in
+the turn that the stop ends, because the user receives that text and nothing else.
 The real thing =
 [`chezmoi/dot_local/bin/executable_claude-work-report-check`](../chezmoi/dot_local/bin/executable_claude-work-report-check),
 with regression tests in CI's `hook scripts test`.
