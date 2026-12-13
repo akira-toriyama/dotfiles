@@ -41,10 +41,14 @@ SETTINGS = "chezmoi/private_dot_claude/modify_settings.json"
 # Model operations (projects t-m8aw). The rule answers four lockouts of the
 # whole account in October and November, each in a session that could not see
 # the only line then written down (glyph's memory); the user decided on
-# 2026-12-02 that the rule lives in dotfiles. Raise the limit only in a PR
+# 2026-12-02 that the rule lives in dotfiles. 2026-12-13: 12,600, for the Bash
+# sandbox bullet of Tools (projects t-19ed). With the sandbox on, every
+# session met the same commands failing inside it and typed them again
+# outside (about 19 commands in one session); the bullet names them, so that
+# the first call is the one that works. Raise the limit only in a PR
 # that says what the addition is worth; a silent raise makes this gate
 # meaningless.
-SIZE_LIMIT_BYTES = 12_400
+SIZE_LIMIT_BYTES = 12_600
 
 # 版付き model ID（alias の "opus[1m]" や素の "fable" は通る）。
 MODEL_ID_RE = re.compile(r"claude-(?:opus|sonnet|haiku|fable)-[0-9][0-9a-z-]*")

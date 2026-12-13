@@ -159,6 +159,10 @@ Canon for operating rules = projects/CLAUDE.md (canon map).
   `brew install` them — brew shadows the wrapper. Exception: while developing
   the tool itself, run it from its source dir (furrow:
   `go run ./cmd/furrow`).
+- **Bash sandbox**: `furrow sync`, `gh`, `git fetch` / `pull` / `push` and
+  `claude-quota-note --live` cannot succeed inside it — run them outside the
+  sandbox from the first call. `.git/config` is write-protected there:
+  create a worktree with `git worktree add --no-track -b`.
 
 ## Commits
 
