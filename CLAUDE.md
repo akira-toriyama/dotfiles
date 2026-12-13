@@ -13,7 +13,6 @@ chezmoi prefixes (`executable_` / `private_` / `modify_` / `create_` / `encrypte
 operations (`main` / `feature branch` / `pre-push hook`), and so on. Do not use the
 synonyms on the `Don't call it:` side.
 Details: [docs/reproduction-architecture.md](docs/reproduction-architecture.md) /
-progress: [docs/roadmap.md](docs/roadmap.md) /
 environment materials: [docs/system-inventory.md](docs/system-inventory.md) /
 operations: [docs/operations.md](docs/operations.md)
 

@@ -8,7 +8,7 @@ Settled policy (decided by the user):
 - Secrets = **1Password CLI (`op`) integration**
 - Approach = this is core, so go slowly and in stages, with a verification gate at each stage
 
-This document covers design only. Implementation happens in each phase of the roadmap ([roadmap.md](roadmap.md)).
+This document covers design only.
 
 ---
 
@@ -64,10 +64,9 @@ dotfiles/                       # flake and chezmoi source live in one repo
 ```
 
 > This tree is **the actual state as of 2026-07-27** (measured with `ls -A`). The
-> `.chezmoi.toml.tmpl` that was originally planned was not adopted (single machine, so no prompting needed — see [roadmap.md](roadmap.md));
+> `.chezmoi.toml.tmpl` that was originally planned was not adopted (single machine, so no prompting needed);
 > `.chezmoiversion` is placed instead. `.justfile` was closed out as "nothing to put in it = YAGNI".
-> `dot_config/{borders,rift,focusfx}` was dropped along with the whole WM stack
-> (see "All brews from custom taps dropped" in [roadmap.md](roadmap.md)).
+> `dot_config/{borders,rift,focusfx}` was dropped along with the whole WM stack.
 
 ### ⚠️ Important design decision: adopt `.chezmoiroot` (reversal of an earlier decision)
 

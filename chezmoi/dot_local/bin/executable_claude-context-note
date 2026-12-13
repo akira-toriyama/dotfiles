@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # claude-context-note — Claude Code PostToolUse hook: once the main loop's
 # context passes 20% of the window, add a note asking Claude to consider
-# handing the work over to a new session; again at every further 5%.
+# handing the work over; again at every further 5%.
 #
 # WHY: the user typed that request by hand in 26 of 156 sessions
 # (2026-11-27 to 2026-12-11), at a median context of 243k tokens. Claude is
@@ -97,10 +97,8 @@ find "$dir" -type f -mtime +7 -delete 2>/dev/null
 
 jq -cn --argjson t "$tokens" --argjson limit "$limit" --argjson first "$first" '
   (if $limit % 1000000 == 0 then "\($limit / 1000000)M" else "\($limit / 1000 | floor)k" end) as $window
-  | "Your context is at \($t * 100 / $limit | floor)% (\($t / 1000 | floor)k of \($window) tokens), past the \($first)% line. At a clean break, consider handing the work over to a new session. This is strongly recommended, and the decision is yours.\n"
-    + "- If little work remains, finish it in this session. Do not leave work half done.\n"
-    + "- Do not stop running subagents. Wait for them to return before you hand over.\n"
-    + "- To hand over, update the task body as for an interruption: tick its checkboxes and leave one line on what the next session should do. If the work has no task, file one. Last, show the line to type in the next session: `t-xxxx GO`."
+  | "Your context is at \($t * 100 / $limit | floor)% (\($t / 1000 | floor)k of \($window) tokens), past the \($first)% line. At a clean break, consider handing the work over; if little is left, finish it here.\n"
+    + "To hand over, write in the task body where you stopped and what is left (projects CLAUDE.md, section 3)."
   | {hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: .}}
 '
 exit 0

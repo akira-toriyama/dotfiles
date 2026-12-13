@@ -99,15 +99,9 @@ def fixture(
 
 
 class QuotaNote(unittest.TestCase):
-    def test_fable_behind_warns(self) -> None:
+    def test_prints_both_numbers(self) -> None:
         out = run_hook(fixture(weekly=62, fable=48))
-        self.assertIn("quota: Weekly 62% / Fable 48%", out)
-        self.assertIn("Fable 遅行", out)
-
-    def test_invariant_holding_notes_target(self) -> None:
-        out = run_hook(fixture(weekly=40, fable=55))
-        self.assertIn("quota: Weekly 40% / Fable 55%", out)
-        self.assertIn("不変条件充足", out)
+        self.assertEqual(out, "quota: Weekly 62% / Fable 48%\n")
 
     def test_missing_file_is_silent(self) -> None:
         self.assertEqual(run_hook(None), "")
@@ -154,7 +148,6 @@ class QuotaNoteFreshness(unittest.TestCase):
             now=NOW,
         )
         self.assertIn("quota: Weekly 62% / Fable 48% (fetched 3h ago)", out)
-        self.assertIn("Fable 遅行", out)
         self.assertNotIn("stale", out)
 
     def test_inside_window_age_switches_to_days_at_48h(self) -> None:
@@ -180,20 +173,16 @@ class QuotaNoteFreshness(unittest.TestCase):
 
     def test_no_freshness_fields_prints_numbers_unchanged(self) -> None:
         out = run_hook(fixture(weekly=62, fable=48), now=NOW)
-        self.assertEqual(
-            out,
-            "quota: Weekly 62% / Fable 48%"
-            " — Fable 遅行（不変条件 Fable% ≥ Weekly% 割れ・委譲の敷居を下げる）\n",
-        )
+        self.assertEqual(out, "quota: Weekly 62% / Fable 48%\n")
 
     def test_garbage_clock_is_silent(self) -> None:
         self.assertEqual(run_hook(fixture(weekly=62, fable=48), now="abc"), "")
 
 
 class QuotaNoteStopLine(unittest.TestCase):
-    """The day's Weekly stop line (global CLAUDE.md 「Model operations」, user
-    decision 2026-12-03): 80% on days 1–3, 95% from day 4, crossed only above
-    it. Day 1 is the first 24 hours after resets_at − 7 days."""
+    """The day's Weekly stop line (global CLAUDE.md 「Weekly stop line」): 80%
+    on days 1–3, 95% from day 4, crossed only above it. Day 1 is the first 24
+    hours after resets_at − 7 days."""
 
     def line(self, weekly: float, now: int) -> str:
         return run_hook(fixture(weekly, 99, resets_at=RESETS_AT), now=now)
@@ -211,7 +200,7 @@ class QuotaNoteStopLine(unittest.TestCase):
     def test_days_1_to_3_cross_only_above_80(self) -> None:
         self.assertIn("stop line 80%: not crossed", self.line(80, DAY_1 + DAY))
         self.assertIn(
-            "— day 2, stop line 80%: crossed (start no new work) —",
+            "— day 2, stop line 80%: crossed (start no new work)\n",
             self.line(81, DAY_1 + DAY),
         )
 
@@ -219,11 +208,11 @@ class QuotaNoteStopLine(unittest.TestCase):
         self.assertIn("stop line 95%: not crossed", self.line(95, NOW))
         self.assertIn(
             "— day 5, stop line 95%: crossed (start no fan-out and no work"
-            " spanning sessions; small work may start until 100%) —",
+            " spanning sessions; small work may start until 100%)\n",
             self.line(96, NOW),
         )
 
-    def test_the_clause_sits_between_the_numbers_and_the_invariant(self) -> None:
+    def test_the_clause_follows_the_numbers(self) -> None:
         out = run_hook(
             fixture(62, 48, resets_at=RESETS_AT, fetched_ms=(NOW - 3 * HOUR) * 1000),
             now=NOW,
@@ -231,8 +220,7 @@ class QuotaNoteStopLine(unittest.TestCase):
         self.assertEqual(
             out,
             "quota: Weekly 62% / Fable 48% (fetched 3h ago)"
-            " — day 5, stop line 95%: not crossed"
-            " — Fable 遅行（不変条件 Fable% ≥ Weekly% 割れ・委譲の敷居を下げる）\n",
+            " — day 5, stop line 95%: not crossed\n",
         )
 
     def test_a_reset_more_than_7_days_ahead_leaves_the_day_out(self) -> None:
@@ -274,8 +262,7 @@ class QuotaNoteLive(unittest.TestCase):
             self.assertEqual(
                 out,
                 "quota: Weekly 81% / Fable 90% (fetched 0h ago)"
-                " — day 2, stop line 80%: crossed (start no new work)"
-                " — 不変条件充足（目標: 約 4 日で Fable 週枠 100%）\n",
+                " — day 2, stop line 80%: crossed (start no new work)\n",
             )
             cwd, *argv = log.read_text(encoding="utf-8").splitlines()
 

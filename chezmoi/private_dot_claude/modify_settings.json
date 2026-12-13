@@ -1,204 +1,47 @@
 #!/usr/bin/env bash
-# chezmoi modify_ script for ~/.claude/settings.json.
+# chezmoi modify_ script for ~/.claude/settings.json: stdin is the live file,
+# stdout replaces it. Ensures only the numbered items below and passes the rest
+# through. A number is a label and is never reused (5, 7, 13: retired by 17).
+#   1. SessionStart hook: git-stale-check.
+#   2. allow the read-only git calls of the repo-state one-shot (status, log,
+#      worktree list). No mutating git verb is granted here.
+#   3. rundiff's PreToolUse hook, read from `rundiff hook print --json` so its
+#      target list cannot drift; see the step at the bottom.
+#   4. model "opus[1m]" and effortLevel "xhigh", only if absent (/model and
+#      /effort own the live values). Never pin a versioned model id. ultracode
+#      is session-scoped and cannot be seeded.
+#   6. SessionStart hook: claude-quota-note (the weekly stop line).
+#   8. PreToolUse hook: claude-fanout-cwd-guard denies a fan-out that names
+#      another worktree of the session's repo; a subagent cannot change cwd.
+#   9. PreToolUse hook: claude-vncdo-guard denies vncdo without --timeout or
+#      with an uppercase keysym (it hung a session overnight).
+#  10. PreToolUse hook: claude-board-shard-guard asks before Edit/Write touches
+#      a furrow shard. Ask, not deny: fixing a rebase conflict by hand is legit.
+#  11. PreToolUse hook: claude-bash-cwd-guard denies a call whose `cd X &&`
+#      the harness stripped after a sibling call moved the shell.
+#  12. PreToolUse hook: claude-epic-guard asks before an epic switch or close,
+#      or a move into bin; denies it in a subagent. Timeout 30 s: furrow may
+#      rebuild through the nix wrapper.
+#  14. allow `git-wo-delete`, ask on every `git push` spelling that deletes a
+#      ref. Never add an allow rule on a push deletion: an ask outranks an
+#      allow and a pattern cannot negate. `:**` is intended; `:*` matches
+#      nothing. Measured: the allow answers before the auto mode classifier.
+#  15. PostToolUse hook: claude-context-note.
+#  16. sandbox.filesystem.allowWrite += ~/.local/state/furrow (furrow's
+#      session-warn record). sandbox.enabled and network access stay the
+#      user's: they would hand GitHub and the SSH agent to every command.
+#  17. remove the handlers of three retired hooks (claude-work-report-check,
+#      claude-projects-lint-note, claude-list-table-note), then any group or
+#      event the removal emptied.
 #
-# chezmoi pipes the CURRENT settings.json on stdin; our stdout becomes the new
-# file. We ensure exactly the numbered things below (a number is a label and
-# is not reused: 5, 7 and 13 were hooks that item 17 retires) and pass
-# everything else (the permissions
-# the user accumulates interactively, plugins, env, other hooks) through
-# untouched:
-#   1. a SessionStart hook that runs git-stale-check (so an agent sees a
-#      behind-warning in its opening context — furrow t-5rgs ③)
-#   2. read-only git allowlist entries for the repo-state one-shot recipe
-#      documented in the global CLAUDE.md「Tools」 (the Repo one-shot bullet)
-#      so those commands never prompt (projects t-v1t1). Seeding them here —
-#      rather than only in the live file — is what makes them reproduce on a
-#      new Mac. Scope is deliberately read-only (status / log / worktree
-#      list); no mutating git verbs are granted.
-#   3. rundiff's PreToolUse hook, merged from `rundiff hook print --json` —
-#      rundiff auto-wraps a recognized test command (`go test ./...` →
-#      `rundiff -- go test ./...`) so an agent gets only the delta from the
-#      previous run plus the file-level fixed/new claim, without having to
-#      remember the prefix (projects t-mcep ②).
-#      The snippet is READ FROM rundiff, never copied here: rundiff owns the
-#      target list, so its permission entries cannot drift out of sync with the
-#      commands it actually rewrites. The hook it registers is itself guarded
-#      (`command -v rundiff`), so an uninstalled rundiff is a no-op rather than
-#      an error on every Bash call.
-#   4. model-routing defaults: model "opus[1m]" + effortLevel "xhigh" — the
-#      「Model operations」policy in the global CLAUDE.md (the LATEST Opus as
-#      the daily main loop; Fable 5 only via the fable-architect subagent or
-#      an explicit /model switch).
-#      NOTE: "opus[1m]" is a version-free alias — it resolves to whatever the
-#      current latest Opus is (Opus 5 as of 2026-07), which is the point: a new
-#      Opus is adopted without touching this file. Never pin a concrete id such
-#      as "claude-opus-4-8[1m]" here; the seed would then quietly ship a stale
-#      generation on every new Mac.
-#      NOTE: effortLevel is seeded as "xhigh", NOT "ultracode". "ultracode"
-#      (= xhigh + standing dynamic-workflow orchestration) is session-scoped by
-#      design and is not a persistable effortLevel value, so seeding it here
-#      never produced a persistent ultracode default.
-#      There IS a separate boolean settings key named "ultracode" — an earlier
-#      version of this note denied that, wrongly. Measured against the 2.1.214
-#      binary, its own schema says: "Enable ultracode for the session: xhigh
-#      effort plus standing dynamic-workflow orchestration. Session-scoped —
-#      typically provided via --settings or the apply_flag_settings control
-#      request; interactive toggles never persist it. Requires workflows to be
-#      enabled and an xhigh-capable model." So it can be supplied per launch
-#      (claude --settings '{"ultracode":true}'), but nothing seeded into this
-#      file makes it stick — which is why it is not seeded here.
-#      --effort advertises low/medium/high/xhigh/max (measured: an unknown value
-#      warns and lists exactly those five) and additionally accepts "ultracode"
-#      with no warning. Whether that alias also turns on the orchestration half
-#      or merely maps to xhigh is UNMEASURED — a probe was attempted and its
-#      control returned the same answer, so it proved nothing.
-#      Day to day: enter it per session with /effort ultracode.
-#      Seeded ONLY IF ABSENT (jq //=): /model and /effort change the live values
-#      interactively and re-apply must never fight that — this exists so a new
-#      Mac starts on the intended model+effort instead of whatever the installer
-#      picks.
-#   6. a SessionStart hook that runs claude-quota-note — puts the weekly
-#      quota percentages (Weekly vs Fable) into the opening context so the
-#      model-routing invariant Fable% ≥ Weekly% (global CLAUDE.md
-#      「Model operations」) is judged from visible data instead of a remembered
-#      file read. Fail-open like the others; see its header.
-#   8. a PreToolUse hook that runs claude-fanout-cwd-guard on Agent/Workflow
-#      calls — DENIES a fan-out whose input names another worktree of the SAME
-#      repository as the session cwd. A subagent's working directory is the
-#      parent session's cwd and no parameter changes it, so such a fan-out
-#      silently reads the wrong tree: measured 2026-08-10, 0 of 17 agents read
-#      the worktree named in their prompt and 17 read the session's own
-#      7-commits-behind checkout, costing ~2M tokens and 21 discarded board
-#      tasks. It denies rather than warns because that session had already
-#      detected the staleness and built the worktree as a work-around — a
-#      warning was not what was missing (#9 and #11 deny too; #10 and #12 ask).
-#      Fail-open, and CLAUDE_ALLOW_CROSS_TREE_FANOUT=1 is the deliberate-run
-#      escape; see its header for why the scope is same-repo-only.
-#   9. a PreToolUse hook that runs claude-vncdo-guard on Bash calls — DENIES a
-#      `vncdo` invocation without an explicit `--timeout`, and one sending an
-#      uppercase keysym (`key Down`). Measured 2026-08-11: an uppercase keysym
-#      hung against tart's experimental VNC server with no deadline, blocking a
-#      session overnight; `key down` + `--timeout N` bounds the worst case at
-#      N seconds. Fail-open, CLAUDE_ALLOW_RAW_VNCDO=1 escape; scope is the
-#      literal vncdo binary only — the general "every external wait needs a
-#      deadline" rule stays prose in the global CLAUDE.md.
-#  10. a PreToolUse hook that runs claude-board-shard-guard on Edit/Write/
-#      MultiEdit — ASKS before an editor writes a furrow board shard directly
-#      (.furrow/{tasks,epics,repos}/*.json, meta.json). furrow writes those in
-#      lockstep with the markdown body; a hand write desynchronises the pair
-#      silently and surfaces as a lint error on a board several machines share.
-#      Ask rather than deny: resolving a rebase conflict by hand is legitimate
-#      and has happened four times, and a deny would only move it to the Bash
-#      path where nothing records it. Temp roots are exempt (verification
-#      sessions copy whole boards into scratchpads). Fail-open; see its header.
-#  11. a PreToolUse hook that runs claude-bash-cwd-guard on Bash calls — DENIES
-#      a call whose leading `cd X &&` the harness stripped when the message was
-#      written, once a sibling call has moved the shell away from X; the call
-#      would otherwise run where its text never pointed. Measured 2026-10-13:
-#      a `git commit` written for a worktree ran in the shared glyph checkout
-#      on main. The strip is read from the transcript (wireIngestContext). A
-#      call whose line is not flushed yet is allowed at once when the newest
-#      flushed entry already sits in the live cwd, and otherwise waits up to
-#      3 s for its line; a subagent call, or a command that begins with its
-#      own absolute cd, is allowed without reading. Fail-open and no escape
-#      marker — re-issuing with a quoted cd (`cd 'X' && …`, never stripped)
-#      is the way out; see its header for the blind spots.
-#  12. a PreToolUse hook that runs claude-epic-guard on Bash calls — ASKS
-#      before `furrow epic activate`, `furrow epic deactivate` or `furrow epic
-#      done` runs against a board this machine is configured to use, or a
-#      `furrow move`, `set` or `add` that puts a task into the lane `bin`, and
-#      DENIES the same call in a subagent (nobody answers a dialog there).
-#      Switching the active epic, closing an epic and moving a task into bin
-#      are the human's decisions (user decisions 2026-11-16, projects t-9cby,
-#      and 2026-12-01, projects t-021m); the dialog shows
-#      the exact command, so approving it is the instruction the rule asks
-#      for, and the rule needs no prose. The board is read from furrow itself
-#      (`furrow board --json`), so scratch boards pass; that read is why the
-#      timeout is 30 s — furrow runs through the nix source-build wrapper,
-#      whose first call after a source change rebuilds (same reasoning as the
-#      rundiff hook below). Fail-open; see its header for the blind spots.
-#  14. permission rules for deleting a remote ref (furrow t-j6ce): allow
-#      `git-wo-delete`, ask about every `git push` spelling that deletes one.
-#      Auto mode's classifier had refused glyph's cleanup of 18 landed
-#      branches (2026-11-30) and the user typed the command by hand; measured
-#      the same day, the same classifier ALLOWED the deletion of a tag in 4 of
-#      6 calls and of another branch in 2 of 4. So a deletion is no longer the
-#      classifier's to decide: `git-wo-delete` (chezmoi → ~/.local/bin) takes
-#      only `wo/<topic>` names under refs/heads and passes, and anything else
-#      is a dialog showing the exact command. The global CLAUDE.md names
-#      feature branches `wo/<topic>` for this.
-#      Why the allow is not on `git push origin --delete wo/*`: that rule's
-#      star also matches further arguments (it deleted a tag that followed a
-#      `wo/` ref), an ask rule outranks an allow rule, and a pattern has no
-#      negation — "ask unless the ref is wo/…" cannot be written on one
-#      command. Do not add an allow rule on a `git push` deletion.
-#      Measured on 2.1.325, headless auto mode against a local bare remote:
-#      - the allow rule answers `git-wo-delete …` in 1–3 ms and the classifier
-#        is not consulted.
-#      - each ask rule is not handed to the classifier (headless: not
-#        granted): `--delete` and `-d` before or after the remote, behind
-#        `git -C <dir>`, and a refspec that starts with a colon. A plain push
-#        (`git push origin HEAD:refs/heads/wo/x`) matches none of them.
-#      - the colon rule ends in `:**` on purpose. Written `:*` it is read as
-#        the old prefix syntax and matched nothing. Claude Code logs a warning
-#        about that rule at startup which says it matches as a wildcard —
-#        that is the wanted reading.
-#      Not covered, so still the classifier's: a deletion through `gh api`,
-#      `gh release delete --cleanup-tag`, `git push --mirror` / `--prune`, a
-#      script or an alias.
-#  15. a PostToolUse hook that runs claude-context-note after every tool call
-#      — once the main loop's context passes 20% of the window, and again at
-#      every further 5%, adds a note asking Claude to consider handing the
-#      work over to a new session. Claude is not told its own context use,
-#      and the user had typed that request by hand in 26 of 156 sessions
-#      (projects t-tybh). No matcher: every tool. The hook is silent in a
-#      subagent and reads at most 2 MiB of the transcript; 10 s, as for the
-#      guards. Fail-open; see its header.
-#  16. a Bash-sandbox write path for furrow's session-guard record (projects
-#      t-19ed): `sandbox.filesystem.allowWrite` gains `~/.local/state/furrow`.
-#      Inside the sandbox furrow could not write `session-warn.json` there, so
-#      the same session warning came back on every board write (measured
-#      2026-12-13 in two threads). The directory holds that one record and
-#      nothing that runs; a sandboxed command that writes it can at most
-#      silence the warning. `sandbox.enabled` is NOT seeded — turning the
-#      sandbox on or off stays the user's — and the entry does nothing while
-#      it is off.
-#      Deliberately not seeded, after measuring what each would open (the
-#      table is in the task body): `network.allowedDomains` for github.com,
-#      `network.allowUnixSockets` for the SSH agent and
-#      `enableWeakerNetworkIsolation` would hand GitHub, the agent's keys and
-#      the TLS trust service to every sandboxed command, a test's
-#      dependencies included, and the gh token in the keychain is readable in
-#      there. `excludedCommands` matches no call that has a `cd`, a pipe, a
-#      redirection or an env prefix, which is how sessions write them. The
-#      commands that need those start outside the sandbox instead (global
-#      CLAUDE.md「Tools」, the Bash sandbox bullet).
-#  17. the removal of three hooks this script seeded until 2026-12-14:
-#      claude-work-report-check (Stop), claude-projects-lint-note
-#      (SessionStart) and claude-list-table-note (UserPromptSubmit). Their
-#      scripts are gone, and a handler left in a live settings.json would call
-#      a missing file on every stop, session start and prompt. Only a handler
-#      whose command is exactly one of the three is removed, then a group or
-#      an event that the removal emptied.
+# Plugins are not seeded. Un-declaring a seed does not remove it from a live
+# file: a removal is its own item, as 17 is.
 #
-# NOT seeded: plugins. A step seeding extraKnownMarketplaces + enabledPlugins
-# for JetBrains' modern-go-guidelines (then numbered #11; the number now
-# belongs to the cwd guard) existed for one day (2026-08-31) and was
-# retired the same day — the plugin fired 0/3 in real sessions while costing
-# every session in every repo. If a plugin ever earns its keep, note that
-# un-declaring a seed here does not remove it from a machine where it was
-# already applied: a removal is a step of its own, as item 17 is.
+# Idempotent: every merge is a set union, so re-apply never duplicates and the
+# user's own entries survive. Hook commands keep a literal $HOME.
 #
-# Idempotent: each hook and each allow or ask entry is added only if absent
-# (the merges are set-unions), so re-apply never duplicates and the user's own
-# edits survive. The SessionStart hook command is stored literally as `$HOME/...` and
-# shell-expands when the hook runs, so it stays correct per machine.
-#
-# Fail-safe: with no jq, on unparseable input, or on input the transform cannot
-# handle (a hooks.<Event> that is not an array, and the like), we pass stdin
-# through verbatim rather than risk corrupting a security-relevant file.
-# Likewise, if rundiff is absent or prints something that is not JSON, we
-# simply skip step 3.
+# Fail-safe: with no jq, unparseable input, or input the transform cannot take,
+# stdin passes through verbatim. A missing or broken rundiff skips step 3.
 set -u
 
 # shellcheck disable=SC2016  # $HOME must stay literal — Claude expands it at hook run
