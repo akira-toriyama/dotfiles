@@ -95,7 +95,7 @@ Gray-zone examples:
 1. **Always pass the verification gates**:
    - After editing chezmoi → confirm source ⇔ live agreement with `chezmoi diff` before committing
    - After editing Nix → switch only after `nix flake check` plus `darwin-rebuild build` (non-destructive) pass
-2. **`switch` needs a sudo password entry, so present the command and have the user run it** (as of this session, do not call sudo directly).
+2. **`switch` needs a sudo password entry, so present the command and have the user run it**.
 3. **Do not reintroduce a generation pipeline.** Express configuration as static files.
 4. **Avoid destructive git operations**: `--force` push / history rewriting / `--amend` (onto a pushed commit) are forbidden without the user's explicit instruction.
 5. **This repo is Claude-led (since 2026-07-03)**: ordinary git / gh / chezmoi / PR operations (branch creation, commit, push, PR open/merge, `chezmoi diff/apply`) may be executed without asking the user each time. The rules above hold the exceptions: ① `darwin-rebuild switch` (sudo) — present the command and have the user run it, per rule 2 ② destructive git — only on the user's explicit instruction, per rule 4 ③ the verification gates (rule 1) are "passed yourself", not "asked about".
@@ -134,16 +134,4 @@ op read "op://Vault/Item/field"
 
 ## Roadmap board
 
-For dotfiles work tasks (backlog, design notes, handovers), **the canonical source is furrow + the private repo
-[`akira-toriyama/projects`](https://github.com/akira-toriyama/projects)**.
-The entrance in this repo is `furrow ls -r dotfiles` (candidates to start = ready / in-progress) / `furrow show <id>` /
-filing is `furrow add "…" -r dotfiles -s icebox -e <epic>` (lane and box are explicit — projects Standing orders 4 and 5; omitting them means falling to `inbox` + the lint error `epic-required`).
-
-**Do not duplicate the conventions for attribution, labels, board auto-derivation, sync, or the PR footer here** — the fleet-wide practice is
-the Workflow section of the global `~/.claude/CLAUDE.md`, and the canon of the operating rules is
-[`projects/CLAUDE.md`](https://github.com/akira-toriyama/projects/blob/main/CLAUDE.md).
-
-The issue operation (the aggregate Project "roadmap" #5, the Inbox/Status flow, `Closes #N`) is a remnant of the family-wide
-policy; **the canonical source of tasks has moved to furrow**. **Project #5 and the remaining open issues are treated as a manual mirror**
-(do not destroy them). A dotfiles PR closes its furrow task with the `SetStatus-task:` footer
-(`.github/workflows/task-status.yml` is fleet-synced).
+Tasks live on the furrow board in [`akira-toriyama/projects`](https://github.com/akira-toriyama/projects) (`furrow ls -r dotfiles`).
