@@ -25,7 +25,7 @@
 # rather than pretending to cover the class.
 #
 # ONLY the boards this machine is configured to use are in scope, read from
-# furrow's own config (the same derivation claude-projects-lint-note uses). A
+# furrow's own config. A
 # path-shape match was tried first and was wrong: `*/.furrow/tasks/*.json`
 # matches every COPY of a board too, and copies vastly outnumber the real one —
 # 112 boards holding 20885 task shards under /private/tmp alone on 2026-08-19,

@@ -53,12 +53,12 @@ dotfiles/                       # flake and chezmoi source live in one repo
 │   ├── dot_config/{chord,facet,halo,wand}/...  # app-owned raw config
 │   ├── private_dot_claude/     #   CLAUDE.md / agents / skills /
 │   │                           #   modify_settings.json (★ the modify_ script that rewrites live)
-│   ├── dot_local/bin/executable_*   # hand-written helpers (claude-work-report-check, etc.)
+│   ├── dot_local/bin/executable_*   # hand-written helpers (claude-epic-guard, etc.)
 │   ├── dot_local/share/sounds/...
 │   ├── private_Library/private_Containers/...
 │   ├── private_dot_ssh/{private_config,create_private_known_hosts}
 │   └── run_onchange_after_*.sh(.tmpl)
-├── scripts/                    # repo operations scripts (lint / doc_paths.py / claude-md-eval, etc.)
+├── scripts/                    # repo operations scripts (lint / doc_paths.py, etc.)
 ├── docs/  README.md  CLAUDE.md  install.sh  LICENSE
 └── .githooks/  .github/  ruff.toml  lychee.toml  _typos.toml  .taplo.toml
 ```

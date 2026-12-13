@@ -3,3 +3,8 @@
 # source file alone leaves the live copy behind on every machine.
 .local/bin/claude-furrow-board-note
 .claude/.maint-ignore
+.local/bin/claude-work-report-check
+.local/bin/claude-projects-lint-note
+.local/bin/claude-list-table-note
+.claude/skills/agent-fanout
+.claude/agents/prose-reviewer.md

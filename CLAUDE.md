@@ -11,13 +11,11 @@ chezmoi prefixes (`executable_` / `private_` / `modify_` / `create_` / `encrypte
 `run_once_` / `run_onchange_`), build / apply commands (`darwin-rebuild build/switch` /
 `chezmoi diff/apply/re-add`), distribution (`install.sh` / `aarch64-darwin`),
 operations (`main` / `feature branch` / `pre-push hook`), and so on. Do not use the
-synonyms on the `Don't call it:` side. Reflect additions and renames of terms
-into that file **in the same PR** as the code change.
+synonyms on the `Don't call it:` side.
 Details: [docs/reproduction-architecture.md](docs/reproduction-architecture.md) /
 progress: [docs/roadmap.md](docs/roadmap.md) /
 environment materials: [docs/system-inventory.md](docs/system-inventory.md) /
-operations: [docs/operations.md](docs/operations.md) /
-enforcement status of the global CLAUDE.md rules: [docs/claude-md-ledger.md](docs/claude-md-ledger.md)
+operations: [docs/operations.md](docs/operations.md)
 
 **The ultimate goal**: keep the state where, even if this machine is discarded, a new Mac reproduces an equivalent environment with the one command `install.sh`.
 
@@ -78,7 +76,7 @@ Gray-zone examples:
 - **CI jobs ([.github/workflows/ci.yml](.github/workflows/ci.yml), triggered on push and PR)**:
   - `nix flake check --no-build` — Nix type/eval checks (Linux runner)
   - `lint` — `scripts/lint` in one shot (ruff / mypy --strict / shfmt / shellcheck / actionlint / typos / lychee --offline / gitleaks / `.tmpl` gets shellcheck after rendering / existence of the paths inside code spans). **The same command runs locally**: `nix develop .#lint --command scripts/lint`
-  - `script test` — the Stop hook's fixture tests + the unittests of `scripts/` and `scripts/claude-md-eval/`
+  - `script test` — the unittests of `scripts/`
   - Convention check — enforces the `executable_` prefix on shebang scripts under `chezmoi/` (exceptions: `run_*` / `modify_*` / `.chezmoiscripts/`)
   - `chezmoi templates render` — `execute-template` verification of every `.tmpl`
 - **Confirm CI green before merging.** On failure, fix with a **new commit** (rule 4 of "Absolute rules when working" is the canonical source for whether `--amend` / `--force` push / history rewriting are allowed).
@@ -101,38 +99,6 @@ Gray-zone examples:
 3. **Do not reintroduce a generation pipeline.** Express configuration as static files.
 4. **Avoid destructive git operations**: `--force` push / history rewriting / `--amend` (onto a pushed commit) are forbidden without the user's explicit instruction.
 5. **This repo is Claude-led (since 2026-07-03)**: ordinary git / gh / chezmoi / PR operations (branch creation, commit, push, PR open/merge, `chezmoi diff/apply`) may be executed without asking the user each time. The rules above hold the exceptions: ① `darwin-rebuild switch` (sudo) — present the command and have the user run it, per rule 2 ② destructive git — only on the user's explicit instruction, per rule 4 ③ the verification gates (rule 1) are "passed yourself", not "asked about".
-
-## When changing the prose of the global CLAUDE.md or a skill (obligations specific to this repo)
-
-The source of the global `~/.claude/CLAUDE.md` is in this repo
-(`chezmoi/private_dot_claude/CLAUDE.md`), so the obligations around changing it sit here
-(not on the always-loaded global side).
-
-- After changing **behavior-targeting prose** (output shape, work closing, anything of
-  skill-description grade), measure it with
-  [`scripts/claude-md-eval`](scripts/claude-md-eval/README.md) before distributing (reading
-  alone cannot tell whether it works — a track record of 2 defective rules among the first
-  draft's 8). Edits that only correct facts, turn prose into pointers, or compress are out
-  of scope. A full rewrite is measured with `--baseline` (two arms, old version vs new version).
-- Before the run that measures a change to a skill, the cases the change targets are
-  fixed as observation cases. A copy of `cases.json`, saved with the run's results, marks
-  them `"gate": false`, and `judge.py` reads the copy through `--cases`. The release gate
-  runs with `--expect neutral`, so it blocks a change only when the change harms the other
-  cases. For each targeted case, the ledger's Verification status entry for the run states
-  whether the responses follow the change. It also states the judge's reason for each
-  verdict on that case. When a verdict on a targeted case prefers the baseline because of
-  the behavior the change prescribes, the user decides whether the change is distributed,
-  as for a BLOCKED gate.
-- A PR that adds, deletes, or moves a rule updates the relevant row of
-  [docs/claude-md-ledger.md](docs/claude-md-ledger.md) (for a deletion, the deletion-log
-  section) **in the same PR**.
-- A PR that touches CLAUDE.md or skills/ also makes the relevant terms of
-  [docs/glossary.md](docs/glossary.md) follow **in the same PR** (when unnecessary, commit
-  footer `Glossary-unchanged: <理由>`). A paired obligation with the ledger; both are
-  enforced by the lint gate claude-md-guard.
-- Do not replay the bloat of the global CLAUDE.md: an addition is only "prevention of the
-  recurrence of an already-hit failure" (apply the same standard as global's
-  mechanization rule to prose as well).
 
 ## Known pitfalls (do not attempt a "fix" without reading)
 

@@ -22,10 +22,9 @@ appeared yet) aborts the script partway, dirtying the prompt, making session sta
 resident. `nounset` only catches typos in variable names, so keep it.
 
 Applies to: `executable_git-stale-check` / `executable_claude-quota-note` /
-`executable_claude-projects-lint-note` / `executable_claude-work-report-check` /
 `executable_zmk-log-capture.sh` / `executable_claude-fanout-cwd-guard` /
 `executable_claude-board-shard-guard` / `executable_claude-bash-cwd-guard` /
-`executable_claude-epic-guard` / `executable_claude-list-table-note` /
+`executable_claude-epic-guard` /
 `executable_claude-context-note` / `executable_imprint-battery-notify` / `modify_settings.json`.
 
 `modify_settings.json` is the extreme case of this category: on failure it **passes stdin through and exits 0**
@@ -61,23 +60,20 @@ diverge in behavior, so **treat the `set` line in the `.sh` as canonical** and a
 
 ## Places not guarded by machinery (as of 2026-12-11)
 
-All 32 shell scripts (counted 2026-12-11) pass the `shellcheck` / `shfmt` gates in `scripts/lint`
+All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 (the canonical target set is `shell_files()` in `scripts/lint`. No copy is kept here — a copy always drifts).
 
-**Only 15 have tests** (one of the 32, `scripts/claude-work-report-check-test.sh`, is a test itself):
+**These have tests**:
 
 | script | test |
 |---|---|
 | `executable_git-stale-check` | `scripts/test_git_stale_check.py` |
-| `executable_claude-work-report-check` | `scripts/claude-work-report-check-test.sh` |
 | `executable_claude-fanout-cwd-guard` | `scripts/test_claude_fanout_cwd_guard.py` |
 | `executable_claude-board-shard-guard` | `scripts/test_claude_board_shard_guard.py` |
 | `executable_claude-vncdo-guard` | `scripts/test_claude_vncdo_guard.py` |
 | `executable_claude-bash-cwd-guard` | `scripts/test_claude_bash_cwd_guard.py` |
 | `executable_claude-epic-guard` | `scripts/test_claude_epic_guard.py` |
 | `executable_claude-quota-note` | `scripts/test_claude_quota_note.py` |
-| `executable_claude-projects-lint-note` | `scripts/test_claude_projects_lint_note.py` |
-| `executable_claude-list-table-note` | `scripts/test_claude_list_table_note.py` |
 | `executable_claude-context-note` | `scripts/test_claude_context_note.py` |
 | `executable_claude-agent-usage` | `scripts/test_claude_agent_usage.py` |
 | `executable_git-wo-delete` | `scripts/test_git_wo_delete.py` |
@@ -85,9 +81,9 @@ All 32 shell scripts (counted 2026-12-11) pass the `shellcheck` / `shfmt` gates 
 | `brew-bundle-nonfatal.sh` | `scripts/test_brew_bundle_nonfatal.py` |
 | `scripts/lint` itself | `scripts/test_lint.py` |
 
-`scripts/lint`, the last row, is Python and is listed for completeness; it is not one of the 32.
+`scripts/lint`, the last row, is Python and is listed for completeness; it is not a shell script.
 
-The remaining 16 have no tests. This is not a defect list but **a list for setting priorities**; the actual
+The rest have no tests. This is not a defect list but **a list for setting priorities**; the actual
 criterion for adding one follows CLAUDE.md's "mechanization only to prevent recurrence of an already-hit
 failure". The ones above were all added because they met that criterion (a hook dying silently goes unnoticed,
 the permission allowlist gets lost, etc.).

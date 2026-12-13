@@ -102,9 +102,7 @@ class FailSafe(unittest.TestCase):
         with nothing on stdout, and apply would have written that empty output
         over settings.json, allowlist and all (measured 2026-11-27)."""
         shapes: list[dict[str, Any]] = [
-            {"hooks": {"UserPromptSubmit": {"hooks": []}}},
             {"hooks": {"SessionStart": "x"}},
-            {"hooks": {"Stop": {}}},
             {"hooks": {"PreToolUse": 7}},
             {"hooks": {"PostToolUse": "x"}},
             {"hooks": []},
@@ -155,12 +153,10 @@ class NeverLoses(unittest.TestCase):
 
 
 class Seeds(unittest.TestCase):
-    def test_it_adds_both_session_start_hooks_and_the_stop_hook(self) -> None:
+    def test_it_adds_both_session_start_hooks(self) -> None:
         got = json.loads(run("{}").stdout)
         self.assertIn(STALE_CHECK, commands(got, "SessionStart"))
         self.assertIn(QUOTA_NOTE, commands(got, "SessionStart"))
-        self.assertIn(PJLINT_NOTE, commands(got, "SessionStart"))
-        self.assertIn(WORK_REPORT, commands(got, "Stop"))
 
     def test_it_adds_the_fanout_guard_as_a_pretooluse_hook(self) -> None:
         """A hook that can deny. If its registration drops, every other hook
@@ -218,19 +214,6 @@ class Seeds(unittest.TestCase):
                     ],
                 }
             ],
-        )
-
-    def test_it_adds_the_list_table_note_as_a_user_prompt_submit_hook(self) -> None:
-        """The first hook on UserPromptSubmit: registered under any other event
-        it would never see a prompt, and nothing else would show it."""
-        got = json.loads(run("{}").stdout)
-        entries = [
-            entry
-            for entry in got["hooks"]["UserPromptSubmit"]
-            if any(h.get("command") == LIST_TABLE_NOTE for h in entry.get("hooks", []))
-        ]
-        self.assertEqual(
-            entries, [{"hooks": [{"type": "command", "command": LIST_TABLE_NOTE}]}]
         )
 
     def test_it_adds_the_context_note_on_every_tool_call(self) -> None:
@@ -308,8 +291,47 @@ class Seeds(unittest.TestCase):
         self.assertEqual(got["effortLevel"], "low", "/effort must win over the seed")
 
     def test_no_concrete_model_id_is_seeded(self) -> None:
-        """版付き ID を焼くと世代交代で stale になる（claude-md-guard と同じ規則）。"""
+        """版付き ID を焼くと世代交代で stale になる。"""
         self.assertNotRegex(run("{}").stdout, r"claude-(opus|sonnet|haiku|fable)-[0-9]")
+
+
+class Retires(unittest.TestCase):
+    """A live settings.json keeps the handlers an earlier seed wrote. Once
+    their scripts are gone, each one calls a missing file."""
+
+    def test_a_retired_hook_is_removed_with_the_event_it_emptied(self) -> None:
+        given = {
+            "hooks": {
+                "Stop": [{"hooks": [{"type": "command", "command": WORK_REPORT}]}],
+                "UserPromptSubmit": [
+                    {"hooks": [{"type": "command", "command": LIST_TABLE_NOTE}]}
+                ],
+                "SessionStart": [
+                    {"hooks": [{"type": "command", "command": PJLINT_NOTE}]}
+                ],
+            }
+        }
+        got = json.loads(run(json.dumps(given)).stdout)
+        self.assertNotIn("Stop", got["hooks"])
+        self.assertNotIn("UserPromptSubmit", got["hooks"])
+        self.assertNotIn(PJLINT_NOTE, commands(got, "SessionStart"))
+        self.assertIn(STALE_CHECK, commands(got, "SessionStart"))
+
+    def test_a_handler_beside_a_retired_one_survives(self) -> None:
+        given = {
+            "hooks": {
+                "Stop": [
+                    {"hooks": [{"command": WORK_REPORT}, {"command": "mine"}]},
+                    {"hooks": [{"command": "other"}]},
+                ]
+            }
+        }
+        got = json.loads(run(json.dumps(given)).stdout)
+        self.assertEqual(commands(got, "Stop"), ["mine", "other"])
+
+    def test_an_event_that_was_already_empty_is_left_alone(self) -> None:
+        got = json.loads(run(json.dumps({"hooks": {"Stop": []}})).stdout)
+        self.assertEqual(got["hooks"]["Stop"], [])
 
 
 class Idempotent(unittest.TestCase):
@@ -323,12 +345,9 @@ class Idempotent(unittest.TestCase):
         got = json.loads(settings)
         self.assertEqual(commands(got, "SessionStart").count(STALE_CHECK), 1)
         self.assertEqual(commands(got, "SessionStart").count(QUOTA_NOTE), 1)
-        self.assertEqual(commands(got, "SessionStart").count(PJLINT_NOTE), 1)
-        self.assertEqual(commands(got, "Stop").count(WORK_REPORT), 1)
         self.assertEqual(commands(got, "PreToolUse").count(FANOUT_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(BASH_CWD_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(EPIC_GUARD), 1)
-        self.assertEqual(commands(got, "UserPromptSubmit").count(LIST_TABLE_NOTE), 1)
         self.assertEqual(commands(got, "PostToolUse").count(CONTEXT_NOTE), 1)
 
     def test_allow_entries_are_not_duplicated(self) -> None:

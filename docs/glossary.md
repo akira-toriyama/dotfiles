@@ -27,7 +27,7 @@ For example, `Don't call it: apply` on `darwin-rebuild switch` means "do not cal
 and does not forbid `chezmoi apply` (which is a canonical name in its own right). Likewise general
 words such as `適用` `取り込み` `ビルド確認` are a violation **only when they refer to an
 operation that has a different canonical name**.
-Because of this asymmetry, **a plain grep cannot enforce it** (the ledger marks it 📖).
+Because of this asymmetry, **a plain grep cannot enforce it**.
 
 ---
 
@@ -298,7 +298,7 @@ branch and is squash-merged into `main` through a PR (no direct push).
 ### feature branch
 A **short-lived** branch. Named `wo/<topic>` — the fleet-wide name, set by the global
 CLAUDE.md (`<type>/<topic>` until 2026-11-30). PR → CI green → `gh pr merge --squash`.
-- The prefix is what [`git-wo-delete`](#git-wo-delete) accepts, so a landed feature branch
+- The prefix is what `git-wo-delete` accepts, so a landed feature branch
   is the one remote ref a Claude session deletes without a dialog. In this repo a merged
   PR's branch needs no deletion: GitHub removes it on merge (`delete_branch_on_merge`,
   measured 2026-11-30).
@@ -318,14 +318,6 @@ gates are CI and branch protection on main. Details → [operations.md §5.11](o
 ### `chezmoi templates render` (CI)
 The CI job that verifies `execute-template` for every `.tmpl`.
 - **Don't call it:** template lint, tmpl check, テンプレ検証
-
-### Rule ledger (claude-md-ledger)
-[`docs/claude-md-ledger.md`](claude-md-ledger.md). An index that gives each rule of the global
-CLAUDE.md three columns — "Claude's move / the user's move / mechanism" — plus an
-enforcement-state mark (🔒/🟡/📖/🙅). The rule text is not copied here (the canonical source is
-the section in CLAUDE.md). A 📖 row = the mechanization backlog. This ledger is updated in the
-**same PR** as the rule addition or change.
-- **Don't call it:** rule list, ルール一覧, enforcement matrix
 
 ---
 
@@ -457,152 +449,6 @@ process). Do not hand-write `until` + `sleep`.
 - Location: peekaboo = [`system/modules/homebrew.nix`](../system/modules/homebrew.nix) (`steipete/tap/peekaboo`),
   wait4x = [`home/modules/packages.nix`](../home/modules/packages.nix)
 - **Don't call it:** AX ダンプツール, ポーリングループ
-
----
-
-## Claude asset (`chezmoi/private_dot_claude/`)
-
-The layer that reproduces Claude Code's own settings and knowledge with [[chezmoi]].
-**Ownership is chezmoi** (not Nix — the iron rule of one file, one owner).
-
-### global CLAUDE.md
-**The always-loaded instruction document for Claude that applies in every repo**. source =
-[`chezmoi/private_dot_claude/CLAUDE.md`](../chezmoi/private_dot_claude/CLAUDE.md) →
-distributed to `~/.claude/CLAUDE.md`. **Do not edit live directly** (the next apply strips it).
-- **Don't call it:** システムプロンプト, グローバル設定, AI ルール
-
-### skill (`SKILL.md`)
-**A knowledge pack loaded for a particular kind of work**, written and owned here.
-`chezmoi/private_dot_claude/skills/<name>/SKILL.md`. The `description` in the frontmatter
-decides "when it fires". A [[plugin]] is the third-party counterpart — the two are not
-interchangeable, which is why プラグイン stays on the don't-call-it list.
-- **Don't call it:** プラグイン, ナレッジベース, プロンプトテンプレ
-
-### plugin
-**A third-party capability pack installed from a marketplace, whose content this repo does not
-write** — the counterpart to a [[skill]], which is written and owned here. Declared by two keys in
-`~/.claude/settings.json`: `extraKnownMarketplaces` (where the marketplace is fetched from) and
-`enabledPlugins` (which of them are on).
-- **No plugin is installed** (2026-08-31). JetBrains' `modern-go-guidelines` was adopted and
-  retired the same day — it fired 0/3 in real sessions while costing every session in every
-  repo. The reasoning and the revival condition are in the
-  [ledger](claude-md-ledger.md)'s deletion log. The term stays because the boundary against
-  `skill` is load-bearing, and because the next candidate will be judged by the same measurement.
-- If one is ever adopted again: the state directory `~/.claude/plugins/` (binary cache +
-  `.in_use` PIDs) is **not** managed by chezmoi, and `modify_settings.json` never deletes keys it
-  did not write — so un-declaring a plugin does not uninstall it from a machine that already has it.
-- **Don't call it:** skill, スキル, 拡張, アドオン
-
-### agent (`fable-architect`, `prose-reviewer`)
-**The definition of a subagent**. `chezmoi/private_dot_claude/agents/<name>.md`.
-The harness refuses any tool not listed in `tools:` (= the place where permission is guaranteed
-structurally). `prose-reviewer` is the reviewer that the deliverable-prose [[skill]] starts on
-English prose.
-- **Don't call it:** サブエージェント設定, ペルソナ
-
-### top tier
-**The tier of the most capable model the fleet runs**, above the model that does the main loop
-and review. One place says which model fills it: the label `(top tier)` in the global CLAUDE.md,
-"Model operations". A [[skill]] names the tier and never the model, so when a newer model becomes the
-top tier, only that one label changes.
-- **Don't call it:** 最強モデル, a model's name written into a skill
-
-### Weekly stop line
-**The Weekly quota percentage (all models) above which a session starts no new work. From day 4
-of the weekly window, a session above it starts no fan-out and no work spanning sessions, and may
-start other work**. The global CLAUDE.md, "Model operations", states the rule and its values.
-[`claude-quota-note`](../chezmoi/dot_local/bin/executable_claude-quota-note) prints the day's
-stop line at session start, and a session checks the line with `claude-quota-note --live`.
-- **Don't call it:** threshold, quota cap, 止める線
-
-### Stop hook (`claude-work-report-check`)
-**The decision script that runs when a session ends**. It blocks the stop unless the work report
-carries a task ID (or 「なし」) and the real increase/decrease counts.
-The real thing =
-[`chezmoi/dot_local/bin/executable_claude-work-report-check`](../chezmoi/dot_local/bin/executable_claude-work-report-check),
-with regression tests in CI's `hook scripts test`.
-- **Don't call it:** 終了フック, 報告チェッカー
-
-### PreToolUse guard (`claude-*-guard`)
-**The script that runs immediately before a tool call and decides allow / ask / deny**.
-Currently five — [`claude-fanout-cwd-guard`](../chezmoi/dot_local/bin/executable_claude-fanout-cwd-guard) (denies fan-out into another worktree) /
-[`claude-vncdo-guard`](../chezmoi/dot_local/bin/executable_claude-vncdo-guard) (denies vncdo without a deadline) /
-[`claude-board-shard-guard`](../chezmoi/dot_local/bin/executable_claude-board-shard-guard) (asks about direct edits to furrow's board shards) /
-[`claude-bash-cwd-guard`](../chezmoi/dot_local/bin/executable_claude-bash-cwd-guard) (denies a Bash call whose leading `cd` the harness stripped once a sibling call has moved the shell elsewhere) /
-[`claude-epic-guard`](../chezmoi/dot_local/bin/executable_claude-epic-guard) (asks before a call on a configured board runs `furrow epic activate` / `deactivate` / `done`, or a `furrow move` / `set` / `add` that puts a task into [`bin`](#bin-furrow-lane), and denies the same call in a subagent).
-All are **fail-open** (if the guard itself breaks, the call goes through) and **narrow scope**
-(a guard that misfires makes the whole set of guards get ignored). The wiring is
-`modify_settings.json`.
-- **Don't call it:** 事前フック, パーミッションフィルタ, ツールガード
-
-### `claude-agent-usage`
-**The CLI that prints what each agent of one Claude Code session read**: turns, tokens read,
-largest context and minutes per agent, the main loop included, from the session's transcripts.
-The agent-fanout [[skill]] makes it the check after a fan-out's first unit. The real thing =
-[`chezmoi/dot_local/bin/executable_claude-agent-usage`](../chezmoi/dot_local/bin/executable_claude-agent-usage).
-- **Don't call it:** token counter, usage report, `/usage` (that is the account's quota, not a session's agents)
-
-### `furrow-epic-table`
-**The CLI that prints the furrow boxes as one markdown table**: ▶ on the active box, id, 進捗
-(done/total), the members parked in icebox, and the title, from `furrow epic ls` plus one
-board-wide `furrow ls -s icebox`; `-r` picks the boxes and goes to `epic ls` verbatim. The real thing =
-[`chezmoi/dot_local/bin/executable_furrow-epic-table`](../chezmoi/dot_local/bin/executable_furrow-epic-table).
-- **Don't call it:** `furrow epic ls` (furrow's own read, without the icebox column), epic 一覧, board view
-
-### `git-wo-delete`
-**The CLI that deletes landed [feature branches](#feature-branch) from origin**, and the one
-remote-ref deletion a Claude session runs without a dialog. It takes `wo/<topic>` names only,
-looks them up under `refs/heads` (a tag is out of reach), refuses the whole call when one name
-is off the prefix or missing on origin, and prints `<sha> <name>` per deleted branch — the way
-back. Every `git push` spelling that deletes a remote ref asks instead; both sides are seeded
-by `modify_settings.json` (#14). The real thing =
-[`chezmoi/dot_local/bin/executable_git-wo-delete`](../chezmoi/dot_local/bin/executable_git-wo-delete).
-- **Don't call it:** branch cleanup script, `git push origin --delete` (that one asks), prune
-
-### `claude-list-table-note`
-**The UserPromptSubmit hook that points a prompt asking for an epic or task list at
-`furrow-epic-table`**: for a prompt the user typed in a checkout on a configured furrow board, it
-adds one conditional note to the context, and it prints nothing for any other prompt (fail-open).
-A hook rather than a [[skill]], because its trigger is pinned by fixture tests.
-The real thing =
-[`chezmoi/dot_local/bin/executable_claude-list-table-note`](../chezmoi/dot_local/bin/executable_claude-list-table-note),
-wired by `modify_settings.json`.
-- **Don't call it:** list skill, 一覧 skill, PreToolUse guard (it decides nothing; it only adds context)
-
-### `claude-context-note`
-**The PostToolUse hook that asks Claude to consider handing the work over to a new session once
-the main loop's context passes 20% of the window, and again at every further 5%**: it reads the
-context from the session's transcript, adds one note at each of those percentages, and prints nothing in a subagent
-or when it cannot measure (fail-open). The window is the constant `limit` in the script, because
-neither the hook input nor any file states it. The real thing =
-[`chezmoi/dot_local/bin/executable_claude-context-note`](../chezmoi/dot_local/bin/executable_claude-context-note),
-wired by `modify_settings.json`.
-- **Don't call it:** context guard, compaction hook, 引継ぎ hook, PreToolUse guard (it decides nothing and compacts nothing; it only adds context)
-
-### `claude-md-eval`
-**The harness that measures a prose change to CLAUDE.md before it is distributed**. It produces
-responses for a baseline (without the section) and a candidate (with the section), judges them
-blind, and puts a release gate on the result. The real thing =
-[`scripts/claude-md-eval/`](../scripts/claude-md-eval/README.md).
-- **Don't call it:** プロンプト評価, A/B テスト基盤
-
-### Ledger (`docs/claude-md-ledger.md`)
-**A single table of whether each rule of the global CLAUDE.md is "enforced by a mechanism or
-relying on prose"**. The rule text is not copied here (the canonical source is CLAUDE.md).
-A PR that adds or changes a rule updates it in the same PR.
-- **Don't call it:** ルール一覧, ポリシー表
-
-### Review copy (`*.ja.md`)
-**A declared, non-canonical Japanese rendering placed beside its English original**: the original
-stays canonical, the copy is advanced only on the user's instruction and never in the same change
-as the original, so it lags by design and the four-line header declares the lag by pinning the
-base commit. Stating a rule the original does not is a defect however fresh the copy is.
-The gates are the fleet `repo-policy` check (it greps the header for 和訳 / 正本 / 基準) and
-`scripts/lint`'s `review-copy-guard`
-([`scripts/review_copy_guard.py`](../scripts/review_copy_guard.py); escape = commit footer
-`Review-copy-co-update:`); the canonical source is .github's
-[`doc-consistency-policy.md`](https://github.com/akira-toriyama/.github/blob/main/docs/doc-consistency-policy.md).
-- **Don't call it:** translation, 翻訳版, README.ja, 和訳ファイル, ja doc
 
 ---
 
