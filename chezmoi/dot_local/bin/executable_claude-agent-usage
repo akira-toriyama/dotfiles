@@ -5,8 +5,8 @@
 # context × turns, and nothing showed that number. On 2026-11-15 glyph's
 # e-b76m read about 360M tokens in a day across 18 agents (158k × 101 turns
 # on average, one at 432k × 199), and the first to notice was the user
-# (「異常すぎる消費」, t-20vd). The agent-fanout skill makes this table the
-# check after a fan-out's first unit.
+# (「異常すぎる消費」, t-20vd). This table is the check after a fan-out's
+# first unit.
 #
 # Usage: claude-agent-usage [<session-dir>]
 #   <session-dir> = <projects>/<project>/<session-id>. Default: the session of

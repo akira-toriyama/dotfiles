@@ -5,8 +5,7 @@ WHY: `furrow epic ls` gives a box's progress as done/total only, so the
 members still open cannot be told apart from the ones parked in icebox —
 e-8qyd at 42/43 left open whether its last task was work to pick up or
 icebox (projects t-7fw4). One `furrow ls -s icebox` read supplies that
-column. claude-list-table-note points a prompt asking for an epic or task
-list here, so the answer has one shape.
+column.
 
 Usage: furrow-epic-table [-r <owner/repo>]
   -r picks the boxes: it goes to `furrow epic ls` verbatim (a short name

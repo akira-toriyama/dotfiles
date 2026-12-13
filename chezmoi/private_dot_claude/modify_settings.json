@@ -2,8 +2,9 @@
 # chezmoi modify_ script for ~/.claude/settings.json.
 #
 # chezmoi pipes the CURRENT settings.json on stdin; our stdout becomes the new
-# file. We ensure exactly the numbered things below (the list is the count —
-# a prose total here went stale once) and pass everything else (the permissions
+# file. We ensure exactly the numbered things below (a number is a label and
+# is not reused: 5, 7 and 13 were hooks that item 17 retires) and pass
+# everything else (the permissions
 # the user accumulates interactively, plugins, env, other hooks) through
 # untouched:
 #   1. a SessionStart hook that runs git-stale-check (so an agent sees a
@@ -56,23 +57,11 @@
 #      interactively and re-apply must never fight that — this exists so a new
 #      Mac starts on the intended model+effort instead of whatever the installer
 #      picks.
-#   5. a Stop hook that runs claude-work-report-check — validates the
-#      work-session closing contract (global CLAUDE.md「Work closing」): a
-#      やり残し declaration must carry furrow task ids or 「なし」 and the
-#      closed/created counts must be present, else the stop is blocked for one
-#      repair round (furrow t-m2bf, contract form since PR #294). The hook
-#      script itself is fail-open and loop-safe; see its header.
 #   6. a SessionStart hook that runs claude-quota-note — puts the weekly
 #      quota percentages (Weekly vs Fable) into the opening context so the
 #      model-routing invariant Fable% ≥ Weekly% (global CLAUDE.md
 #      「Model operations」) is judged from visible data instead of a remembered
 #      file read. Fail-open like the others; see its header.
-#   7. a SessionStart hook that runs claude-projects-lint-note — puts the
-#      projects board's convention-lint report (reserved boxes, pinned quota,
-#      requests awaiting triage — projects docs/reserved-epics.md) into the
-#      opening context. The lint's other firing points (pre-push, post-merge)
-#      only reach sessions inside the projects checkout; this is the surface
-#      that reaches sessions starting in any repo. Fail-open; see its header.
 #   8. a PreToolUse hook that runs claude-fanout-cwd-guard on Agent/Workflow
 #      calls — DENIES a fan-out whose input names another worktree of the SAME
 #      repository as the session cwd. A subagent's working directory is the
@@ -128,15 +117,6 @@
 #      timeout is 30 s — furrow runs through the nix source-build wrapper,
 #      whose first call after a source change rebuilds (same reasoning as the
 #      rundiff hook below). Fail-open; see its header for the blind spots.
-#  13. a UserPromptSubmit hook that runs claude-list-table-note — when a
-#      prompt typed in a checkout on a configured furrow board asks for an
-#      epic or task list (一覧 / リスト / list, plus epic / task / エピック /
-#      タスク / 箱), adds a note telling Claude to run furrow-epic-table if the
-#      user wants the epic list, and to show its table: id, done/total, the
-#      members parked in icebox, title. done/total alone had left e-8qyd's
-#      42/43 unreadable — was the last member work or icebox? (projects
-#      t-7fw4). A hook rather than a skill, because its trigger is pinned by
-#      fixture tests. Fail-open; see its header for the exact trigger.
 #  14. permission rules for deleting a remote ref (furrow t-j6ce): allow
 #      `git-wo-delete`, ask about every `git push` spelling that deletes one.
 #      Auto mode's classifier had refused glyph's cleanup of 18 landed
@@ -193,15 +173,21 @@
 #      redirection or an env prefix, which is how sessions write them. The
 #      commands that need those start outside the sandbox instead (global
 #      CLAUDE.md「Tools」, the Bash sandbox bullet).
+#  17. the removal of three hooks this script seeded until 2026-12-14:
+#      claude-work-report-check (Stop), claude-projects-lint-note
+#      (SessionStart) and claude-list-table-note (UserPromptSubmit). Their
+#      scripts are gone, and a handler left in a live settings.json would call
+#      a missing file on every stop, session start and prompt. Only a handler
+#      whose command is exactly one of the three is removed, then a group or
+#      an event that the removal emptied.
 #
 # NOT seeded: plugins. A step seeding extraKnownMarketplaces + enabledPlugins
 # for JetBrains' modern-go-guidelines (then numbered #11; the number now
 # belongs to the cwd guard) existed for one day (2026-08-31) and was
 # retired the same day — the plugin fired 0/3 in real sessions while costing
-# every session in every repo. Details and the revival condition are in the
-# ledger's deletion log. If a plugin ever earns its keep, note that this script
-# never deletes what it did not write, so un-declaring it here does not remove
-# it from a machine where it was already installed.
+# every session in every repo. If a plugin ever earns its keep, note that
+# un-declaring a seed here does not remove it from a machine where it was
+# already applied: a removal is a step of its own, as item 17 is.
 #
 # Idempotent: each hook and each allow or ask entry is added only if absent
 # (the merges are set-unions), so re-apply never duplicates and the user's own
@@ -218,11 +204,7 @@ set -u
 # shellcheck disable=SC2016  # $HOME must stay literal — Claude expands it at hook run
 cmd='$HOME/.local/bin/git-stale-check'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
-cmd_stop='$HOME/.local/bin/claude-work-report-check'
-# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
 cmd_quota='$HOME/.local/bin/claude-quota-note'
-# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
-cmd_pjlint='$HOME/.local/bin/claude-projects-lint-note'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
 cmd_fanout='$HOME/.local/bin/claude-fanout-cwd-guard'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
@@ -234,8 +216,6 @@ cmd_bashcwd='$HOME/.local/bin/claude-bash-cwd-guard'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
 cmd_epic='$HOME/.local/bin/claude-epic-guard'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
-cmd_listtable='$HOME/.local/bin/claude-list-table-note'
-# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
 cmd_contextnote='$HOME/.local/bin/claude-context-note'
 
 input=$(cat)
@@ -246,42 +226,46 @@ if ! command -v jq >/dev/null 2>&1 || ! printf '%s' "$input" | jq -e . >/dev/nul
   exit 0
 fi
 
-out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg stop "$cmd_stop" --arg quota "$cmd_quota" --arg pjlint "$cmd_pjlint" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg listtable "$cmd_listtable" --arg contextnote "$cmd_contextnote" '
+out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg quota "$cmd_quota" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" '
   def hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $cmd);
-  def stop_hook_present: [ (.hooks.Stop // [])[]?.hooks[]?.command ] | any(. == $stop);
   def quota_hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $quota);
-  def pjlint_hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $pjlint);
   def fanout_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $fanout);
   def vnc_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $vnc);
   def shard_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $shard);
   def bashcwd_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $bashcwd);
   def epic_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $epic);
-  def listtable_hook_present: [ (.hooks.UserPromptSubmit // [])[]?.hooks[]?.command ] | any(. == $listtable);
   def contextnote_hook_present: [ (.hooks.PostToolUse // [])[]?.hooks[]?.command ] | any(. == $contextnote);
 
-  ( if hook_present then .
+  def retired: [ "$HOME/.local/bin/claude-work-report-check"
+               , "$HOME/.local/bin/claude-projects-lint-note"
+               , "$HOME/.local/bin/claude-list-table-note" ];
+  def is_retired: (.command? // "") as $c | retired | index($c) != null;
+  def without_retired:
+    if (.hooks | type) != "object" then .
+    else .hooks |= with_entries(
+           if (.value | type) != "array" then .
+             else (.value | length) as $before
+                  | .value |= map(
+                    if (type == "object") and ((.hooks | type) == "array") and any(.hooks[]; is_retired)
+                    then (.hooks |= map(select(is_retired | not)))
+                         | if (.hooks | length) == 0 then empty else . end
+                    else . end )
+                  | if (.value | length) == 0 and $before > 0 then empty else . end
+             end )
+    end;
+
+  without_retired
+  | ( if hook_present then .
     else
         (.hooks //= {})
       | (.hooks.SessionStart //= [])
       | (.hooks.SessionStart += [ { hooks: [ { type: "command", command: $cmd } ] } ])
     end )
-  | ( if stop_hook_present then .
-      else
-          (.hooks //= {})
-        | (.hooks.Stop //= [])
-        | (.hooks.Stop += [ { hooks: [ { type: "command", command: $stop } ] } ])
-      end )
   | ( if quota_hook_present then .
       else
           (.hooks //= {})
         | (.hooks.SessionStart //= [])
         | (.hooks.SessionStart += [ { hooks: [ { type: "command", command: $quota } ] } ])
-      end )
-  | ( if pjlint_hook_present then .
-      else
-          (.hooks //= {})
-        | (.hooks.SessionStart //= [])
-        | (.hooks.SessionStart += [ { hooks: [ { type: "command", command: $pjlint } ] } ])
       end )
   | ( if fanout_hook_present then .
       else
@@ -312,12 +296,6 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg stop "$cmd_stop" --arg 
           (.hooks //= {})
         | (.hooks.PreToolUse //= [])
         | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $epic, timeout: 30 } ] } ])
-      end )
-  | ( if listtable_hook_present then .
-      else
-          (.hooks //= {})
-        | (.hooks.UserPromptSubmit //= [])
-        | (.hooks.UserPromptSubmit += [ { hooks: [ { type: "command", command: $listtable } ] } ])
       end )
   | ( if contextnote_hook_present then .
       else

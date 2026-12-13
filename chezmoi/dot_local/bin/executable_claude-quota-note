@@ -4,7 +4,7 @@
 # --live, it is the live read that the stop line is decided on.
 #
 # WHY: the model-routing invariant (Fable% ≥ Weekly%, global CLAUDE.md
-# 「Model operations」) was the ledger's weakest 📖 — it only fired if the model
+# 「Model operations」) only fired if the model
 # remembered to read ~/.claude.json mid-session. This hook turns "go read the
 # cache" into "the numbers are already in front of you" at session start.
 #

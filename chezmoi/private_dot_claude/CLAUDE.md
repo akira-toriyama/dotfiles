@@ -16,7 +16,6 @@ Loaded in full every session, in every repo — the fleet-wide defaults.
   | commit convention | [CONTRIBUTING.md](https://github.com/akira-toriyama/.github/blob/main/CONTRIBUTING.md) (machine check = `glyph lint`) |
   | fleet-wide change procedure | [fleet-change-policy.md](https://github.com/akira-toriyama/.github/blob/main/docs/fleet-change-policy.md) |
   | Sill library contract | [Sill](https://github.com/akira-toriyama/sill) `Package.swift` |
-  | rule enforcement status / deletion log | dotfiles [claude-md-ledger.md](https://github.com/akira-toriyama/dotfiles/blob/main/docs/claude-md-ledger.md) |
   | doc consistency / language (English only, no translations) | [doc-consistency-policy.md](https://github.com/akira-toriyama/.github/blob/main/docs/doc-consistency-policy.md) |
 
 ## Output shape
@@ -28,36 +27,14 @@ only what goes into the conversation is.
 - Keep one reply readable without scrolling. Never trim: enumerations or
   exhaustive coverage the user asked for, warnings about risk or destructive
   side effects, and reports that separate measured from unverified.
-- Ask one question at a time. Where a default lets you proceed, ship the
-  deliverable without asking and state the assumptions you made.
+- Ask one question at a time, with a recommendation. Where a default lets you
+  proceed, ship the deliverable without asking and state the assumptions you
+  made.
 - In multi-step work, state your position every turn (「5 中 3 完了」).
 - Errors: matter-of-fact, cause → fix.
 - Before sending, delete a first sentence that only announces what follows and
   a closing 「他にありますか」-type sentence. Keep hedges that mark real
   uncertainty — deleting them fabricates confidence.
-
-## Work closing (only after executing requested work)
-
-- Attach a closing only when you executed requested work and finished it.
-  Answers to questions, error reports, consultations, sparring, and status
-  shares are plain conversation — no closing elements, no counts (the urge to
-  write `closed 0 / created 0` is a cue to first doubt whether this is a
-  closing at all).
-- The two required elements (wording free; the Stop hook checks):
-
-  ```
-  やり残し: t-xxxx, t-yyyy（無ければ「なし」）
-  closed N / created M
-  ```
-
-  Budget: `created ≤ closed − 1`. Only blockers born from today's work may
-  exceed it, with a one-line reason on or right after the counts line.
-  Anything else over budget: fix it on the spot (effort ≤ 2 and inside the
-  code at hand) or drop it to icebox.
-- Questions and reports: one at a time, with a recommendation
-  (「XXX です。推奨は ZZZ です」). The user's 「残り全部推奨で」 settles the
-  rest at the recommended values. When done, disclose what was decided and
-  what you decided on your own.
 
 ## Workflow (task management)
 
@@ -123,10 +100,9 @@ Canon for operating rules = projects/CLAUDE.md (canon map).
   first, by an independent agent explicitly told to refute it. No skipping on
   self-declared confidence (6 of 11 such claims fell). Write the source and
   verification status into the task body.
-- **Mechanization (lint / hook / test / new rule) only when ① it prevents
-  recurrence of an already-hit failure and ② it fits the created budget.** A
-  first-time failure is fixed on the spot, and that is all. Never build
-  might-be-useful mechanisms or rules.
+- **Mechanization (lint / hook / test / new rule) only when it prevents
+  recurrence of an already-hit failure.** A first-time failure is fixed on the
+  spot, and that is all. Never build might-be-useful mechanisms or rules.
 - Changes that ripple across every repo (glyph, fleet canonicals, …) follow
   the steps in fleet-change-policy.md.
 - Allowed: cloning repos and downloading docs for research, freely / every
@@ -149,9 +125,9 @@ Canon for operating rules = projects/CLAUDE.md (canon map).
 - Posting findings as a PR review → `revpost` (has `--dry-run`)
 - Waiting on a condition → condition-wait skill (wait4x) / macOS GUI
   verification → macos-gui-verify skill (peekaboo)
-- Fanning out agents or a Workflow → agent-fanout skill first: an agent costs
-  context × turns. Estimate before; after the first unit run
-  `claude-agent-usage` and stop if the purpose does not explain the spend.
+- Fanning out agents or a Workflow: an agent costs context × turns. Estimate
+  before; after the first unit run `claude-agent-usage` and stop if the
+  purpose does not explain the spend.
 - **External waits require a deadline**; report stalls immediately; answer
   state questions after measuring, not before.
 - **Run self-built CLIs and apps from source**: CLIs via the source-build
@@ -183,8 +159,7 @@ switch the main-loop model, and nothing detects difficulty and switches it.
 
 - **Division of labor**: latest Opus = main loop, parallel sweeps, review,
   verification / Sonnet = mechanical subagents (`effort: low`) / Fable (top
-  tier) = only solo deep thinking via `fable-architect` and the top-tier
-  review of the deliverable-prose skill via `prose-reviewer` (no fan-out — the
+  tier) = only solo deep thinking via `fable-architect` (no fan-out — the
   harness refuses the Agent path).
 - **Fable quota**: not a separate bucket — it draws on the same pool as the
   overall Weekly. Invariant: `Fable% ≥ Weekly%`. Target: reach 100% of the

@@ -49,7 +49,7 @@ jobs:
   # 「ローカル用スクリプトと CI が drift する」形が構造的に作れない。
   #
   # 旧 shellcheck job（ludeeus action）を置換。あれは実質 5 ファイルしか見ておらず、
-  # Claude Stop hook 本体・pre-push・chezmoi/run_* が全部 lint 圏外だった。
+  # Claude の hook 本体・pre-push・chezmoi/run_* が全部 lint 圏外だった。
   lint:
     name: lint (ruff / mypy / shfmt / shellcheck / tmpl / actionlint / typos / lychee / doc-paths / gitleaks)
     runs-on: ubuntu-latest
@@ -134,7 +134,7 @@ jobs:
           fi
           echo "✅ executable_ 規約 OK"
 
-  # 自作スクリプトの回帰テスト（Stop hook の判定ロジックと scripts/lint のゲート宣言）。
+  # 自作スクリプトの回帰テスト（hook の判定ロジックと scripts/lint のゲート宣言）。
   # 「lint/test で防げることは人力でやらない」— これらの壊れは CI で止める。
   # test_lint.py が守るのは「宣言したゲートが走らなければ緑を出さない」という性質で、
   # 黙って skip して ✓ を出すのがいちばん危ない失敗の形だから。
@@ -146,9 +146,6 @@ jobs:
         with:
           # CI-only, never pushes — drop the persisted checkout token. t-yaxa
           persist-credentials: false
-      - name: Run claude-work-report-check tests
-        run: bash scripts/claude-work-report-check-test.sh
-
       # setup-python ではなく lint devShell から Python を取る。理由は 2 つ:
       #   ① test_doc_paths.py は chezmoi を呼ぶ（管理下の $HOME パス一覧を得るため）。
       #      ツールが無いと ImportError でなく実行時エラーで落ちる ＝ 黙って skip
@@ -162,8 +159,6 @@ jobs:
         run: |
           nix develop .#lint --command \
             python3 -m unittest discover -s scripts -p 'test_*.py' -v
-          nix develop .#lint --command \
-            python3 -m unittest discover -s scripts/claude-md-eval -p 'test_*.py' -v
 
   # chezmoi テンプレートのレンダリング検証（構文エラー早期検出）
   chezmoi-templates:

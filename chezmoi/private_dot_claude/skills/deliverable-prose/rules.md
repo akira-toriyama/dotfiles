@@ -2,8 +2,7 @@
 
 These rules judge one kind of text: the English a change leaves behind — committed
 Markdown, commit messages, a pull-request description. They do not judge a message from the
-user, a reply to the user, or a task body. The writer reads them before writing that text,
-and the reviewer that [SKILL.md](SKILL.md) starts reports against them.
+user, a reply to the user, or a task body. The writer reads them before writing that text.
 
 Two facts about the reader decide them. A later Claude Code session maintains the repo.
 That session has the page and nothing of the session that wrote the page (global
@@ -12,7 +11,7 @@ through machine translation (doc-consistency-policy, "The language matrix").
 
 ## Out of scope
 
-- Japanese text, and a review copy (`*.ja.md`).
+- Japanese text.
 - Code blocks, command output, identifiers, paths, URLs, generated blocks, and words
   quoted from someone else.
 - What a machine can find: spelling, a sentence that is too long, a repeated word,
