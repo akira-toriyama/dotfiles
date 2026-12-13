@@ -15,6 +15,9 @@ What is pinned:
      session id that is not a file name, an unwritable cache → no output,
      exit 0
   5. upkeep: a note deletes the markers older than 7 days
+  6. the thread note: when the record the usage is read from carries
+     `projectsSession: true`, the note asks for a new thread through the
+     coordinator; any other value of the field gives the session's note
 
 PATH holds jq and the system directories only (tail, mkdir, find). HOME is a
 temporary directory, so the markers live there.
@@ -36,37 +39,51 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "chezmoi" / "dot_local" / "bin" / "executable_claude-context-note"
 
 
-def note(pct: int, k: int) -> str:
+def note(pct: int, k: int, *, thread: bool = False) -> str:
+    place = "thread" if thread else "session"
+    new = "a new thread of this project" if thread else "a new session"
+    last = (
+        "Last, ask the coordinator of this project to start a new thread with "
+        "the instruction `t-xxxx GO`, and tell the user in one line that you "
+        "asked. A thread cannot start another thread."
+        if thread
+        else "Last, show the line to type in the next session: `t-xxxx GO`."
+    )
     return (
         f"Your context is at {pct}% ({k}k of 1M tokens), past the 20% line. "
-        "At a clean break, consider handing the work over to a new session. "
+        f"At a clean break, consider handing the work over to {new}. "
         "This is strongly recommended, and the decision is yours.\n"
-        "- If little work remains, finish it in this session. "
+        f"- If little work remains, finish it in this {place}. "
         "Do not leave work half done.\n"
         "- Do not stop running subagents. "
         "Wait for them to return before you hand over.\n"
         "- To hand over, update the task body as for an interruption: tick its "
-        "checkboxes and leave one line on what the next session should do. If "
-        "the work has no task, file one. Last, show the line to type in the "
-        "next session: `t-xxxx GO`."
+        f"checkboxes and leave one line on what the next {place} should do. If "
+        f"the work has no task, file one. {last}"
     )
 
 
-def fired(pct: int, k: int) -> dict[str, Any]:
+def fired(pct: int, k: int, *, thread: bool = False) -> dict[str, Any]:
     return {
         "hookSpecificOutput": {
             "hookEventName": "PostToolUse",
-            "additionalContext": note(pct, k),
+            "additionalContext": note(pct, k, thread=thread),
         }
     }
 
 
 def assistant(
-    read: int, *, create: int = 0, fresh: int = 0, sidechain: bool = False
+    read: int,
+    *,
+    create: int = 0,
+    fresh: int = 0,
+    sidechain: bool = False,
+    project: object = None,
 ) -> dict[str, Any]:
     return {
         "type": "assistant",
         "isSidechain": sidechain,
+        **({} if project is None else {"projectsSession": project}),
         "message": {
             "model": "claude-opus-5-5",
             "usage": {
@@ -135,10 +152,15 @@ class Hook(unittest.TestCase):
         return self.run_hook(self.payload(session))
 
     def assertFired(
-        self, p: subprocess.CompletedProcess[str], pct: int, k: int
+        self,
+        p: subprocess.CompletedProcess[str],
+        pct: int,
+        k: int,
+        *,
+        thread: bool = False,
     ) -> None:
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(json.loads(p.stdout), fired(pct, k))
+        self.assertEqual(json.loads(p.stdout), fired(pct, k, thread=thread))
 
     def assertSilent(self, p: subprocess.CompletedProcess[str]) -> None:
         self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "", ""))
@@ -171,6 +193,27 @@ class Measure(Hook):
         with self.subTest("a record before 2.5 MB of filler is out of reach"):
             self.write(assistant(213_000), *big)
             self.assertSilent(self.run_hook(self.payload("s-2")))
+
+
+class Thread(Hook):
+    def test_a_project_thread_gets_the_thread_note(self) -> None:
+        self.write(assistant(213_000, project=True))
+        self.assertFired(self.run_hook(), 21, 213, thread=True)
+
+    def test_the_record_the_usage_is_read_from_decides(self) -> None:
+        """A zero-usage record is skipped, and so is its projectsSession."""
+        with self.subTest("the newest record with usage is a thread's"):
+            self.write(assistant(100_000), assistant(213_000, project=True))
+            self.assertFired(self.run_hook(), 21, 213, thread=True)
+        with self.subTest("only a skipped record carries the field"):
+            self.write(assistant(213_000), assistant(0, project=True))
+            self.assertFired(self.run_hook(self.payload("s-2")), 21, 213)
+
+    def test_any_other_value_of_the_field_gives_the_session_note(self) -> None:
+        for n, value in enumerate((False, "true", 1, {})):
+            with self.subTest(value=value):
+                self.write(assistant(213_000, project=value))
+                self.assertFired(self.run_hook(self.payload(f"s-{n}")), 21, 213)
 
 
 class Stages(Hook):

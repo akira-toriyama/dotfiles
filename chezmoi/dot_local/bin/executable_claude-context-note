@@ -26,6 +26,17 @@
 # opus, opus[1m], fable and sonnet. When the window grows, change `limit`
 # only: the 20% line and the 5% steps are fractions of it.
 #
+# In a thread of a Claude Code project the note asks for a new thread through
+# the coordinator, because there nobody types a line into a new session and
+# only the coordinator starts a thread (projects t-ef31). A thread is told
+# apart by `projectsSession: true` on the record the usage is read from: 10 of
+# the 10 project transcripts on this machine carry it and 0 of the 50 newest
+# others (2026-12-13, Claude Code 2.1.345). The hook input, dumped in a
+# thread that day, has no field that names a project or a thread, and
+# CLAUDE_CODE_ENTRYPOINT and the session registry's `entrypoint` say
+# `claude-desktop`, which names the app, not the project. Without the field
+# the note is the ordinary session's.
+#
 # Silent in a subagent: its hook input carries agent_id, and its
 # transcript_path names the main session's transcript (both measured
 # 2026-12-11), so without the check a subagent would get the main loop's note.
@@ -71,15 +82,19 @@ fields=$(printf '%s' "$input" | jq -r '
 IFS=$'\t' read -r sid transcript <<<"$fields"
 [ -f "$transcript" ] && [ -r "$transcript" ] || exit 0
 
-tokens=$(tail -c 2097152 "$transcript" 2>/dev/null | jq -nR '
+measure=$(tail -c 2097152 "$transcript" 2>/dev/null | jq -nrR '
   [ inputs | fromjson? | objects
     | select(.type == "assistant" and .isSidechain != true)
+    | (.projectsSession == true) as $thread
     | .message | objects | .usage | objects
     | [.input_tokens, .cache_read_input_tokens, .cache_creation_input_tokens]
-    | map(numbers) | add | numbers | select(. > 0) ]
+    | map(numbers) | add | numbers | select(. > 0)
+    | "\(.) \($thread)" ]
   | last // empty
 ' 2>/dev/null) || exit 0
+read -r tokens thread <<<"$measure"
 case $tokens in '' | *[!0-9]*) exit 0 ;; esac
+[ "$thread" = true ] || thread=false
 
 stage=$((tokens * 100 / limit / step * step))
 [ "$stage" -ge "$first" ] || exit 0
@@ -95,12 +110,18 @@ while [ "$s" -lt "$stage" ]; do
 done
 find "$dir" -type f -mtime +7 -delete 2>/dev/null
 
-jq -cn --argjson t "$tokens" --argjson limit "$limit" --argjson first "$first" '
+jq -cn --argjson t "$tokens" --argjson limit "$limit" --argjson first "$first" --argjson thread "$thread" '
   (if $limit % 1000000 == 0 then "\($limit / 1000000)M" else "\($limit / 1000 | floor)k" end) as $window
-  | "Your context is at \($t * 100 / $limit | floor)% (\($t / 1000 | floor)k of \($window) tokens), past the \($first)% line. At a clean break, consider handing the work over to a new session. This is strongly recommended, and the decision is yours.\n"
-    + "- If little work remains, finish it in this session. Do not leave work half done.\n"
+  | (if $thread
+     then {place: "thread", new: "a new thread of this project",
+           last: "Last, ask the coordinator of this project to start a new thread with the instruction `t-xxxx GO`, and tell the user in one line that you asked. A thread cannot start another thread."}
+     else {place: "session", new: "a new session",
+           last: "Last, show the line to type in the next session: `t-xxxx GO`."}
+     end) as $w
+  | "Your context is at \($t * 100 / $limit | floor)% (\($t / 1000 | floor)k of \($window) tokens), past the \($first)% line. At a clean break, consider handing the work over to \($w.new). This is strongly recommended, and the decision is yours.\n"
+    + "- If little work remains, finish it in this \($w.place). Do not leave work half done.\n"
     + "- Do not stop running subagents. Wait for them to return before you hand over.\n"
-    + "- To hand over, update the task body as for an interruption: tick its checkboxes and leave one line on what the next session should do. If the work has no task, file one. Last, show the line to type in the next session: `t-xxxx GO`."
+    + "- To hand over, update the task body as for an interruption: tick its checkboxes and leave one line on what the next \($w.place) should do. If the work has no task, file one. \($w.last)"
   | {hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: .}}
 '
 exit 0

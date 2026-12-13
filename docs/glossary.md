@@ -570,10 +570,12 @@ wired by `modify_settings.json`.
 - **Don't call it:** list skill, 一覧 skill, PreToolUse guard (it decides nothing; it only adds context)
 
 ### `claude-context-note`
-**The PostToolUse hook that asks Claude to consider handing the work over to a new session once
-the main loop's context passes 20% of the window, and again at every further 5%**: it reads the
+**The PostToolUse hook that asks Claude to consider handing the work over once the main loop's
+context passes 20% of the window, and again at every further 5%**: it reads the
 context from the session's transcript, adds one note at each of those percentages, and prints nothing in a subagent
-or when it cannot measure (fail-open). The window is the constant `limit` in the script, because
+or when it cannot measure (fail-open). The note names a new session. In a thread of a Claude Code
+project it names a new thread and says to ask the coordinator of the project to start that thread.
+The window is the constant `limit` in the script, because
 neither the hook input nor any file states it. The real thing =
 [`chezmoi/dot_local/bin/executable_claude-context-note`](../chezmoi/dot_local/bin/executable_claude-context-note),
 wired by `modify_settings.json`.
