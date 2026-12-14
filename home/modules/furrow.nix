@@ -42,5 +42,12 @@
     scopes      = ["/Volumes/workspace/github.com/akira-toriyama"]
     repo        = "auto"
     auto_filter = true
+
+    # furrow serializes board writes itself since furrow#595, so the session
+    # write guard is off. furrow v11 deletes the guard and the [session]
+    # section (projects t-dqf3): delete these lines when this machine moves
+    # to v11.
+    [session]
+    guard = "off"
   '';
 }
