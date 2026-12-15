@@ -28,9 +28,11 @@ let
   # pipefail を先頭に注入する（旧 writeShellScriptBin + 手書き `set -eu` の置換）。
   # The body's one pipe is `git archive | tar`; under pipefail a failed archive
   # stops the build instead of handing tar an empty stream.
-  sourceBuiltCLI = { name }: pkgs.writeShellApplication {
+  #
+  # prelude: shell run first, before either exec, for what one tool alone needs.
+  sourceBuiltCLI = { name, prelude ? "" }: pkgs.writeShellApplication {
     inherit name;
-    text = ''
+    text = prelude + ''
       src=/Volumes/workspace/github.com/akira-toriyama/${name}
       cache="''${XDG_CACHE_HOME:-$HOME/.cache}/${name}"
       bin="$cache/${name}"
@@ -369,7 +371,23 @@ in
     # ・(cd src) を subshell に閉じて cwd を保つ＝呼び出し元のディレクトリで実行され、
     #   そこの .furrow-pointer.toml 発見が効く
     # ・出力は一時ファイル→atomic mv（並行起動でも壊れた binary を exec しない）
-    (sourceBuiltCLI { name = "furrow"; })
+    #
+    # The prelude names a Claude Code session to furrow, in FURROW_AS: `furrow
+    # claim` and `release` refuse to run without it (claim-unnamed), a write
+    # to a task another name holds says so, and `sync` signs its commit with
+    # it. Each session needs a name of its own, since a claim under the same
+    # name is an update, not an exclusion (projects t-77bt, t-p9sd). The name
+    # is `cc-` and the first 8 characters of the session's id. A FURROW_AS the
+    # caller set wins; outside Claude Code nothing is set. A cloud session runs
+    # no wrapper and exports FURROW_AS itself (projects CLAUDE.md).
+    (sourceBuiltCLI {
+      name = "furrow";
+      prelude = ''
+        if [ -z "''${FURROW_AS:-}" ] && [ -n "''${CLAUDE_CODE_SESSION_ID:-}" ]; then
+          export FURROW_AS="cc-''${CLAUDE_CODE_SESSION_ID:0:8}"
+        fi
+      '';
+    })
 
     # pare: same always-fresh-from-source wrapper as furrow, for pare's manual-
     # pipe adoption phase (tuning defaults before any auto-apply hook). pare is a
