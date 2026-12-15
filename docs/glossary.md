@@ -398,7 +398,7 @@ tracker repo `projects`.
 **The lane for tasks ended without being done**: the human rejected the task, or its premise is
 gone. A task in `bin` keeps the reason it was ended, so that nobody rules on the same idea twice.
 Moving a task into `bin` is the human's decision, and `claude-epic-guard` asks the human before the move runs. The canonical
-source is projects CLAUDE.md §3. Not the `bin` directory (`~/.local/bin`, deployed from
+source is projects CLAUDE.md, section 2 and the Lanes section. Not the `bin` directory (`~/.local/bin`, deployed from
 `chezmoi/dot_local/bin/`).
 - **Don't call it:** trash, ゴミ箱, discard lane, drop
 
