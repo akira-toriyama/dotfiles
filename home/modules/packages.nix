@@ -348,8 +348,7 @@ in
     # ・出力は一時ファイル→atomic mv（並行起動でも壊れた binary を exec しない）
     (sourceBuiltCLI { name = "furrow"; })
 
-    # pare: same always-fresh-from-source wrapper as furrow, for pare's manual-
-    # pipe adoption phase (tuning defaults before any auto-apply hook). pare is a
+    # pare: same always-fresh-from-source wrapper as furrow. pare is a
     # pure stdin→stdout filter, so the (cd src) subshell only scopes the build;
     # the exec runs in the caller's cwd. Rebuilds only when cmd/internal/go.*
     # change; atomic mv so a concurrent invocation never execs a half-built bin.

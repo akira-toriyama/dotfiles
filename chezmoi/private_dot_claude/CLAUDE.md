@@ -49,10 +49,11 @@ adds `akira-toriyama/projects` to itself to read them.
 
 ## Tools
 
-- Self-built: `furrow` (task board), `glyph` (commit lint), `pare` (shortens long output), `cifail`
-  (CI wait and failure digest), `rundiff` (diff between reruns), `revpost` (posts findings as a PR
-  review), `git-wo-delete` (deletes a landed branch). Run them from source through the wrappers in
-  dotfiles `packages.nix`; never `brew install` them.
+- Self-built: `furrow` (task board), `glyph` (commit lint), `pare` (trims a build, test or CI log
+  to its head, tail and error lines; never text you read in full), `cifail` (CI wait and failure
+  digest), `rundiff` (diff between reruns), `revpost` (posts findings as a PR review),
+  `git-wo-delete` (deletes a landed branch). Run them from source through the wrappers in dotfiles
+  `packages.nix`; never `brew install` them.
 - `furrow sync`, `gh`, `git fetch` / `pull` / `push` and `claude-quota-note --live` fail inside the
   Bash sandbox: run them outside it from the first call. Create worktrees with `--no-track`.
 - An external wait needs a deadline. Report a stall at once.
