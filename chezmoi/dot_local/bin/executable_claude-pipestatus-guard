@@ -1,0 +1,229 @@
+#!/usr/bin/env bash
+# claude-pipestatus-guard — PreToolUse guard for a Bash call that reads bash's
+# PIPESTATUS array in zsh.
+#
+# Claude Code's Bash tool runs the user's shell, here zsh. zsh has no
+# PIPESTATUS: its array is `pipestatus`, lowercase and counted from 1, so
+# `cmd | tail; echo "rc=${PIPESTATUS[0]}"` prints `rc=` and the exit status the
+# call was written to read is lost. The system prompt names the shell, and
+# calls are still written in the bash spelling: replayed over the Bash calls of
+# the eight weeks to 2026-12-15, this guard refuses 142 of the 184 that name
+# PIPESTATUS. Of the 42 it lets through, 17 hold no unescaped reference and 25
+# hand the text to bash through single quotes or a quoted heredoc (each of the
+# 25 read by eye). 414 calls in the same weeks read ${pipestatus[…]}. A rule in
+# CLAUDE.md would be a second statement of what the system prompt already says,
+# so the guard refuses the call and names the spelling that works.
+#
+# What it refuses is exactly what zsh would expand: $PIPESTATUS or
+# ${PIPESTATUS…} outside single quotes, not behind a backslash, and not in the
+# body of a heredoc whose delimiter is quoted. Text on its way to bash (a
+# `bash -c '…'` argument, a script written through <<'EOF', `ssh host '…'`)
+# passes, and so does a bare mention (`grep PIPESTATUS`). The scan below
+# follows quotes, $'…', $(…) and (…), comments, and heredocs, and nothing more.
+#
+# Known blind spots:
+#   - backquotes are not followed: a single quote inside `…` inside double
+#     quotes is read as literal text, which can refuse a good call.
+#   - a `)` that closes a case pattern inside $(…) ends the substitution early.
+#   - `${#PIPESTATUS[@]}` and a name built from variables are not seen.
+# For a refusal that is wrong, the command text carries CLAUDE_ALLOW_PIPESTATUS=1
+# (as a literal marker: a hook runs in the harness's environment and never sees
+# the variables of the call).
+#
+# Fail-open: no jq, unparseable stdin, another tool, or a shell that is not
+# zsh → allow. The first test reads the raw payload, so a call that does not
+# mention PIPESTATUS costs one bash start and no jq.
+#
+# Owned by dotfiles (chezmoi → ~/.local/bin/claude-pipestatus-guard); wired from
+# the Claude PreToolUse hook in modify_settings.json.
+set -u
+
+input=$(cat 2>/dev/null) || exit 0
+case $input in *PIPESTATUS*) ;; *) exit 0 ;; esac
+
+# The verdict below is about zsh, so a session whose $SHELL is another shell is
+# left alone. An unset $SHELL counts as zsh, the login shell this repository
+# configures.
+case ${SHELL:-zsh} in *zsh) ;; *) exit 0 ;; esac
+
+command -v jq >/dev/null 2>&1 || exit 0
+cmd=$(printf '%s' "$input" |
+  jq -r 'select(.tool_name == "Bash") | .tool_input.command // empty' 2>/dev/null) || exit 0
+case $cmd in *PIPESTATUS*) ;; *) exit 0 ;; esac
+case $cmd in *CLAUDE_ALLOW_PIPESTATUS=1*) exit 0 ;; esac
+
+# Deny through the hook's JSON and exit 0, like the other guards: nothing ran.
+refuse() {
+  # shellcheck disable=SC2016  # the spellings are shown, not expanded
+  jq -n '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: ("Nothing ran. PIPESTATUS is bash, and this Bash tool runs zsh, where it expands to nothing. Write ${pipestatus[1]} for the first stage of the pipeline (lowercase, counted from 1) and ${pipestatus[-1]} for the last. Text that bash will run passes when zsh leaves it alone: in single quotes, behind \\$, or in a heredoc with a quoted delimiter (<<'"'EOF'"'). If this refusal is wrong, put CLAUDE_ALLOW_PIPESTATUS=1 in front of the command.")
+    }
+  }'
+  exit 0
+}
+
+# An expanding heredoc body is read like double-quoted text: \$ is literal.
+body_ref='(^|[^\\])[$][{]?PIPESTATUS'
+
+# The command is read line by line, and each line character by character:
+# ${line:i:1} costs time in proportion to the length of the string it indexes
+# (bash 5.3: a loop over one 60 kB string took 6 s), and a line is short where
+# a command with a heredoc is not.
+lines=()
+while IFS= read -r line || [ -n "$line" ]; do
+  lines+=("$line")
+done <<<"$cmd"
+nlines=${#lines[@]}
+
+# U unquoted, D "…", S '…', A $'…'. S, A and D are opened from U only, so each
+# closes back into U. `stack` holds the state to return to at each `)`.
+state=U
+stack=
+# Heredocs opened on the line being read; their bodies follow it, in order.
+pend_delim=()
+pend_lit=()
+pend_tabs=()
+
+ln=0
+while [ "$ln" -lt "$nlines" ]; do
+  line=${lines[ln]}
+  ln=$((ln + 1))
+  case $line in
+  *[\'\"\\\$\(\)#\<]*) ;;
+  *) continue ;;
+  esac
+  n=${#line}
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    c=${line:i:1}
+    case $state in
+    S)
+      [ "$c" = "'" ] && state=U
+      ;;
+    A)
+      if [ "$c" = "\\" ]; then
+        i=$((i + 1))
+      elif [ "$c" = "'" ]; then
+        state=U
+      fi
+      ;;
+    D)
+      case $c in
+      "\\") i=$((i + 1)) ;;
+      '"') state=U ;;
+      '$')
+        # shellcheck disable=SC2016  # the patterns are the literal spellings
+        case ${line:i:12} in '$PIPESTATUS'* | '${PIPESTATUS'*) refuse ;; esac
+        if [ "${line:i+1:1}" = "(" ]; then
+          stack+=D
+          state=U
+          i=$((i + 1))
+        fi
+        ;;
+      esac
+      ;;
+    U)
+      case $c in
+      "\\") i=$((i + 1)) ;;
+      "'") state=S ;;
+      '"') state=D ;;
+      '$')
+        # shellcheck disable=SC2016  # the patterns are the literal spellings
+        case ${line:i:12} in '$PIPESTATUS'* | '${PIPESTATUS'*) refuse ;; esac
+        case ${line:i+1:1} in
+        "'")
+          state=A
+          i=$((i + 1))
+          ;;
+        "(")
+          stack+=U
+          i=$((i + 1))
+          ;;
+        esac
+        ;;
+      '(') stack+=U ;;
+      ')')
+        if [ -n "$stack" ]; then
+          state=${stack: -1}
+          stack=${stack%?}
+        fi
+        ;;
+      '#')
+        # A comment starts a word and runs to the end of the line; ${#x}, $#
+        # and x#y are not comments.
+        prev=
+        [ "$i" -gt 0 ] && prev=${line:i-1:1}
+        case $prev in
+        '' | ' ' | $'\t' | ';' | '&' | '|' | '(') i=$n ;;
+        esac
+        ;;
+      '<')
+        if [ "${line:i:3}" = "<<<" ]; then
+          i=$((i + 2))
+        elif [ "${line:i:2}" = "<<" ]; then
+          j=$((i + 2))
+          tabs=0
+          if [ "${line:j:1}" = "-" ]; then
+            tabs=1
+            j=$((j + 1))
+          fi
+          while [ "${line:j:1}" = " " ] || [ "${line:j:1}" = $'\t' ]; do j=$((j + 1)); done
+          word=
+          while [ "$j" -lt "$n" ]; do
+            case ${line:j:1} in
+            ' ' | $'\t' | ';' | '&' | '|' | '(' | ')' | '<' | '>') break ;;
+            esac
+            word+=${line:j:1}
+            j=$((j + 1))
+          done
+          if [ -n "$word" ]; then
+            delim=${word//[\'\"\\]/}
+            lit=0
+            [ "$delim" != "$word" ] && lit=1
+            pend_delim+=("$delim")
+            pend_lit+=("$lit")
+            pend_tabs+=("$tabs")
+            i=$((j - 1))
+          fi
+        fi
+        ;;
+      esac
+      ;;
+    esac
+    i=$((i + 1))
+  done
+
+  # A line that ends outside quotes is followed by the bodies of the heredocs
+  # it opened. A delimiter that never comes means the `<<` was not a heredoc (a
+  # shift in $((…)), say): the lines after it are then read as code.
+  [ "$state" = U ] || continue
+  k=0
+  while [ "$k" -lt "${#pend_delim[@]}" ]; do
+    end=$ln
+    while [ "$end" -lt "$nlines" ]; do
+      t=${lines[end]}
+      if [ "${pend_tabs[k]}" = 1 ]; then
+        while [ "${t#$'\t'}" != "$t" ]; do t=${t#$'\t'}; done
+      fi
+      [ "$t" = "${pend_delim[k]}" ] && break
+      end=$((end + 1))
+    done
+    [ "$end" -lt "$nlines" ] || break
+    if [ "${pend_lit[k]}" = 0 ]; then
+      while [ "$ln" -lt "$end" ]; do
+        [[ ${lines[ln]} =~ $body_ref ]] && refuse
+        ln=$((ln + 1))
+      done
+    fi
+    ln=$((end + 1))
+    k=$((k + 1))
+  done
+  pend_delim=()
+  pend_lit=()
+  pend_tabs=()
+done
+
+exit 0
