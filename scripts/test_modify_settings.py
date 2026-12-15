@@ -11,9 +11,8 @@
   4. 上書きしない: 既に model / effortLevel があれば尊重する（jq の //=）
   5. $HOME はリテラル: 生成時に展開しない（hook 実行時に Claude が展開する）
 
-PATH は jq だけを通す形に固定して走らせる。開発機の PATH には rundiff が居て
-step 3 が動くが CI には居ないので、素の環境で走らせると手元と CI で別物を
-テストすることになる。
+PATH は jq だけを通す形に固定して走らせる。script が PATH 上の別の道具を
+呼ぶようになっても、手元と CI で別物をテストしないため。
 """
 
 from __future__ import annotations
@@ -50,7 +49,7 @@ REF_DELETE_ASKS = [
 
 
 def jq_only_path() -> str:
-    """jq は通し rundiff は通さない PATH。手元と CI で同じ経路を踏ませる。"""
+    """jq だけを通す PATH。手元と CI で同じ経路を踏ませる。"""
     jq = shutil.which("jq")
     if jq is None:  # pragma: no cover - devShell が供給する
         raise unittest.SkipTest("jq not on PATH")
@@ -197,7 +196,7 @@ class Seeds(unittest.TestCase):
 
     def test_it_adds_the_epic_guard_on_bash_with_room_for_a_furrow_read(self) -> None:
         """An ask hook whose silent removal nothing else would reveal. It reads
-        the board from furrow, which may rebuild first: 30 s, as for rundiff."""
+        the board from furrow, which may rebuild first: 30 s."""
         got = json.loads(run("{}").stdout)
         entries = [
             entry
@@ -328,6 +327,47 @@ class Retires(unittest.TestCase):
         }
         got = json.loads(run(json.dumps(given)).stdout)
         self.assertEqual(commands(got, "Stop"), ["mine", "other"])
+
+    def test_what_the_rundiff_seed_wrote_is_removed(self) -> None:
+        """The shape is the one item 3 wrote, copied from a live file
+        (2026-12-15). The tool is gone, so the handler would run nothing and
+        the allow rules would match nothing."""
+        rundiff_hook = {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": [
+                "-c",
+                "command -v rundiff >/dev/null 2>&1 && rundiff hook rewrite || exit 0",
+            ],
+            "timeout": 30,
+        }
+        given = {
+            "permissions": {
+                "allow": [
+                    "Bash(git status:*)",
+                    "Bash(rundiff -- go test:*)",
+                    "Bash(rundiff -- pnpm exec eslint:*)",
+                    "Bash(gh pr view:*)",
+                ]
+            },
+            "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [rundiff_hook]}]},
+        }
+        got = json.loads(run(json.dumps(given)).stdout)
+        handlers = [
+            h for entry in got["hooks"]["PreToolUse"] for h in entry.get("hooks", [])
+        ]
+        self.assertNotIn("/bin/sh", [h.get("command") for h in handlers])
+        self.assertFalse(
+            [a for a in got["permissions"]["allow"] if a.startswith("Bash(rundiff")]
+        )
+        self.assertIn("Bash(gh pr view:*)", got["permissions"]["allow"])
+        self.assertIn("Bash(git status:*)", got["permissions"]["allow"])
+
+    def test_another_sh_handler_is_not_taken_for_the_rundiff_one(self) -> None:
+        mine = {"type": "command", "command": "/bin/sh", "args": ["-c", "exit 0"]}
+        given = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [mine]}]}}
+        got = json.loads(run(json.dumps(given)).stdout)
+        self.assertIn(mine, got["hooks"]["PreToolUse"][0]["hooks"])
 
     def test_an_event_that_was_already_empty_is_left_alone(self) -> None:
         got = json.loads(run(json.dumps({"hooks": {"Stop": []}})).stdout)
