@@ -27,6 +27,9 @@ Pinned here:
      that furrow call.
   6. Fail-open: broken JSON / empty stdin / no furrow / unreadable config → no
      output, exit 0.
+  7. A close runs scripts/pre-epic-done.sh of each repo of the epic whose clone
+     holds one; its exit 1 denies the close, any other exit goes on to the
+     dialog.
 
 furrow is replaced by a stub at the head of PATH: the real one would make the
 results depend on this machine's board config.
@@ -69,6 +72,10 @@ if [ "${STUB_EXIT:-0}" != 0 ]; then
   echo '{"error":{"kind":"validation"}}' >&2
   exit "$STUB_EXIT"
 fi
+if [ "$1 $2" = "epic show" ] && [ -n "${STUB_EPIC:-}" ]; then
+  printf '%s\\n' "$STUB_EPIC"
+  exit 0
+fi
 if [ -n "${FURROW_DIR:-}" ]; then
   printf '{"store":"%s","source":"env"}\\n' "${STUB_DIR_STORE:-$STUB_STORE}"
   exit 0
@@ -78,9 +85,15 @@ printf '{"store":"%s","source":"user-config"}\\n' "$STUB_STORE"
 
 
 class Result:
-    def __init__(self, proc: subprocess.CompletedProcess[str], log: list[str]) -> None:
+    def __init__(
+        self,
+        proc: subprocess.CompletedProcess[str],
+        log: list[str],
+        hooks: list[str] | None = None,
+    ) -> None:
         self.proc = proc
         self.log = log
+        self.hooks = hooks or []
 
     @property
     def decision(self) -> str | None:
@@ -107,6 +120,8 @@ def run(
     furrow: bool = True,
     furrow_exit: int = 0,
     dir_store: str | None = None,
+    epic: str | None = None,
+    hooks: dict[str, int] | None = None,
 ) -> Result:
     jq = shutil.which("jq")
     if jq is None:  # pragma: no cover - devShell が供給する
@@ -131,6 +146,17 @@ def run(
         }
         if dir_store is not None:
             env["STUB_DIR_STORE"] = dir_store
+        if epic is not None:
+            env["STUB_EPIC"] = epic
+        clones = Path(tmp) / "clones"
+        env["CLAUDE_EPIC_GUARD_CLONES"] = str(clones)
+        for repo, code in (hooks or {}).items():
+            hook = clones / repo / "scripts" / "pre-epic-done.sh"
+            hook.parent.mkdir(parents=True)
+            hook.write_text(
+                f'echo "$PWD|$*|${{FURROW_DIR:-}}" >>"{log}.hooks"\n'
+                f"echo 'hold from {repo}'\nexit {code}\n"
+            )
         if config is None:
             env["FURROW_CONFIG"] = str(Path(tmp) / "nonexistent.toml")
         else:
@@ -146,7 +172,9 @@ def run(
             env=env,
         )
         lines = log.read_text().splitlines() if log.exists() else []
-        return Result(proc, lines)
+        hooklog = Path(f"{log}.hooks")
+        ran = hooklog.read_text().splitlines() if hooklog.exists() else []
+        return Result(proc, lines, ran)
 
 
 def bash(
@@ -1646,6 +1674,93 @@ class FailsOpen(unittest.TestCase):
             {"tool_name": "Bash", "tool_input": {"command": "furrow epic done e-1"}}
         )
         self.assertEqual(run(payload).decision, "ask")
+
+
+GLYPH_EPIC = json.dumps({"id": "e-1", "repos": ["akira-toriyama/glyph"]})
+
+
+class ARepoOfTheEpicMayHoldTheClose(unittest.TestCase):
+    """A close runs scripts/pre-epic-done.sh of each repo of the epic whose
+    clone holds one (projects t-58cx); its exit 1 denies the close."""
+
+    def test_exit_1_denies_the_close_with_the_script_output(self) -> None:
+        got = bash(
+            "furrow epic done e-1 --activate e-2",
+            epic=GLYPH_EPIC,
+            hooks={"akira-toriyama/glyph": 1},
+        )
+        self.assertEqual(got.decision, "deny")
+        self.assertIn("hold from akira-toriyama/glyph", got.reason)
+        self.assertEqual(got.hooks, ["/|e-1|"])
+
+    def test_the_epic_id_skips_the_flags_and_their_values(self) -> None:
+        for command in (
+            "furrow epic done --activate e-2 e-1",
+            "furrow epic done --reason 'why' e-1 --json",
+            "furrow --json epic done 'e-1'",
+        ):
+            with self.subTest(command=command):
+                got = bash(command, epic=GLYPH_EPIC, hooks={"akira-toriyama/glyph": 1})
+                self.assertEqual(got.decision, "deny")
+                self.assertEqual([h.split("|")[1] for h in got.hooks], ["e-1"])
+
+    def test_the_script_reads_the_board_the_call_writes(self) -> None:
+        got = bash(
+            "FURROW_DIR=/x/.furrow furrow epic done e-1",
+            epic=GLYPH_EPIC,
+            dir_store=BOARD,
+            hooks={"akira-toriyama/glyph": 1},
+        )
+        self.assertEqual(got.hooks, ["/|e-1|/x/.furrow"])
+
+    def test_exit_0_goes_on_to_the_dialog(self) -> None:
+        got = bash(
+            "furrow epic done e-1", epic=GLYPH_EPIC, hooks={"akira-toriyama/glyph": 0}
+        )
+        self.assertEqual(got.decision, "ask")
+        self.assertEqual(len(got.hooks), 1)
+
+    def test_another_failure_is_not_a_hold(self) -> None:
+        got = bash(
+            "furrow epic done e-1", epic=GLYPH_EPIC, hooks={"akira-toriyama/glyph": 2}
+        )
+        self.assertEqual(got.decision, "ask")
+
+    def test_a_repo_outside_the_epic_is_not_asked(self) -> None:
+        got = bash(
+            "furrow epic done e-1",
+            epic=json.dumps({"id": "e-1", "repos": ["akira-toriyama/furrow"]}),
+            hooks={"akira-toriyama/glyph": 1},
+        )
+        self.assertEqual(got.decision, "ask")
+        self.assertEqual(got.hooks, [])
+
+    def test_a_switch_or_a_move_into_bin_runs_no_script(self) -> None:
+        for command in ("furrow epic activate e-1", "furrow move t-1 bin"):
+            with self.subTest(command=command):
+                got = bash(command, epic=GLYPH_EPIC, hooks={"akira-toriyama/glyph": 1})
+                self.assertEqual(got.decision, "ask")
+                self.assertEqual(got.hooks, [])
+
+    def test_a_scratch_board_runs_no_script(self) -> None:
+        got = bash(
+            "furrow epic done e-1",
+            store=SCRATCH,
+            epic=GLYPH_EPIC,
+            hooks={"akira-toriyama/glyph": 1},
+        )
+        self.assertIsNone(got.decision)
+        self.assertEqual(got.hooks, [])
+
+    def test_a_subagent_is_denied_by_the_hold_too(self) -> None:
+        got = bash(
+            "furrow epic done e-1",
+            agent="a-1",
+            epic=GLYPH_EPIC,
+            hooks={"akira-toriyama/glyph": 1},
+        )
+        self.assertEqual(got.decision, "deny")
+        self.assertIn("hold from", got.reason)
 
 
 if __name__ == "__main__":
