@@ -275,19 +275,11 @@ class Seeds(unittest.TestCase):
         ask = json.loads(run("{}").stdout)["permissions"]["ask"]
         self.assertEqual(ask, REF_DELETE_ASKS)
 
-    def test_sandboxed_furrow_can_write_its_state_directory(self) -> None:
-        """Inside the Bash sandbox furrow could not record a session warning,
-        so the warning came back on every board write (measured 2026-12-13)."""
-        got = json.loads(run("{}").stdout)
-        self.assertEqual(got["sandbox"]["filesystem"]["allowWrite"], [FURROW_STATE_DIR])
-
-    def test_the_sandbox_seed_opens_nothing_but_that_directory(self) -> None:
+    def test_no_sandbox_key_is_seeded(self) -> None:
         """Turning the sandbox on or off is the user's, and so is every host,
-        socket and excluded command: the seed is the one write path."""
-        got = json.loads(run("{}").stdout)
-        self.assertEqual(
-            got["sandbox"], {"filesystem": {"allowWrite": [FURROW_STATE_DIR]}}
-        )
+        socket, path and excluded command. Item 16 seeded one write path for
+        furrow's session-warn record, which furrow v11 no longer writes."""
+        self.assertNotIn("sandbox", json.loads(run("{}").stdout))
 
     def test_the_users_own_sandbox_settings_survive(self) -> None:
         given = {
@@ -298,12 +290,7 @@ class Seeds(unittest.TestCase):
             }
         }
         got = json.loads(run(json.dumps(given)).stdout)["sandbox"]
-        self.assertIs(got["enabled"], True)
-        self.assertEqual(got["network"], {"allowedDomains": ["example.com"]})
-        self.assertEqual(got["filesystem"]["denyRead"], ["~/.pgpass"])
-        self.assertEqual(
-            got["filesystem"]["allowWrite"], ["/tmp/build", FURROW_STATE_DIR]
-        )
+        self.assertEqual(got, given["sandbox"])
 
     def test_home_stays_literal(self) -> None:
         """hook の command は Claude が実行時に展開する。生成時に展開すると
@@ -404,6 +391,29 @@ class Retires(unittest.TestCase):
         given = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [mine]}]}}
         got = json.loads(run(json.dumps(given)).stdout)
         self.assertIn(mine, got["hooks"]["PreToolUse"][0]["hooks"])
+
+    def test_the_furrow_state_dir_is_removed_from_the_sandbox(self) -> None:
+        """Item 16 seeded it; furrow v11 writes nothing there (t-dqf3)."""
+        given = {
+            "sandbox": {
+                "enabled": True,
+                "filesystem": {"allowWrite": ["/tmp/build", FURROW_STATE_DIR]},
+            }
+        }
+        got = json.loads(run(json.dumps(given)).stdout)["sandbox"]
+        self.assertEqual(
+            got, {"enabled": True, "filesystem": {"allowWrite": ["/tmp/build"]}}
+        )
+
+    def test_a_sandbox_key_the_removal_emptied_goes_with_it(self) -> None:
+        """The shape item 16 wrote into a file with no sandbox of its own."""
+        given = {"sandbox": {"filesystem": {"allowWrite": [FURROW_STATE_DIR]}}}
+        self.assertNotIn("sandbox", json.loads(run(json.dumps(given)).stdout))
+
+    def test_an_empty_sandbox_key_of_the_users_is_left_alone(self) -> None:
+        given: dict[str, Any] = {"sandbox": {"filesystem": {"allowWrite": []}}}
+        got = json.loads(run(json.dumps(given)).stdout)
+        self.assertEqual(got["sandbox"], given["sandbox"])
 
     def test_an_event_that_was_already_empty_is_left_alone(self) -> None:
         got = json.loads(run(json.dumps({"hooks": {"Stop": []}})).stdout)

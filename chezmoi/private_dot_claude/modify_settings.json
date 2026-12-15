@@ -2,7 +2,7 @@
 # chezmoi modify_ script for ~/.claude/settings.json: stdin is the live file,
 # stdout replaces it. Ensures only the numbered items below and passes the rest
 # through. A number is a label and is never reused (3: retired by 18; 5, 7,
-# 13: retired by 17).
+# 13: retired by 17; 16: retired by 22).
 #   1. SessionStart hook: git-stale-check.
 #   2. allow the read-only git calls of the repo-state one-shot (status, log,
 #      worktree list). No mutating git verb is granted here.
@@ -26,9 +26,6 @@
 #      allow and a pattern cannot negate. `:**` is intended; `:*` matches
 #      nothing. Measured: the allow answers before the auto mode classifier.
 #  15. PostToolUse hook: claude-context-note.
-#  16. sandbox.filesystem.allowWrite += ~/.local/state/furrow (furrow's
-#      session-warn record). sandbox.enabled and network access stay the
-#      user's: they would hand GitHub and the SSH agent to every command.
 #  17. remove the handlers of three retired hooks (claude-work-report-check,
 #      claude-projects-lint-note, claude-list-table-note), then any group or
 #      event the removal emptied.
@@ -41,6 +38,10 @@
 #      `gh pr view` that asks for mergeStateStatus, and names the prq call
 #      that answers both. It allows everything where prq is not on PATH.
 #  21. allow `prq`. It only reads: it never merges, re-runs or edits.
+#  22. remove the sandbox write path item 16 seeded, ~/.local/state/furrow,
+#      then any sandbox key the removal emptied. furrow v11 writes nothing
+#      there: the session-warn record it was for went with the session guard
+#      (projects t-dqf3, t-p9sd). The rest of sandbox stays the user's.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
@@ -193,10 +194,14 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg quota "$cmd_quota" --ar
                           ] - .permissions.ask )
   | (.model //= "opus[1m]")
   | (.effortLevel //= "xhigh")
-  | (.sandbox //= {})
-  | (.sandbox.filesystem //= {})
-  | (.sandbox.filesystem.allowWrite //= [])
-  | .sandbox.filesystem.allowWrite += ( [ "~/.local/state/furrow" ] - .sandbox.filesystem.allowWrite )
+  | ( if (.sandbox | type) == "object" and (.sandbox.filesystem | type) == "object"
+         and (.sandbox.filesystem.allowWrite | type) == "array"
+         and any(.sandbox.filesystem.allowWrite[]; . == "~/.local/state/furrow")
+      then .sandbox.filesystem.allowWrite |= map(select(. != "~/.local/state/furrow"))
+         | if (.sandbox.filesystem.allowWrite | length) == 0 then del(.sandbox.filesystem.allowWrite) else . end
+         | if (.sandbox.filesystem | length) == 0 then del(.sandbox.filesystem) else . end
+         | if (.sandbox | length) == 0 then del(.sandbox) else . end
+      else . end )
 ')
 
 # jq fails with nothing on stdout when a value has a shape the transform
