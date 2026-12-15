@@ -37,6 +37,10 @@
 #  19. remove what item 3 seeded for rundiff, a tool retired on 2026-12-15:
 #      its PreToolUse handler (`rundiff hook rewrite`) and its
 #      `Bash(rundiff -- …)` allow rules.
+#  20. PreToolUse hook: claude-pr-state-guard denies `gh pr checks` and a
+#      `gh pr view` that asks for mergeStateStatus, and names the prq call
+#      that answers both. It allows everything where prq is not on PATH.
+#  21. allow `prq`. It only reads: it never merges, re-runs or edits.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
@@ -66,6 +70,8 @@ cmd_epic='$HOME/.local/bin/claude-epic-guard'
 cmd_contextnote='$HOME/.local/bin/claude-context-note'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
 cmd_pipestatus='$HOME/.local/bin/claude-pipestatus-guard'
+# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
+cmd_prstate='$HOME/.local/bin/claude-pr-state-guard'
 
 input=$(cat)
 [ -n "$input" ] || input='{}'
@@ -75,7 +81,7 @@ if ! command -v jq >/dev/null 2>&1 || ! printf '%s' "$input" | jq -e . >/dev/nul
   exit 0
 fi
 
-out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg quota "$cmd_quota" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" '
+out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg quota "$cmd_quota" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" '
   def hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $cmd);
   def quota_hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $quota);
   def fanout_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $fanout);
@@ -85,6 +91,7 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg quota "$cmd_quota" --ar
   def epic_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $epic);
   def contextnote_hook_present: [ (.hooks.PostToolUse // [])[]?.hooks[]?.command ] | any(. == $contextnote);
   def pipestatus_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $pipestatus);
+  def prstate_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $prstate);
 
   def retired: [ "$HOME/.local/bin/claude-work-report-check"
                , "$HOME/.local/bin/claude-projects-lint-note"
@@ -150,6 +157,12 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg quota "$cmd_quota" --ar
         | (.hooks.PreToolUse //= [])
         | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $epic, timeout: 30 } ] } ])
       end )
+  | ( if prstate_hook_present then .
+      else
+          (.hooks //= {})
+        | (.hooks.PreToolUse //= [])
+        | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $prstate, timeout: 10 } ] } ])
+      end )
   | ( if contextnote_hook_present then .
       else
           (.hooks //= {})
@@ -169,6 +182,7 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg quota "$cmd_quota" --ar
                             , "Bash(git log:*)"
                             , "Bash(git worktree list:*)"
                             , "Bash(git-wo-delete:*)"
+                            , "Bash(prq:*)"
                             ] - .permissions.allow )
   | (.permissions.ask //= [])
   | .permissions.ask += ( [ "Bash(git *push * --delete *)"

@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# claude-pr-state-guard — PreToolUse guard that sends a read of a pull
+# request's CI or merge state to prq.
+#
+# Refuses two gh calls and names the prq call that replaces them:
+#   - `gh pr checks`
+#   - `gh pr view` that asks for `mergeStateStatus`
+#
+# Why a hook and not a line in CLAUDE.md: prq had been built for five months
+# and the sessions of 2026-11-09 to 2026-12-15 never ran it, while they ran
+# `gh pr checks` 707 times (868 B a call on average) and `gh pr view --json
+# …mergeStateStatus…` 415 times. One prq call answers both in one line of about
+# 120 B, retries an UNKNOWN merge state itself, and says through its exit code
+# whether to merge (0), act (1) or wait (2).
+#
+# The match is on command position, not on the text: a command that only
+# mentions `gh pr checks` (a grep pattern, a commit message, a heredoc of
+# prose) passes. Pipes, redirects, loops and `$(…)` around the call do not
+# hide it. That is the lesson of rundiff's hook, which matched only a bare
+# command and so rewrote none of 1,765 test runs.
+#
+# It denies and does not rewrite: the gh call's flags and jq filter have no
+# mechanical translation to prq's one document.
+#
+# Fail-open by construction: no jq, unparseable stdin, a non-Bash tool, or no
+# `prq` on PATH (a cloud session, a machine before its first switch) → allow.
+# Escape hatch for a deliberate raw call (a field prq does not carry, such as
+# one check's URL): put CLAUDE_ALLOW_RAW_GH_PR=1 in the command text. It is
+# honored as a literal marker because a hook process never sees the Bash
+# call's env.
+#
+# Known blind spots (miss a call, never block a good one):
+#   - a gh call assembled from shell variables ("$GH" pr checks).
+#   - `gh api` and `gh pr list` reads of the same fields.
+# Known false positive: a heredoc line that itself starts with `gh pr checks`.
+#
+# Owned by dotfiles (chezmoi → ~/.local/bin/claude-pr-state-guard); wired from
+# the Claude PreToolUse hook in modify_settings.json.
+
+command -v jq >/dev/null 2>&1 || exit 0
+command -v prq >/dev/null 2>&1 || exit 0
+
+input=$(cat 2>/dev/null) || exit 0
+[ -n "$input" ] || exit 0
+printf '%s' "$input" | jq -e . >/dev/null 2>&1 || exit 0
+
+tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null)
+[ "$tool" = "Bash" ] || exit 0
+
+cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null)
+[ -n "$cmd" ] || exit 0
+
+case $cmd in
+*CLAUDE_ALLOW_RAW_GH_PR=1*) exit 0 ;;
+esac
+
+# Command position: the start of a line, or after a shell operator, `$(`, an
+# opening brace, a keyword that takes a command, `timeout N`, or the perl
+# deadline idiom (`perl -e 'alarm N; exec @ARGV' gh …`); then an optional
+# subshell parenthesis and any VAR=value prefixes. Two things are left out on
+# purpose, because in this fleet they are prose far more often than shell: a
+# backtick (Markdown), and a parenthesis in the middle of a line (an aside).
+pos='(^|[|;&{]|&&|\|\||\$\(|(^|[[:space:]])(do|then|else|time|!|timeout[[:space:]]+[0-9]+[smh]?)[[:space:]]|exec @ARGV.[[:space:]])[[:space:]]*(\([[:space:]]*)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
+
+if printf '%s' "$cmd" | grep -Eq "${pos}gh[[:space:]]+pr[[:space:]]+checks([[:space:]]|\$)" ||
+  printf '%s' "$cmd" | grep -Eq "${pos}gh[[:space:]]+pr[[:space:]]+view([[:space:]][^|;&]*)?mergeStateStatus"; then
+  {
+    echo "Use prq for a pull request's CI and merge state: \`prq <N> [-R owner/repo]\`, or"
+    echo "\`prq\` alone for the current branch. One line answers both, and the exit code"
+    echo "says what to do: 0 merge (after \`gh pr ready\` when \"draft\":true), 1 act on"
+    echo "\`blockers\`, 2 wait. To wait for CI use \`cifail wait\` with a deadline."
+    echo "Deliberate raw gh call: put CLAUDE_ALLOW_RAW_GH_PR=1 in front of it."
+  } >&2
+  exit 2
+fi
+
+exit 0

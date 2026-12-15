@@ -384,6 +384,14 @@ in
     # ＝ どの repo checkout の中からでも `cifail` がその repo を対象にできる。
     (sourceBuiltCLI { name = "cifail"; })
 
+    # prq: the same source-build wrapper. One call returns a pull request's CI
+    # and merge state as one line. Like cifail it reads the caller's cwd (the
+    # git origin, and the current branch when no pull request is named), so
+    # the exec runs there. claude-pr-state-guard decides with `command -v prq`
+    # whether to send `gh pr checks` here: this wrapper on PATH is what turns
+    # that hook on.
+    (sourceBuiltCLI { name = "prq"; })
+
     # glyph: furrow と同型の source-build ラッパ。commit 規約（gitmoji → semver →
     # notes）の正本 CLI で、これが PATH に居ないと規約違反は push して CI が回るまで
     # 分からない（t-g6z9 の事故: scope の大文字 1 文字で commit-lint exit 3 → force-push

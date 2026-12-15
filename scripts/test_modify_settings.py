@@ -38,6 +38,7 @@ EPIC_GUARD = "$HOME/.local/bin/claude-epic-guard"
 LIST_TABLE_NOTE = "$HOME/.local/bin/claude-list-table-note"
 CONTEXT_NOTE = "$HOME/.local/bin/claude-context-note"
 PIPESTATUS_GUARD = "$HOME/.local/bin/claude-pipestatus-guard"
+PR_STATE_GUARD = "$HOME/.local/bin/claude-pr-state-guard"
 WO_DELETE_ALLOW = "Bash(git-wo-delete:*)"
 FURROW_STATE_DIR = "~/.local/state/furrow"
 REF_DELETE_ASKS = [
@@ -236,6 +237,19 @@ class Seeds(unittest.TestCase):
                 }
             ],
         )
+
+    def test_it_adds_the_pr_state_guard_on_bash_and_allows_prq(self) -> None:
+        """The guard sends a session to prq, so the two are seeded together:
+        a guard without the allow rule would trade one call for a prompt."""
+        got = json.loads(run("{}").stdout)
+        entries = [
+            e
+            for e in got["hooks"]["PreToolUse"]
+            if any(h.get("command") == PR_STATE_GUARD for h in e.get("hooks", []))
+        ]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["matcher"], "Bash")
+        self.assertIn("Bash(prq:*)", got["permissions"]["allow"])
 
     def test_it_adds_the_context_note_on_every_tool_call(self) -> None:
         """The only PostToolUse hook. No matcher, so every tool call measures

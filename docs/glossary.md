@@ -417,6 +417,12 @@ and notes are all glyph.
 without digging through the raw run log.
 - **Don't call it:** ci log viewer, gh run view のラッパ
 
+### `prq`
+**Answers "can this pull request merge, and if not, why" in one line**: CI, merge state and
+blockers from one call, with an exit code that says merge, act or wait. A replacement for
+`gh pr checks` and for polling `gh pr view --json mergeStateStatus`.
+- **Don't call it:** pr status, gh pr view のラッパ
+
 ### `projects`
 **The convention CLI for the board** (`lint` / `burndown` / `epic provision`). furrow owns the
 board's structure; this owns the conventions layered on top of it. Source-run from the
