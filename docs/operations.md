@@ -471,6 +471,12 @@ In case it is ever wanted again, the reasons for retiring it (all measured on th
 those under `chezmoi/private_dot_claude/` (`CLAUDE.md` / `agents/` / `skills/` /
 `modify_settings.json`). Any other file that ends up there is **backed up nowhere**.
 
+- **Cloud sessions get the global `CLAUDE.md` from `main`, not from chezmoi.** The setup script of the
+  personal cloud environment `Default` (claude.ai, not in any repo) downloads
+  `chezmoi/private_dot_claude/CLAUDE.md` from `raw.githubusercontent.com` into the session's home, because a
+  cloud session never reads the Mac's copy. Renaming or moving the file breaks that silently; a change
+  reaches new cloud sessions when the environment cache is rebuilt (about every two days).
+
 - **Do not make `~/.claude/plans/` or the temporary notes directly under home (`tmp-*.txt` etc.) a permanent store.**
   The canonical source for work plans and handovers is **the furrow task body** (large material goes to
   `bodies/assets/` via `furrow attach`). Real example: on 2026-07-27 the 4 files in `plans/` were sorted out;

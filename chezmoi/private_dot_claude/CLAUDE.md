@@ -3,6 +3,8 @@
 For work under akira-toriyama, first read the `CLAUDE.md` of the `projects` repo: the checkout
 beside the other repos, or [GitHub](https://github.com/akira-toriyama/projects/blob/main/CLAUDE.md).
 It is the only canon for how work is planned, started, run and closed. This file does not restate it.
+Epics and tasks live on its furrow board (`.furrow/`), never in GitHub issues; a cloud session
+adds `akira-toriyama/projects` to itself to read them.
 
 ## Output shape
 
@@ -54,6 +56,8 @@ It is the only canon for how work is planned, started, run and closed. This file
 - `furrow sync`, `gh`, `git fetch` / `pull` / `push` and `claude-quota-note --live` fail inside the
   Bash sandbox: run them outside it from the first call. Create worktrees with `--no-track`.
 - An external wait needs a deadline. Report a stall at once.
+- A cloud session (`CLAUDE_CODE_REMOTE=true`) has none of these tools and cannot run
+  `claude-quota-note`: build `furrow` there from a clone of its repo (`go build ./cmd/furrow`).
 
 # For repositories outside akira-toriyama
 
