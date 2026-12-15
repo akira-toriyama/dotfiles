@@ -75,31 +75,54 @@ let
       srcgit rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1 || ref=main
       srcgit rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1 || ref=HEAD
       rev="$(srcgit rev-parse "$ref^{commit}")"
-      if [ ! -x "$bin" ] || [ "$(cat "$bin.rev" 2>/dev/null || true)" != "$rev" ]; then
-        mkdir -p "$cache"
-        if command -v go >/dev/null 2>&1; then gobuild=go; gotc=local; else gobuild=${pkgs.go}/bin/go; gotc=auto; fi
-        tree="$(mktemp -d "$cache/src.XXXXXX")"
-        # The trap covers a failed build (errexit exits through it); the
-        # explicit rm covers success, because `exec` below never fires EXIT.
-        trap 'rm -rf "$tree"' EXIT
-        srcgit archive --format=tar "$rev" | tar -x -C "$tree"
-        # The archive carries no .git, so runtime/debug's VCS stamp is empty and
-        # `<tool> version` said only "<tool> dev" — the one identity a drill log
-        # or bug report needs is exactly what this wrapper already holds (furrow
-        # t-2nwt). Stamp it the way each repo's build.sh does, by -X on
-        # <module>/internal/version: Version = `git describe` of the built ref (a
-        # release tag, or tag-distance-sha past it; never --dirty, an archived
-        # commit cannot be), Commit = the ref's sha, Date = its commit time. All
-        # six tools share that package; a -X naming a symbol the tool lacks is
-        # dropped by the linker without error (measured 2026-10-13).
-        gob() { env -u GOROOT GOTOOLCHAIN="$gotc" "$gobuild" "$@"; }
-        version="$(srcgit describe --tags --match 'v[0-9]*' --always "$rev")"
-        committed="$(srcgit show -s --format=%cI "$rev")"
-        ( cd "$tree" \
-          && pkg="$(gob list -m)/internal/version" \
-          && gob build -ldflags "-X $pkg.Version=$version -X $pkg.Commit=$rev -X $pkg.Date=$committed" -o "$bin.tmp.$$" ./cmd/${name} \
-          && mv -f "$bin.tmp.$$" "$bin" && printf '%s\n' "$rev" > "$bin.rev" ) >&2
-        rm -rf "$tree"
+      built="$(cat "$bin.rev" 2>/dev/null || true)"
+      if [ ! -x "$bin" ] || [ "$built" != "$rev" ]; then
+        # The rebuild runs in a subshell so that its failure can be survived
+        # (below). `set -e` is restated inside it: the script turns errexit off
+        # to read the status, and bash ignores errexit in a subshell that is
+        # the condition of an `if` or an operand of `||`.
+        set +e
+        (
+          set -e
+          mkdir -p "$cache"
+          if command -v go >/dev/null 2>&1; then gobuild=go; gotc=local; else gobuild=${pkgs.go}/bin/go; gotc=auto; fi
+          tree="$(mktemp -d "$cache/src.XXXXXX")"
+          # EXIT fires when this subshell ends, after a build or a failure.
+          trap 'rm -rf "$tree"' EXIT
+          srcgit archive --format=tar "$rev" | tar -x -C "$tree"
+          # The archive carries no .git, so runtime/debug's VCS stamp is empty and
+          # `<tool> version` said only "<tool> dev" — the one identity a drill log
+          # or bug report needs is exactly what this wrapper already holds (furrow
+          # t-2nwt). Stamp it the way each repo's build.sh does, by -X on
+          # <module>/internal/version: Version = `git describe` of the built ref (a
+          # release tag, or tag-distance-sha past it; never --dirty, an archived
+          # commit cannot be), Commit = the ref's sha, Date = its commit time. All
+          # six tools share that package; a -X naming a symbol the tool lacks is
+          # dropped by the linker without error (measured 2026-10-13).
+          gob() { env -u GOROOT GOTOOLCHAIN="$gotc" "$gobuild" "$@"; }
+          version="$(srcgit describe --tags --match 'v[0-9]*' --always "$rev")"
+          committed="$(srcgit show -s --format=%cI "$rev")"
+          ( cd "$tree" \
+            && pkg="$(gob list -m)/internal/version" \
+            && gob build -ldflags "-X $pkg.Version=$version -X $pkg.Commit=$rev -X $pkg.Date=$committed" -o "$bin.tmp.$$" ./cmd/${name} \
+            && mv -f "$bin.tmp.$$" "$bin" && printf '%s\n' "$rev" > "$bin.rev" ) >&2
+        )
+        status=$?
+        set -e
+        # A rebuild that fails must not take the tool away while an earlier
+        # build is on disk. Claude Code's Bash sandbox makes that failure
+        # routine: it denies writes under ~/.cache, so the first sandboxed call
+        # after origin/main moved died in mktemp with exit 1 (furrow five times
+        # on 2026-12-14, cifail once on 2026-12-15). The next call outside the
+        # sandbox rebuilds. Why not let the sandbox write the cache instead:
+        # every call, sandboxed or not, execs the binary that directory holds.
+        if [ "$status" -ne 0 ]; then
+          if [ ! -x "$bin" ]; then
+            echo "✘ ${name}: the build of ''${rev:0:12} failed (error above) and $cache holds no earlier build to run" >&2
+            exit "$status"
+          fi
+          echo "⚠ ${name}: could not rebuild at ''${rev:0:12} (error above); running the previous build, of ''${built:0:12}. Expected inside Claude Code's Bash sandbox, where $cache is read-only: the next call outside the sandbox rebuilds." >&2
+        fi
       fi
       exec "$bin" "$@"
     '';

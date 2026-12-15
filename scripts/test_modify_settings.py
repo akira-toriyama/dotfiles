@@ -37,6 +37,7 @@ BASH_CWD_GUARD = "$HOME/.local/bin/claude-bash-cwd-guard"
 EPIC_GUARD = "$HOME/.local/bin/claude-epic-guard"
 LIST_TABLE_NOTE = "$HOME/.local/bin/claude-list-table-note"
 CONTEXT_NOTE = "$HOME/.local/bin/claude-context-note"
+PIPESTATUS_GUARD = "$HOME/.local/bin/claude-pipestatus-guard"
 WO_DELETE_ALLOW = "Bash(git-wo-delete:*)"
 FURROW_STATE_DIR = "~/.local/state/furrow"
 REF_DELETE_ASKS = [
@@ -215,6 +216,27 @@ class Seeds(unittest.TestCase):
             ],
         )
 
+    def test_it_adds_the_pipestatus_guard_on_bash_with_a_short_timeout(self) -> None:
+        """A deny hook whose silent removal nothing else would reveal. It reads
+        its payload and nothing else, so 10 s is headroom."""
+        got = json.loads(run("{}").stdout)
+        entries = [
+            entry
+            for entry in got["hooks"]["PreToolUse"]
+            if any(h.get("command") == PIPESTATUS_GUARD for h in entry.get("hooks", []))
+        ]
+        self.assertEqual(
+            entries,
+            [
+                {
+                    "matcher": "Bash",
+                    "hooks": [
+                        {"type": "command", "command": PIPESTATUS_GUARD, "timeout": 10}
+                    ],
+                }
+            ],
+        )
+
     def test_it_adds_the_context_note_on_every_tool_call(self) -> None:
         """The only PostToolUse hook. No matcher, so every tool call measures
         the context; the hook itself is silent in a subagent."""
@@ -388,6 +410,7 @@ class Idempotent(unittest.TestCase):
         self.assertEqual(commands(got, "PreToolUse").count(FANOUT_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(BASH_CWD_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(EPIC_GUARD), 1)
+        self.assertEqual(commands(got, "PreToolUse").count(PIPESTATUS_GUARD), 1)
         self.assertEqual(commands(got, "PostToolUse").count(CONTEXT_NOTE), 1)
 
     def test_allow_entries_are_not_duplicated(self) -> None:
