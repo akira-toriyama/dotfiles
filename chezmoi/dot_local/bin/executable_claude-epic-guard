@@ -23,6 +23,14 @@
 # claude-board-shard-guard (2026-08-19). The deny reason sends the request back
 # to the parent session, which is the one that can apply to the human.
 #
+# Before it asks about a close, a repo of the epic may hold the close back: a
+# clone that holds scripts/pre-epic-done.sh runs it with the epic id, and its
+# exit 1 DENIES the close with the script's output as the reason, so the
+# session does the work the repo asks for first (projects t-58cx; the first
+# such repo is glyph, whose worked examples must catch up with a new minor or
+# major, glyph docs/examples-refresh.md). Where the clones live, and what a
+# hold is, are at the code below `epic_of`.
+#
 # Measured on Claude Code 2.1.318 (2026-11-16, the guard passed with
 # --settings): under auto mode all three commands raised the dialog, with Yes /
 # No as the only choices; a decline ran nothing and ended the turn; and a
@@ -903,6 +911,9 @@ EOF
 # tab is IFS whitespace, so `read` would collapse an empty field and shift the
 # rest. The stores already read are remembered by place and environment.
 keep=
+kept_dir=()
+kept_fd=()
+kept_fb=()
 seen=0
 seen_keys=()
 seen_stores=()
@@ -923,6 +934,7 @@ while IFS=$'\x1f' read -r i own fd fb mv; do
     n=$((n + 1))
   done
   if [ "$hit" -eq 0 ]; then
+    # shellcheck disable=SC2030,SC2031 # each subshell exports for its own furrow call only
     store=$(
       cd "$dir" 2>/dev/null || exit 0
       [ -z "$fd" ] || export FURROW_DIR="$fd"
@@ -937,6 +949,9 @@ while IFS=$'\x1f' read -r i own fd fb mv; do
   while IFS= read -r board; do
     if [ -n "$board" ] && [ "$store" = "$board" ]; then
       keep="$keep${keep:+,}$i"
+      kept_dir[i]=$dir
+      kept_fd[i]=$fd
+      kept_fb[i]=$fb
       break
     fi
   done <<EOF
@@ -952,6 +967,101 @@ EOF
 [ -n "$keep" ] || exit 0
 
 agent=$(printf '%s' "$input" | jq -r '.agent_id // empty | strings' 2>/dev/null)
+
+# The epic id of a close: the first word after `done` that is not a flag or
+# the value of --activate / --reason. Quotes around it are dropped.
+epic_of() {
+  local w after=0 skip=0
+  set -f
+  # shellcheck disable=SC2086 # the words of the op, as the dialog shows them
+  for w in $1; do
+    if [ "$after" -eq 0 ]; then
+      [ "$w" = "done" ] && after=1
+      continue
+    fi
+    if [ "$skip" -eq 1 ]; then
+      skip=0
+      continue
+    fi
+    case $w in
+    --activate | --reason) skip=1 ;;
+    -*) ;;
+    *)
+      w=${w#[\'\"]}
+      w=${w%[\'\"]}
+      set +f
+      printf '%s' "$w"
+      return 0
+      ;;
+    esac
+  done
+  set +f
+  return 1
+}
+
+# Before a close, a repo of the epic may hold the close back until work it
+# needs is in the epic. For each repo of the epic (owner/name) whose clone
+# under CLAUDE_EPIC_GUARD_CLONES (default /Volumes/workspace/github.com) holds
+# scripts/pre-epic-done.sh, the script runs with the epic id, from the place
+# and with the FURROW_DIR / FURROW_BOARD of the call, so that it reads the
+# same board. Its exit 1 holds the close: the call is denied, in the main
+# session too, and the reason carries the script's stdout. Any other exit, a
+# repo with no such script, or an epic furrow cannot show lets the close go on
+# to the dialog. The first such repo is glyph: its worked examples catch up
+# with a new minor or major of glyph before an epic of glyph closes (projects
+# t-58cx; glyph docs/examples-refresh.md).
+clones=${CLAUDE_EPIC_GUARD_CLONES:-/Volumes/workspace/github.com}
+held=
+# A clone with such a script at all, before any furrow call: most machines and
+# every fixture of the tests hold none, and the call costs nothing then.
+hooks=no
+for hook in "$clones"/*/*/scripts/pre-epic-done.sh; do
+  [ -f "$hook" ] && hooks=yes && break
+done
+for i in $([ "$hooks" = yes ] && printf '%s' "$plan" | jq -r --argjson keep "[$keep]" '
+  $keep[] as $k | select(.ops[$k].kind == "close" or .ops[$k].kind == "close-switch") | $k' 2>/dev/null); do
+  op=$(printf '%s' "$plan" | jq -r --argjson k "$i" '.ops[$k].op' 2>/dev/null)
+  id=$(epic_of "$op") || continue
+  # shellcheck disable=SC2030,SC2031 # each subshell exports for its own furrow call only
+  repos=$(
+    cd "${kept_dir[$i]}" 2>/dev/null || exit 0
+    [ -z "${kept_fd[$i]}" ] || export FURROW_DIR="${kept_fd[$i]}"
+    [ -z "${kept_fb[$i]}" ] || export FURROW_BOARD="${kept_fb[$i]}"
+    furrow epic show "$id" --json --no-body 2>/dev/null | jq -r '.repos[]? | strings' 2>/dev/null
+  )
+  while IFS= read -r repo; do
+    case $repo in
+    */*/* | .* | */.* | *..*) continue ;;
+    ?*/?*) ;;
+    *) continue ;;
+    esac
+    hook=$clones/$repo/scripts/pre-epic-done.sh
+    [ -f "$hook" ] || continue
+    # shellcheck disable=SC2030,SC2031 # each subshell exports for its own furrow call only
+    out=$(
+      cd "${kept_dir[$i]}" 2>/dev/null || exit 0
+      [ -z "${kept_fd[$i]}" ] || export FURROW_DIR="${kept_fd[$i]}"
+      [ -z "${kept_fb[$i]}" ] || export FURROW_BOARD="${kept_fb[$i]}"
+      sh "$hook" "$id" 2>/dev/null
+    )
+    [ $? -eq 1 ] || continue
+    held="$held${held:+$'\n\n'}$repo:"$'\n'"$out"
+  done <<EOF
+$repos
+EOF
+done
+if [ -n "$held" ]; then
+  jq -n --arg held "$held" '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: ("The epic cannot close yet: a repo of the epic holds the close back.\n\n"
+        + $held + "\n\n"
+        + "Do what it says, then run the close again. Do not reach the close another way.")
+    }
+  }' 2>/dev/null
+  exit 0
+fi
 
 # One line per command, each named as the one decision it is: a close that
 # opens a box is one decision of the human's, and its line names both halves.
