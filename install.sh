@@ -478,7 +478,7 @@ run_clone_phases() {
   df_phase verify-clone
   # V5a: 自作 CLI ラッパが hardcode する source clone の実在（HEAD 解決まで確認）
   v5_missing=""
-  for r in furrow pare cifail rundiff revpost projects claude-memory; do
+  for r in furrow pare cifail projects claude-memory; do
     git -C "$WORKSPACE_ROOT/github.com/$GITHUB_USERNAME/$r" rev-parse --verify -q HEAD \
       >/dev/null 2>&1 || v5_missing="$v5_missing $r"
   done

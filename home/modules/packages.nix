@@ -28,17 +28,17 @@ let
   # pipefail を先頭に注入する（旧 writeShellScriptBin + 手書き `set -eu` の置換）。
   # The body's one pipe is `git archive | tar`; under pipefail a failed archive
   # stops the build instead of handing tar an empty stream.
-  sourceBuiltCLI = { name, cacheDir ? name }: pkgs.writeShellApplication {
+  sourceBuiltCLI = { name }: pkgs.writeShellApplication {
     inherit name;
     text = ''
       src=/Volumes/workspace/github.com/akira-toriyama/${name}
-      cache="''${XDG_CACHE_HOME:-$HOME/.cache}/${cacheDir}"
+      cache="''${XDG_CACHE_HOME:-$HOME/.cache}/${name}"
       bin="$cache/${name}"
       # clone が無い機械（別 Mac・bootstrap 前・/Volumes/workspace 未マウント）でも
       # wrapper は PATH に居てしまう。素通しすると下の (cd "$src") が失敗し errexit が
       # 生の `cd: ... No such file or directory` のまま非 0 を返す。これは
-      # `command -v <tool>` を可用性の判定に使う呼び出し側——glyph の commit-msg hook、
-      # rundiff の PreToolUse hook——を全て欺く: コマンドは在るのに必ず失敗する。
+      # `command -v <tool>` を可用性の判定に使う呼び出し側——glyph の commit-msg hook
+      # ——を欺く: コマンドは在るのに必ず失敗する。
       if [ ! -d "$src" ]; then
         if [ -x "$bin" ]; then
           echo "⚠ ${name} の clone が無い ($src)。前回ビルドの $bin で続行 — source 追従が止まっており stale の可能性あり" >&2
@@ -378,14 +378,6 @@ in
     # change; atomic mv so a concurrent invocation never execs a half-built bin.
     (sourceBuiltCLI { name = "pare"; })
 
-    # rundiff: furrow/pare と同型の source-build ラッパ。rundiff は pare の時間方向の
-    # 姉妹ツール（前回実行との差分だけ返すコマンドラッパ）で、Claude Code の PreToolUse
-    # hook（`rundiff hook rewrite`）から **Bash 呼び出しのたびに** 起動されるため、
-    # 起動は軽くなければならない: find -newer の変更検知は数十 ms で、変更が無ければ
-    # ビルドは走らない。cwd 依存（キャッシュキー = argv + cwd + git branch）なので、
-    # (cd src) は build 用 subshell に閉じ、exec は呼び出し元 cwd のまま実行する。
-    (sourceBuiltCLI { name = "rundiff"; cacheDir = "rundiff-bin"; })
-
     # cifail: furrow と同型の source-build ラッパ（開発中の source を常に最新ビルド）。
     # cifail は呼び出し元 cwd の git origin から owner/repo を導出するので、
     # (cd src) は build 用の subshell に閉じ、exec は呼び出し元 cwd のまま実行する
@@ -403,12 +395,6 @@ in
     # nix profile に居る限り常に真＝hook 側は clone の有無を知り得ない。したがって
     # clone 欠落時に何が起きるかはこの wrapper の責任で、下の分岐が引き受ける。
     (sourceBuiltCLI { name = "glyph"; })
-
-    # revpost: furrow と同型の source-build ラッパ。findings JSON（native / reviewdog
-    # rdjson・rdjsonl）を pipe して anchor 検証済みの inline PR review を一括投稿する
-    # CLI（422 根絶）。target は明示引数 `owner/repo#N` で cwd 非依存・auth は gh を
-    # 再利用 — (cd src) は build 用 subshell に閉じる（他 wrapper と同じ atomic mv）。
-    (sourceBuiltCLI { name = "revpost"; })
 
     # facet: source-build wrapper for the facet CLI client (the same binary the
     # Facet.app server ships; `facet --view tree` etc. talk DNC to the running
