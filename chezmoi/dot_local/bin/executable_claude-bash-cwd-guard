@@ -28,12 +28,13 @@
 # executed calls only: it cannot see a concurrency-safe call whose hook fires
 # while its own message is still streaming (blind spot (a)).
 #
-# It denies rather than restoring the cd through updatedInput: rundiff's hook
-# rewrites test-runner commands on the same calls, so a second rewrite would
-# have to compose with it, and a deny needs no composition. Measured once, in
-# the one completion order where the guard finished after rundiff (n=1;
-# nested 2.1.289 session 44fed511, 2026-10-14): the guard denied a `go test`
-# call that rundiff's hook had already wrapped, and nothing ran.
+# It denies rather than restoring the cd through updatedInput: a second hook
+# that rewrites the same call would have to compose with this one, and a deny
+# needs no composition. Measured once against such a hook (rundiff's, which
+# wrapped test-runner commands until it was retired on 2026-12-15), in the one
+# completion order where the guard finished after it (n=1; nested 2.1.289
+# session 44fed511, 2026-10-14): the guard denied a `go test` call that the
+# other hook had already wrapped, and nothing ran.
 #
 # The oracle is wireIngestContext[<tool_use_id>].cwd on the call's assistant
 # line: the directory the strip removed, as it was when the block closed. The

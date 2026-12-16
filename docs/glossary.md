@@ -417,15 +417,11 @@ and notes are all glyph.
 without digging through the raw run log.
 - **Don't call it:** ci log viewer, gh run view のラッパ
 
-### `rundiff`
-Prints only **the difference from the previous run of the same command** (where pare cuts within
-one output, this cuts between runs).
-- **Don't call it:** output diff, テスト差分
-
-### `revpost`
-**Bundles findings JSON into a single PR review and posts it**. It matches anchors against the
-commentable lines of the diff.
-- **Don't call it:** review bot, コメント投稿ツール
+### `prq`
+**Answers "can this pull request merge, and if not, why" in one line**: CI, merge state and
+blockers from one call, with an exit code that says merge, act or wait. A replacement for
+`gh pr checks` and for polling `gh pr view --json mergeStateStatus`.
+- **Don't call it:** pr status, gh pr view のラッパ
 
 ### `projects`
 **The convention CLI for the board** (`lint` / `burndown` / `epic provision`). furrow owns the

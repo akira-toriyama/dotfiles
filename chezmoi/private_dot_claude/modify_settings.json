@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # chezmoi modify_ script for ~/.claude/settings.json: stdin is the live file,
 # stdout replaces it. Ensures only the numbered items below and passes the rest
-# through. A number is a label and is never reused (5, 7, 13: retired by 17).
+# through. A number is a label and is never reused (3: retired by 18; 5, 7,
+# 13: retired by 17).
 #   1. SessionStart hook: git-stale-check.
 #   2. allow the read-only git calls of the repo-state one-shot (status, log,
 #      worktree list). No mutating git verb is granted here.
-#   3. rundiff's PreToolUse hook, read from `rundiff hook print --json` so its
-#      target list cannot drift; see the step at the bottom.
 #   4. model "opus[1m]" and effortLevel "xhigh", only if absent (/model and
 #      /effort own the live values). Never pin a versioned model id. ultracode
 #      is session-scoped and cannot be seeded.
@@ -33,6 +32,15 @@
 #  17. remove the handlers of three retired hooks (claude-work-report-check,
 #      claude-projects-lint-note, claude-list-table-note), then any group or
 #      event the removal emptied.
+#  18. PreToolUse hook: claude-pipestatus-guard denies a Bash call in which
+#      zsh would expand bash's PIPESTATUS, which is empty there.
+#  19. remove what item 3 seeded for rundiff, a tool retired on 2026-12-15:
+#      its PreToolUse handler (`rundiff hook rewrite`) and its
+#      `Bash(rundiff -- …)` allow rules.
+#  20. PreToolUse hook: claude-pr-state-guard denies `gh pr checks` and a
+#      `gh pr view` that asks for mergeStateStatus, and names the prq call
+#      that answers both. It allows everything where prq is not on PATH.
+#  21. allow `prq`. It only reads: it never merges, re-runs or edits.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
@@ -41,7 +49,7 @@
 # user's own entries survive. Hook commands keep a literal $HOME.
 #
 # Fail-safe: with no jq, unparseable input, or input the transform cannot take,
-# stdin passes through verbatim. A missing or broken rundiff skips step 3.
+# stdin passes through verbatim.
 set -u
 
 # shellcheck disable=SC2016  # $HOME must stay literal — Claude expands it at hook run
@@ -60,6 +68,10 @@ cmd_bashcwd='$HOME/.local/bin/claude-bash-cwd-guard'
 cmd_epic='$HOME/.local/bin/claude-epic-guard'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
 cmd_contextnote='$HOME/.local/bin/claude-context-note'
+# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
+cmd_pipestatus='$HOME/.local/bin/claude-pipestatus-guard'
+# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
+cmd_prstate='$HOME/.local/bin/claude-pr-state-guard'
 
 input=$(cat)
 [ -n "$input" ] || input='{}'
@@ -69,7 +81,7 @@ if ! command -v jq >/dev/null 2>&1 || ! printf '%s' "$input" | jq -e . >/dev/nul
   exit 0
 fi
 
-out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg quota "$cmd_quota" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" '
+out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg quota "$cmd_quota" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" '
   def hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $cmd);
   def quota_hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $quota);
   def fanout_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $fanout);
@@ -78,11 +90,16 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg quota "$cmd_quota" --ar
   def bashcwd_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $bashcwd);
   def epic_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $epic);
   def contextnote_hook_present: [ (.hooks.PostToolUse // [])[]?.hooks[]?.command ] | any(. == $contextnote);
+  def pipestatus_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $pipestatus);
+  def prstate_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $prstate);
 
   def retired: [ "$HOME/.local/bin/claude-work-report-check"
                , "$HOME/.local/bin/claude-projects-lint-note"
                , "$HOME/.local/bin/claude-list-table-note" ];
-  def is_retired: (.command? // "") as $c | retired | index($c) != null;
+  # Item 3 wrote the rundiff handler as /bin/sh -c "<a line naming the subcommand>".
+  def is_rundiff_hook:
+    (.args? // []) | (type == "array") and any(.[]; (type == "string") and test("rundiff hook rewrite"));
+  def is_retired: ((.command? // "") as $c | retired | index($c) != null) or is_rundiff_hook;
   def without_retired:
     if (.hooks | type) != "object" then .
     else .hooks |= with_entries(
@@ -140,18 +157,32 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg quota "$cmd_quota" --ar
         | (.hooks.PreToolUse //= [])
         | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $epic, timeout: 30 } ] } ])
       end )
+  | ( if prstate_hook_present then .
+      else
+          (.hooks //= {})
+        | (.hooks.PreToolUse //= [])
+        | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $prstate, timeout: 10 } ] } ])
+      end )
   | ( if contextnote_hook_present then .
       else
           (.hooks //= {})
         | (.hooks.PostToolUse //= [])
         | (.hooks.PostToolUse += [ { hooks: [ { type: "command", command: $contextnote, timeout: 10 } ] } ])
       end )
+  | ( if pipestatus_hook_present then .
+      else
+          (.hooks //= {})
+        | (.hooks.PreToolUse //= [])
+        | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $pipestatus, timeout: 10 } ] } ])
+      end )
   | (.permissions //= {})
   | (.permissions.allow //= [])
+  | .permissions.allow |= map(select(((type == "string") and startswith("Bash(rundiff -- ")) | not))
   | .permissions.allow += ( [ "Bash(git status:*)"
                             , "Bash(git log:*)"
                             , "Bash(git worktree list:*)"
                             , "Bash(git-wo-delete:*)"
+                            , "Bash(prq:*)"
                             ] - .permissions.allow )
   | (.permissions.ask //= [])
   | .permissions.ask += ( [ "Bash(git *push * --delete *)"
@@ -176,43 +207,6 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg quota "$cmd_quota" --ar
 if ! printf '%s' "$out" | jq -e 'type == "object"' >/dev/null 2>&1; then
   printf '%s' "$input"
   exit 0
-fi
-
-# 3. rundiff PreToolUse hook. `rundiff hook print --json` emits the mergeable
-# object { hooks: { PreToolUse: [...] }, permissions: { allow: [...] } }; we
-# union it in. The handler is keyed on its command+args pair, so re-applying
-# after a rundiff upgrade that changes neither is a no-op, and a change to
-# either replaces nothing — it adds the new handler, and the stale one is the
-# user's to remove (this script never deletes what it did not write).
-#
-# The 5 s timeout rundiff prints is meant for an installed binary; here rundiff
-# runs through the nix source-build wrapper, whose first call after a source
-# change rebuilds. Give it room: a timed-out hook is fail-open (the command runs
-# unwrapped), but it is noisy, and a rebuild happens exactly when the tool is
-# being worked on.
-if command -v rundiff >/dev/null 2>&1 &&
-  snippet=$(rundiff hook print --json 2>/dev/null) &&
-  printf '%s' "$snippet" | jq -e '.hooks.PreToolUse[0].hooks[0].command' >/dev/null 2>&1; then
-  merged=$(printf '%s\n' "$out" | jq --argjson add "$snippet" '
-    ($add.hooks.PreToolUse[0].hooks[0] | .timeout = 30) as $h
-    | ( if ( [ (.hooks.PreToolUse // [])[]?.hooks[]?
-               | select(.command == $h.command and ((.args // []) == ($h.args // []))) ] | length ) > 0
-        then .
-        else
-            (.hooks //= {})
-          | (.hooks.PreToolUse //= [])
-          | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ $h ] } ])
-        end )
-    | (.permissions //= {})
-    | (.permissions.allow //= [])
-    | .permissions.allow += ( ($add.permissions.allow // []) - .permissions.allow )
-  ') || merged=''
-  # Only adopt the merge if it produced valid JSON: a broken settings.json costs
-  # the user their whole permission allowlist, and skipping the hook costs a
-  # no-op. The asymmetry decides.
-  if [ -n "$merged" ] && printf '%s' "$merged" | jq -e . >/dev/null 2>&1; then
-    out=$merged
-  fi
 fi
 
 printf '%s\n' "$out"

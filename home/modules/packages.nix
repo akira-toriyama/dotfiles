@@ -28,17 +28,17 @@ let
   # pipefail を先頭に注入する（旧 writeShellScriptBin + 手書き `set -eu` の置換）。
   # The body's one pipe is `git archive | tar`; under pipefail a failed archive
   # stops the build instead of handing tar an empty stream.
-  sourceBuiltCLI = { name, cacheDir ? name }: pkgs.writeShellApplication {
+  sourceBuiltCLI = { name }: pkgs.writeShellApplication {
     inherit name;
     text = ''
       src=/Volumes/workspace/github.com/akira-toriyama/${name}
-      cache="''${XDG_CACHE_HOME:-$HOME/.cache}/${cacheDir}"
+      cache="''${XDG_CACHE_HOME:-$HOME/.cache}/${name}"
       bin="$cache/${name}"
       # clone が無い機械（別 Mac・bootstrap 前・/Volumes/workspace 未マウント）でも
       # wrapper は PATH に居てしまう。素通しすると下の (cd "$src") が失敗し errexit が
       # 生の `cd: ... No such file or directory` のまま非 0 を返す。これは
-      # `command -v <tool>` を可用性の判定に使う呼び出し側——glyph の commit-msg hook、
-      # rundiff の PreToolUse hook——を全て欺く: コマンドは在るのに必ず失敗する。
+      # `command -v <tool>` を可用性の判定に使う呼び出し側——glyph の commit-msg hook
+      # ——を欺く: コマンドは在るのに必ず失敗する。
       if [ ! -d "$src" ]; then
         if [ -x "$bin" ]; then
           echo "⚠ ${name} の clone が無い ($src)。前回ビルドの $bin で続行 — source 追従が止まっており stale の可能性あり" >&2
@@ -75,31 +75,54 @@ let
       srcgit rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1 || ref=main
       srcgit rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1 || ref=HEAD
       rev="$(srcgit rev-parse "$ref^{commit}")"
-      if [ ! -x "$bin" ] || [ "$(cat "$bin.rev" 2>/dev/null || true)" != "$rev" ]; then
-        mkdir -p "$cache"
-        if command -v go >/dev/null 2>&1; then gobuild=go; gotc=local; else gobuild=${pkgs.go}/bin/go; gotc=auto; fi
-        tree="$(mktemp -d "$cache/src.XXXXXX")"
-        # The trap covers a failed build (errexit exits through it); the
-        # explicit rm covers success, because `exec` below never fires EXIT.
-        trap 'rm -rf "$tree"' EXIT
-        srcgit archive --format=tar "$rev" | tar -x -C "$tree"
-        # The archive carries no .git, so runtime/debug's VCS stamp is empty and
-        # `<tool> version` said only "<tool> dev" — the one identity a drill log
-        # or bug report needs is exactly what this wrapper already holds (furrow
-        # t-2nwt). Stamp it the way each repo's build.sh does, by -X on
-        # <module>/internal/version: Version = `git describe` of the built ref (a
-        # release tag, or tag-distance-sha past it; never --dirty, an archived
-        # commit cannot be), Commit = the ref's sha, Date = its commit time. All
-        # six tools share that package; a -X naming a symbol the tool lacks is
-        # dropped by the linker without error (measured 2026-10-13).
-        gob() { env -u GOROOT GOTOOLCHAIN="$gotc" "$gobuild" "$@"; }
-        version="$(srcgit describe --tags --match 'v[0-9]*' --always "$rev")"
-        committed="$(srcgit show -s --format=%cI "$rev")"
-        ( cd "$tree" \
-          && pkg="$(gob list -m)/internal/version" \
-          && gob build -ldflags "-X $pkg.Version=$version -X $pkg.Commit=$rev -X $pkg.Date=$committed" -o "$bin.tmp.$$" ./cmd/${name} \
-          && mv -f "$bin.tmp.$$" "$bin" && printf '%s\n' "$rev" > "$bin.rev" ) >&2
-        rm -rf "$tree"
+      built="$(cat "$bin.rev" 2>/dev/null || true)"
+      if [ ! -x "$bin" ] || [ "$built" != "$rev" ]; then
+        # The rebuild runs in a subshell so that its failure can be survived
+        # (below). `set -e` is restated inside it: the script turns errexit off
+        # to read the status, and bash ignores errexit in a subshell that is
+        # the condition of an `if` or an operand of `||`.
+        set +e
+        (
+          set -e
+          mkdir -p "$cache"
+          if command -v go >/dev/null 2>&1; then gobuild=go; gotc=local; else gobuild=${pkgs.go}/bin/go; gotc=auto; fi
+          tree="$(mktemp -d "$cache/src.XXXXXX")"
+          # EXIT fires when this subshell ends, after a build or a failure.
+          trap 'rm -rf "$tree"' EXIT
+          srcgit archive --format=tar "$rev" | tar -x -C "$tree"
+          # The archive carries no .git, so runtime/debug's VCS stamp is empty and
+          # `<tool> version` said only "<tool> dev" — the one identity a drill log
+          # or bug report needs is exactly what this wrapper already holds (furrow
+          # t-2nwt). Stamp it the way each repo's build.sh does, by -X on
+          # <module>/internal/version: Version = `git describe` of the built ref (a
+          # release tag, or tag-distance-sha past it; never --dirty, an archived
+          # commit cannot be), Commit = the ref's sha, Date = its commit time. All
+          # six tools share that package; a -X naming a symbol the tool lacks is
+          # dropped by the linker without error (measured 2026-10-13).
+          gob() { env -u GOROOT GOTOOLCHAIN="$gotc" "$gobuild" "$@"; }
+          version="$(srcgit describe --tags --match 'v[0-9]*' --always "$rev")"
+          committed="$(srcgit show -s --format=%cI "$rev")"
+          ( cd "$tree" \
+            && pkg="$(gob list -m)/internal/version" \
+            && gob build -ldflags "-X $pkg.Version=$version -X $pkg.Commit=$rev -X $pkg.Date=$committed" -o "$bin.tmp.$$" ./cmd/${name} \
+            && mv -f "$bin.tmp.$$" "$bin" && printf '%s\n' "$rev" > "$bin.rev" ) >&2
+        )
+        status=$?
+        set -e
+        # A rebuild that fails must not take the tool away while an earlier
+        # build is on disk. Claude Code's Bash sandbox makes that failure
+        # routine: it denies writes under ~/.cache, so the first sandboxed call
+        # after origin/main moved died in mktemp with exit 1 (furrow five times
+        # on 2026-12-14, cifail once on 2026-12-15). The next call outside the
+        # sandbox rebuilds. Why not let the sandbox write the cache instead:
+        # every call, sandboxed or not, execs the binary that directory holds.
+        if [ "$status" -ne 0 ]; then
+          if [ ! -x "$bin" ]; then
+            echo "✘ ${name}: the build of ''${rev:0:12} failed (error above) and $cache holds no earlier build to run" >&2
+            exit "$status"
+          fi
+          echo "⚠ ${name}: could not rebuild at ''${rev:0:12} (error above); running the previous build, of ''${built:0:12}. Expected inside Claude Code's Bash sandbox, where $cache is read-only: the next call outside the sandbox rebuilds." >&2
+        fi
       fi
       exec "$bin" "$@"
     '';
@@ -354,19 +377,19 @@ in
     # change; atomic mv so a concurrent invocation never execs a half-built bin.
     (sourceBuiltCLI { name = "pare"; })
 
-    # rundiff: furrow/pare と同型の source-build ラッパ。rundiff は pare の時間方向の
-    # 姉妹ツール（前回実行との差分だけ返すコマンドラッパ）で、Claude Code の PreToolUse
-    # hook（`rundiff hook rewrite`）から **Bash 呼び出しのたびに** 起動されるため、
-    # 起動は軽くなければならない: find -newer の変更検知は数十 ms で、変更が無ければ
-    # ビルドは走らない。cwd 依存（キャッシュキー = argv + cwd + git branch）なので、
-    # (cd src) は build 用 subshell に閉じ、exec は呼び出し元 cwd のまま実行する。
-    (sourceBuiltCLI { name = "rundiff"; cacheDir = "rundiff-bin"; })
-
     # cifail: furrow と同型の source-build ラッパ（開発中の source を常に最新ビルド）。
     # cifail は呼び出し元 cwd の git origin から owner/repo を導出するので、
     # (cd src) は build 用の subshell に閉じ、exec は呼び出し元 cwd のまま実行する
     # ＝ どの repo checkout の中からでも `cifail` がその repo を対象にできる。
     (sourceBuiltCLI { name = "cifail"; })
+
+    # prq: the same source-build wrapper. One call returns a pull request's CI
+    # and merge state as one line. Like cifail it reads the caller's cwd (the
+    # git origin, and the current branch when no pull request is named), so
+    # the exec runs there. claude-pr-state-guard decides with `command -v prq`
+    # whether to send `gh pr checks` here: this wrapper on PATH is what turns
+    # that hook on.
+    (sourceBuiltCLI { name = "prq"; })
 
     # glyph: furrow と同型の source-build ラッパ。commit 規約（gitmoji → semver →
     # notes）の正本 CLI で、これが PATH に居ないと規約違反は push して CI が回るまで
@@ -379,12 +402,6 @@ in
     # nix profile に居る限り常に真＝hook 側は clone の有無を知り得ない。したがって
     # clone 欠落時に何が起きるかはこの wrapper の責任で、下の分岐が引き受ける。
     (sourceBuiltCLI { name = "glyph"; })
-
-    # revpost: furrow と同型の source-build ラッパ。findings JSON（native / reviewdog
-    # rdjson・rdjsonl）を pipe して anchor 検証済みの inline PR review を一括投稿する
-    # CLI（422 根絶）。target は明示引数 `owner/repo#N` で cwd 非依存・auth は gh を
-    # 再利用 — (cd src) は build 用 subshell に閉じる（他 wrapper と同じ atomic mv）。
-    (sourceBuiltCLI { name = "revpost"; })
 
     # facet: source-build wrapper for the facet CLI client (the same binary the
     # Facet.app server ships; `facet --view tree` etc. talk DNC to the running
