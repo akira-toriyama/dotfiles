@@ -2,7 +2,7 @@
 # claude-board-shard-guard — PreToolUse guard for hand-editing a furrow board.
 #
 # A furrow board's index lives in one JSON shard per entity (.furrow/tasks/*.json,
-# epics/, repos/, and meta.json). Those files are furrow's to write: it keeps the
+# epics/, and meta.json). Those files are furrow's to write: it keeps the
 # shard and the markdown body consistent, stamps `updated`, and maintains the
 # lane/dep invariants that `furrow lint` then checks. An editor writing one
 # directly can desynchronise the pair silently — nothing fails at write time, and
@@ -67,7 +67,7 @@ f=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null)
 
 # Shape first (cheap), so a non-shard write never pays for the config read.
 case "$f" in
-*/.furrow/tasks/*.json | */.furrow/epics/*.json | */.furrow/repos/*.json | */.furrow/meta.json) ;;
+*/.furrow/tasks/*.json | */.furrow/epics/*.json | */.furrow/meta.json) ;;
 *) exit 0 ;;
 esac
 

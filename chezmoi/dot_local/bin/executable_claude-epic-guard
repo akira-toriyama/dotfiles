@@ -6,8 +6,8 @@
 # ASKS before a Bash call runs one of them against a board this machine is
 # configured to use: `furrow epic activate`, `furrow epic deactivate` or
 # `furrow epic done`, or a `furrow move`, `furrow set` or `furrow add` that
-# puts a task into `bin`. A `furrow epic done <box> --activate <next>` closes
-# one box and opens another in one call, and its line in the dialog names both
+# puts a task into `bin`. A `furrow epic done <epic> --activate <next>` closes
+# one epic and opens another in one call, and its line in the dialog names both
 # (furrow#584, projects t-q11z). The rule it carries (user decisions 2026-11-16,
 # projects t-9cby, and 2026-12-01, projects t-021m): Claude may APPLY for any of
 # them, and each runs only on the human's instruction naming that operation — a
@@ -61,17 +61,18 @@
 # (then, do, if), command / exec / time / `xargs -I{}` / `timeout 30`, `go
 # run` — `go run ./cmd/furrow epic done` from furrow's own checkout writes the
 # same board — and a wrapper function of its own (`step furrow epic done e-1`
-# closed a box on 2026-11-05). echo and printf are not wrappers, and neither
+# closed an epic on 2026-11-05). echo and printf are not wrappers, and neither
 # is furrow itself (`furrow note <id> furrow epic …`). An occurrence carrying
 # --help / -h is a read and passes. Flags may stand between furrow, epic and
-# the verb, as `--name=value` and, for --activate and --reason (the value flags
+# the verb, as `--name=value` and, for --activate and --note (the value flags
 # of the epic verbs), with the value as the next word too. A done is named as
 # a close and a switch when its words, read the way pflag reads them, give
 # --activate a value that is not empty: in front of the verb or after it, the
-# last one winning, never after `--`, nor as the value of --reason. Measured
-# with furrow v10.3.0-17-g7d40427 on a scratch board (2026-12-11): each of
-# those spellings closed and switched, and the ones left a close alone
-# switched nothing.
+# last one winning, never after `--`, nor as the value of --note. Measured
+# with furrow v10.3.0-17-g7d40427 on a scratch board (2026-12-11), when the
+# flag was --reason, and again with furrow v11 (5fb6de8 and ee510e4,
+# 2026-12-16): each of those spellings closed and switched, and the ones left
+# a close alone switched nothing.
 #
 # A move into bin is looked for the same way, as `furrow move`, `furrow set` or
 # `furrow add` behind the same run of words. The flags in front of the verb and
@@ -79,22 +80,26 @@
 # (furrow's flag parser) reads them, for the lane alone. A call inside a `$( )`
 # or backticks is read in a view of its own depth, where a substitution nested
 # in its words is one word. A move writes the lane in its LAST positional
-# argument, a set or an add the value of -s / --status (-s bin, -s=bin, -sbin,
-# --status bin, --status=bin). When a word needs no expansion, it counts as the
-# value the shell passes, quotes and backslashes removed (`-s 'bin'`,
-# `$'bin'`, `''bin`); a word that needs the shell (`-s "$LANE"`) never counts
-# as bin. The flags that take a value are those of furrow v10.3.0 (`furrow move
+# argument, a set or an add the value of --lane (--lane bin, --lane=bin; it
+# has no short form). When a word needs no expansion, it counts as the value
+# the shell passes, quotes and backslashes removed (`--lane 'bin'`, `$'bin'`,
+# `''bin`); a word that needs the shell (`--lane "$LANE"`) never counts as
+# bin. The flags that take a value are those of furrow v11 (`furrow move
 # --help` and its siblings): their values are not positional arguments, and
 # neither is a redirection, wherever it stands. --help or -h as a flag is a
 # read, and --yes takes pflag's boolean values. What furrow refuses or only
-# previews passes: a value flag left without its value, a selection with -q,
-# -l or -r that lacks --yes or comes with task ids, --yes with task ids, a move
-# or a set with no task, an add with no title and neither --stdin nor --batch.
-# Measured with furrow v10.3.0 on a scratch board (2026-12-02): -sbin, -s=bin,
-# --status='bin', '-s' bin, `move -- <id> bin` and `furrow -s=bin set <id>`
-# move into bin, a `--` after --body is its value, `move bin` exits 2, a
-# selection without --yes or with --yes=false writes nothing, --yes with ids
-# exits 2, and `set <id> -hs bin` and `set <id> -s bin -hp 5` print help.
+# previews passes: a value flag left without its value, a selection with -q
+# that lacks --yes or comes with task ids, --yes with task ids, a move or a
+# set with no task, an add with no title and neither --stdin nor --batch.
+# Measured with furrow v11 (5fb6de8 and ee510e4) on a scratch board
+# (2026-12-16): --lane=bin, --lane='bin', '--lane' bin, `move -- <id> bin`,
+# `move <id> bin --note why`, `move <id> --note why bin` and `furrow
+# --lane=bin set <id>` move into bin, the last --lane wins, `move bin` exits
+# 2, a selection without --yes or with --yes=false writes nothing, --yes with
+# ids exits 2, `set <id> --note --lane bin` exits 2, and `set <id> --lane bin
+# -h` and `set <id> --lane bin -hp 5` print help. The spellings furrow v10
+# took and v11 refuses (-s, --status, --expect-updated, -l and -r on a move
+# or a set) exit 2 and write nothing.
 # The Bash tool runs commands with the user's shell, zsh on this machine, where
 # a `}` at the end of a word closes a `{ … }` group, so the lane is read from
 # what stands before that `}`. The lane a task leaves is not looked at: from `done` too, a move into
@@ -134,23 +139,23 @@
 #     `eval` or `bash -c '…'`, or a spelling that quotes or escapes one of the
 #     words furrow / epic / the verb, or that changes their case (`Furrow`,
 #     which this case-insensitive disk runs). `projects repo retire` closes
-#     boxes and moves tasks into bin through a script, by design: archiving
+#     epics and moves tasks into bin through a script, by design: archiving
 #     the repo was the human's decision, and the command's --force, for a repo
 #     without the archived mark, is the human's call (projects CLAUDE.md,
 #     section 2).
-#   - a lane that is not a word of the call: the `status` of a line that
-#     `furrow add --batch` reads, a SetStatus-task line that `furrow apply`
-#     reads. A pull request's SetStatus-task footer is applied in CI and never
+#   - a lane that is not a word of the call: the `lane` of a line that
+#     `furrow add --batch` reads, a SetLane-task line that `furrow apply`
+#     reads. A pull request's SetLane-task footer is applied in CI and never
 #     reaches this hook (user decision 2026-12-01: not handled).
 #   - a lane whose letters b, i, n do not stand together (`b\in`, `"b"in`),
 #     in a command with no other `bin` after a furrow and no `epic`: the
 #     substring check in front of the lexer (`*furrow*epic* | *furrow*bin*`)
 #     lets it through unread. An escape inside $'…' is not read either.
-#   - a value flag that furrow adds after v10.3.0: its value is read as an
+#   - a value flag that furrow adds after v11: its value is read as an
 #     argument, which can hide a move's lane (and can make a harmless call
 #     asked about). A flag value spaced from its flag in front of the verb
-#     (`furrow -s bin set <id>`) stops the match, unless the flag is
-#     --activate or --reason in front of an epic verb, and a call nested
+#     (`furrow --lane bin set <id>`) stops the match, unless the flag is
+#     --activate or --note in front of an epic verb, and a call nested
 #     deeper than 8 substitutions is not read.
 #   - a call behind a cd whose target needs the shell passes, as said above,
 #     also when that target is the real board (`cd "$REPO" && furrow epic
@@ -638,33 +643,36 @@ def truthy: IN("1", "t", "T", "true", "TRUE", "True");
 def falsy: IN("0", "f", "F", "false", "FALSE", "False");
 
 # The lane a move, set or add writes, or null when it writes none, read as
-# pflag reads the words. The flags that take a value are those of furrow
-# v10.3.0 (`furrow <verb> --help`); a value flag furrow adds later is read as a
+# pflag reads the words. The flags that take a value are those of furrow v11
+# (`furrow <verb> --help`); a value flag furrow adds later is read as a
 # switch, and its value as an argument. Flags are read from the values, since
-# furrow gets -s from a quoted -s too; redirections from the view, where a
-# quoted `>` is masked.
+# furrow gets --lane from a quoted --lane too; redirections from the view,
+# where a quoted `>` is masked. A short flag furrow does not know (-s, which
+# v10 took for the lane) is read as a switch: furrow refuses the call.
 def lane_written($verb):
-  {"-s": "--status", "-q": "--query", "-l": "--label", "-r": "--repo", "-e": "--epic",
-   "-p": "--priority", "-h": "--help"} as $long
-  | (if $verb == "move" then ["--expect-updated", "--label", "--query", "--repo"]
+  {"-q": "--query", "-l": "--label", "-r": "--repo", "-e": "--epic", "-p": "--priority",
+   "-h": "--help"} as $long
+  | (if $verb == "move" then ["--note", "--query"]
      elif $verb == "set" then
-       ["--add-label", "--add-repo", "--after", "--anchor", "--before", "--due", "--due-shift",
-        "--effort", "--epic", "--expect-updated", "--label", "--priority", "--query", "--repeat",
-        "--rm-label", "--rm-repo", "--repo", "--status", "--value"]
+       ["--add-dep", "--add-label", "--add-ref", "--add-repo", "--after", "--assignee-repo",
+        "--before", "--due", "--due-shift", "--effort", "--epic", "--follows", "--lane", "--note",
+        "--priority", "--query", "--repeat", "--rm-dep", "--rm-label", "--rm-ref", "--rm-repo",
+        "--title", "--value"]
      else
-       ["--anchor", "--batch", "--body", "--body-file", "--check", "--dep", "--due", "--effort",
-        "--epic", "--label", "--priority", "--ref", "--repeat", "--repo", "--status", "--value"]
+       ["--assignee-repo", "--batch", "--body", "--body-file", "--check", "--dep", "--due",
+        "--effort", "--epic", "--follows", "--label", "--lane", "--priority", "--ref", "--repeat",
+        "--repo", "--value"]
      end) as $takes
-  | (if $verb == "add" then [] else ["--query", "--label", "--repo"] end) as $selects
+  | (if $verb == "add" then [] else ["--query"] end) as $selects
   | reduce .[] as $w (
-      {pos: [], status: null, pend: null, redir: false, rest: false, stop: false,
+      {pos: [], lane: null, pend: null, redir: false, rest: false, stop: false,
        select: false, yes: false, help: false, bad: false, feed: false};
       if .stop then .
       elif .redir then .redir = false
       elif ($w.written | startswith("#")) then .stop = true
       elif ($w | redirection) then (if ($w | bare_redirection) then .redir = true else . end)
       elif $w.view == "}" then .stop = true
-      elif .pend != null then (if .pend == "--status" then .status = $w.value else . end) | .pend = null
+      elif .pend != null then (if .pend == "--lane" then .lane = $w.value else . end) | .pend = null
       elif .rest or ($w.value | startswith("-") | not) or $w.value == "-" then .pos += [$w.value]
       elif $w.value == "--" then .rest = true
       else
@@ -682,7 +690,7 @@ def lane_written($verb):
           elif ($n | IN($takes[])) then
             (if $n == "--batch" then .feed = true else . end)
             | (if $f.inline == null then .pend = $n
-               elif $n == "--status" then .status = $f.inline
+               elif $n == "--lane" then .lane = $f.inline
                else . end)
           else . end
       end)
@@ -692,13 +700,13 @@ def lane_written($verb):
   # --yes or with ids, and --yes with ids.
   | (if $verb == "move" then 1 else 0 end) as $lane_args
   | if .help or .bad or .pend != null then null
-    elif $verb == "add" then (if (.pos | length) > 0 or .feed then .status else null end)
+    elif $verb == "add" then (if (.pos | length) > 0 or .feed then .lane else null end)
     elif .select then
       (if .yes and (.pos | length) == $lane_args
-       then (if $verb == "move" then .pos[0] else .status end)
+       then (if $verb == "move" then .pos[0] else .lane end)
        else null end)
     elif .yes then null
-    elif $verb == "set" then (if (.pos | length) > 0 then .status else null end)
+    elif $verb == "set" then (if (.pos | length) > 0 then .lane else null end)
     elif (.pos | length) >= 2 then .pos[-1]
     else null
     end;
@@ -711,12 +719,12 @@ def bin_calls($text; $cp; $words):
              | lane_written($m.captures[2].string) == "bin")
     | op($m; $cp; "bin") ];
 
-# Whether a close opens a box too: the --activate furrow reads, as pflag reads
-# the words in front of the verb and after it. The last value wins, an empty
-# one is refused before anything is written, and a value the shell supplies
-# counts as a box. After `--` the words are arguments, and --reason takes the
-# next word as its value whatever it is.
-def opens_a_box:
+# Whether a close opens an epic too: the --activate furrow reads, as pflag
+# reads the words in front of the verb and after it. The last value wins, an
+# empty one is refused before anything is written, and a value the shell
+# supplies counts as an epic. After `--` the words are arguments, and --note
+# takes the next word as its value whatever it is.
+def opens_an_epic:
   reduce .[] as $w ({on: false, pend: null, redir: false, stop: false};
     if .stop then .
     elif .redir then .redir = false
@@ -726,17 +734,17 @@ def opens_a_box:
     elif .pend != null then
       (if .pend == "--activate" then .on = ($w.value != "") else . end) | .pend = null
     elif $w.value == "--" then .stop = true
-    elif ($w.value | IN("--activate", "--reason")) then .pend = $w.value
+    elif ($w.value | IN("--activate", "--note")) then .pend = $w.value
     elif ($w.value | startswith("--activate=")) then .on = ($w.value != "--activate=")
     else . end)
   | .on;
 
-# The flags of the epic verbs that take a value — --activate of done, --reason
-# of activate and done (furrow v10.3.0-17-g7d40427) — may stand in front of
-# the verb with their value as the next word, and furrow still runs the call.
+# The flags of the epic verbs that take a value — --activate of done, --note
+# of activate, deactivate and done (furrow v11) — may stand in front of the
+# verb with their value as the next word, and furrow still runs the call.
 # Groups: 1 the run of words, 2 the flags of furrow, 3 the flags of epic, 4 the
 # verb, 5 the words after it.
-def epic_flag: "--(?:activate|reason)[ \\t]+[^\\s|;&`()\u0001]+|" + flag_word;
+def epic_flag: "--(?:activate|note)[ \\t]+[^\\s|;&`()\u0001]+|" + flag_word;
 
 def epic_calls($text; $cp; $words):
   [ $text
@@ -745,7 +753,7 @@ def epic_calls($text; $cp; $words):
     | select($m.string | is_help | not)
     | op($m; $cp;
          if $m.captures[3].string != "done" then "switch"
-         elif [$m.captures[1, 2, 4] | arg_words(.; $cp)[]] | opens_a_box then "close-switch"
+         elif [$m.captures[1, 2, 4] | arg_words(.; $cp)[]] | opens_an_epic then "close-switch"
          else "close" end) ];
 
 def calls($text; $cp; $words): epic_calls($text; $cp; $words) + bin_calls($text; $cp; $words);
@@ -969,7 +977,7 @@ EOF
 agent=$(printf '%s' "$input" | jq -r '.agent_id // empty | strings' 2>/dev/null)
 
 # The epic id of a close: the first word after `done` that is not a flag or
-# the value of --activate / --reason. Quotes around it are dropped.
+# the value of --activate / --note. Quotes around it are dropped.
 epic_of() {
   local w after=0 skip=0
   set -f
@@ -984,7 +992,7 @@ epic_of() {
       continue
     fi
     case $w in
-    --activate | --reason) skip=1 ;;
+    --activate | --note) skip=1 ;;
     -*) ;;
     *)
       w=${w#[\'\"]}
@@ -1064,7 +1072,7 @@ if [ -n "$held" ]; then
 fi
 
 # One line per command, each named as the one decision it is: a close that
-# opens a box is one decision of the human's, and its line names both halves.
+# opens an epic is one decision of the human's, and its line names both halves.
 printf '%s' "$plan" | jq --arg agent "$agent" --argjson keep "[$keep]" '
   [.ops[$keep[]]] as $ops
   | if $agent != "" then {

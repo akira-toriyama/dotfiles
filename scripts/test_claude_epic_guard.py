@@ -15,8 +15,8 @@ side has the most cases.
 Pinned here:
   1. A decision on the configured board → ask, only at a command position.
      Text in quotes, in a heredoc body or in a comment is not a command; a
-     `$( )` or a backtick span inside double quotes is. A done that opens a
-     box too (--activate) is named as a close and a switch.
+     `$( )` or a backtick span inside double quotes is. A done that opens an
+     epic too (--activate) is named as a close and a switch.
   2. A subagent (agent_id set) → deny.
   3. Other furrow commands, other lanes, text that only mentions a decision,
      --help, and a selection that only previews → allow.
@@ -200,10 +200,10 @@ class AsksOnTheConfiguredBoard(unittest.TestCase):
 
     def test_the_reason_shows_the_command_and_nothing_before_it(self) -> None:
         got = bash(
-            'furrow sync && furrow epic activate e-3vpx --reason "box" && furrow sync'
+            'furrow sync && furrow epic activate e-3vpx --note "epic" && furrow sync'
         )
         self.assertEqual(got.decision, "ask")
-        self.assertIn(': furrow epic activate e-3vpx --reason "box"\n', got.reason)
+        self.assertIn(': furrow epic activate e-3vpx --note "epic"\n', got.reason)
         self.assertNotIn("furrow sync", got.reason)
 
     def test_the_reason_names_the_one_decision_the_command_is(self) -> None:
@@ -276,14 +276,14 @@ class AllowsEverythingElse(unittest.TestCase):
         for command in (
             "furrow epic ls --json",
             "furrow epic show e-1",
-            'furrow epic add "a box" -r furrow',
+            'furrow epic add "an epic" -r furrow',
             "furrow epic set e-1 --successor e-2",
             "furrow epic reopen e-1",
-            "furrow epic dep e-1 e-2",
+            "furrow epic set e-1 --add-dep e-2",
             "furrow epic rm e-1",
             "furrow done t-9cby",
-            "furrow set t-9cby -s done",
-            "furrow revisit --boxes",
+            "furrow set t-9cby --lane done",
+            "furrow revisit --epics",
             "furrow sync && furrow brief",
         ):
             with self.subTest(command=command):
@@ -484,7 +484,7 @@ class CommandPositionsSurviveTheMasking(unittest.TestCase):
         self.assert_asks(
             "furrow note t-1 -F - <<'EOF'\nit's done\nEOF\nfurrow epic done e-1"
         )
-        self.assert_asks("# don't forget the box\nfurrow epic done e-1")
+        self.assert_asks("# don't forget the epic\nfurrow epic done e-1")
         self.assert_asks("echo 'a) b' && (furrow epic done e-1)")
 
     def test_a_scan_that_ends_inside_a_quote_falls_back_to_the_raw_text(self) -> None:
@@ -517,7 +517,7 @@ class CommandPositionsSurviveTheMasking(unittest.TestCase):
 
 class TheReasonNamesWhatRuns(unittest.TestCase):
     def test_the_decision_comes_from_the_verb_not_from_an_argument(self) -> None:
-        got = bash('furrow epic activate e-2 --reason "after epic done of e-1"')
+        got = bash('furrow epic activate e-2 --note "after epic done of e-1"')
         self.assertTrue(
             got.reason.startswith(
                 "active epic の切り替えです: furrow epic activate e-2"
@@ -526,12 +526,12 @@ class TheReasonNamesWhatRuns(unittest.TestCase):
         self.assertNotIn("close", got.reason.split("\n")[0].split(": ")[0])
 
     def test_every_gated_command_of_the_call_is_listed(self) -> None:
-        got = bash("furrow epic done e-1 && furrow epic activate e-2 --reason next")
+        got = bash("furrow epic done e-1 && furrow epic activate e-2 --note next")
         self.assertEqual(
             got.reason.split("\n")[:2],
             [
                 "epic の close です: furrow epic done e-1",
-                "active epic の切り替えです: furrow epic activate e-2 --reason next",
+                "active epic の切り替えです: furrow epic activate e-2 --note next",
             ],
         )
 
@@ -552,13 +552,14 @@ CLOSE_SWITCH = "epic の close と active epic の切り替えです: "
 SWITCH = "active epic の切り替えです: "
 
 
-class ACloseThatOpensABoxNamesBoth(unittest.TestCase):
-    """`furrow epic done <closed> --activate <next>` closes one box and opens
+class ACloseThatOpensAnEpicNamesBoth(unittest.TestCase):
+    """`furrow epic done <closed> --activate <next>` closes one epic and opens
     another in one call (furrow#584, projects t-q11z), so its line in the dialog
     names both halves of the decision. Measured with furrow v10.3.0-17-g7d40427
-    on a scratch board (2026-12-11): each spelling asked about here as both
-    closed the box and switched, and each one named as a close alone switched
-    nothing."""
+    on a scratch board (2026-12-11), with --reason where v11 has --note, and
+    again with furrow v11 (5fb6de8 and ee510e4, 2026-12-16): each spelling
+    asked about here as both closed the epic and switched, and each one named
+    as a close alone switched nothing."""
 
     def assert_named(self, command: str, want: str) -> None:
         got = bash(command)
@@ -570,7 +571,7 @@ class ACloseThatOpensABoxNamesBoth(unittest.TestCase):
             "furrow epic done e-1 --activate e-2",
             "furrow epic done --activate e-2 e-1",
             "furrow epic done --activate=e-2 e-1",
-            'furrow epic done e-1 --activate e-2 --reason "user: e-2 next"',
+            'furrow epic done e-1 --activate e-2 --note "user: e-2 next"',
             "furrow epic done e-1 --json --activate e-2",
             "furrow epic --activate=e-2 done e-1",
             "furrow --activate=e-2 epic done e-1",
@@ -587,17 +588,17 @@ class ACloseThatOpensABoxNamesBoth(unittest.TestCase):
         for command, want in (
             ("furrow epic --activate e-2 done e-1", CLOSE_SWITCH),
             ("furrow --activate e-2 epic done e-1", CLOSE_SWITCH),
-            ('furrow epic --reason "x y" --activate e-2 done e-1', CLOSE_SWITCH),
-            ("furrow epic --reason next activate e-2", SWITCH),
-            ('furrow --reason "user: next" epic activate e-2', SWITCH),
+            ('furrow epic --note "x y" --activate e-2 done e-1', CLOSE_SWITCH),
+            ("furrow epic --note next activate e-2", SWITCH),
+            ('furrow --note "user: next" epic activate e-2', SWITCH),
         ):
             with self.subTest(command=command):
                 self.assert_named(command, want)
 
     def test_an_activate_that_furrow_does_not_act_on_leaves_a_close(self) -> None:
         for command in (
-            'furrow epic done e-1 --reason "--activate e-2"',
-            "furrow epic done e-1 --reason --activate e-2",
+            'furrow epic done e-1 --note "--activate e-2"',
+            "furrow epic done e-1 --note --activate e-2",
             "furrow epic done e-1 -- --activate e-2",
             "furrow epic done e-1 --activate=",
             "furrow epic done e-1 --activate e-2 --activate ''",
@@ -751,8 +752,8 @@ class TheLexerDoesNotInventCalls(unittest.TestCase):
 
 class TheDialogShowsTheCommandAsWritten(unittest.TestCase):
     def test_wide_spaces_inside_an_argument_survive(self) -> None:
-        got = bash('furrow epic activate e-1 --reason "a　b"')
-        self.assertIn('--reason "a　b"', got.reason)
+        got = bash('furrow epic activate e-1 --note "a　b"')
+        self.assertIn('--note "a　b"', got.reason)
 
     def test_text_before_the_command_does_not_shift_the_span(self) -> None:
         got = bash('furrow note t-1 "日本語の本文 🙂" && furrow epic done e-1')
@@ -1354,13 +1355,13 @@ BIN = "task を bin に入れる操作です: "
 class AsksBeforeAMoveIntoBin(unittest.TestCase):
     """The three ways into the lane bin (user decision 2026-12-01, projects
     t-021m): a move whose last positional argument is bin, and a set or an add
-    whose -s / --status is bin."""
+    whose --lane is bin."""
 
     def test_the_three_commands_ask_and_are_named(self) -> None:
         for command in (
             "furrow move t-1 bin",
-            "furrow set t-1 -s bin",
-            'furrow add "an idea" -s bin -e e-1',
+            "furrow set t-1 --lane bin",
+            'furrow add "an idea" --lane bin -e e-1',
         ):
             with self.subTest(command=command):
                 got = bash(command)
@@ -1374,32 +1375,32 @@ class AsksBeforeAMoveIntoBin(unittest.TestCase):
             "furrow move t-1 'bin'",
             'furrow move t-1 "bin"',
             "furrow move -- t-1 bin",
-            "furrow move t-1 bin --expect-updated 2026-12-02T10:00:00+09:00",
-            "furrow move --expect-updated 2026-12-02T10:00:00+09:00 t-1 bin",
+            'furrow move t-1 bin --note "rejected on 2026-12-02"',
+            'furrow move --note "rejected on 2026-12-02" t-1 bin',
+            "furrow move t-1 bin --note -",
             "furrow move t-1 bin >/dev/null",
             "furrow move t-1 bin > out.json",
             "furrow move t-1 bin # rejected on 2026-12-02",
-            "furrow set t-1 t-2 -s bin",
-            "furrow set t-1 -s=bin",
-            "furrow set t-1 -sbin",
-            "furrow set t-1 --status bin",
-            "furrow set t-1 --status=bin",
-            "furrow set t-1 --status='bin'",
-            "furrow set t-1 '-s' bin",
-            "furrow set t-1 -s icebox -s bin",
-            "furrow set t-1 --due-shift -1d -s bin",
-            "furrow add --stdin -s bin <titles.txt",
-            "furrow add --batch ideas.ndjson -s bin",
+            "furrow set t-1 t-2 --lane bin",
+            "furrow set t-1 --lane=bin",
+            "furrow set t-1 --lane='bin'",
+            "furrow set t-1 '--lane' bin",
+            "furrow set t-1 --lane icebox --lane bin",
+            "furrow set t-1 --due-shift -1d --lane bin",
+            'furrow set t-1 --lane bin --note "a duplicate of t-2"',
+            'furrow set t-1 --note "a duplicate of t-2" --lane bin',
+            "furrow add --stdin --lane bin <titles.txt",
+            "furrow add --batch ideas.ndjson --lane bin",
         ):
             with self.subTest(command=command):
                 self.assertEqual(bash(command).decision, "ask")
 
     def test_a_selection_applied_with_yes(self) -> None:
         for command in (
-            "furrow move -q 'status:icebox label:stale' bin --yes",
-            "furrow move -l stale -r glyph bin --yes",
-            "furrow set -q 'epic:e-1' -s bin --yes",
-            "furrow set --query='epic:e-1' -s bin --yes=true",
+            "furrow move -q 'lane:icebox label:stale' bin --yes",
+            "furrow move -q 'repo:glyph' --all-repos bin --yes",
+            "furrow set -q 'epic:e-1' --lane bin --yes",
+            "furrow set --query='epic:e-1' --lane bin --yes=true",
         ):
             with self.subTest(command=command):
                 self.assertEqual(bash(command).decision, "ask")
@@ -1411,7 +1412,7 @@ class AsksBeforeAMoveIntoBin(unittest.TestCase):
             "xargs -I{} furrow move {} bin",
             "bash <<EOF\nfurrow move t-1 bin\nEOF",
             "go run ./cmd/furrow move t-1 bin",
-            "/etc/profiles/per-user/tommy/bin/furrow set t-1 -s bin",
+            "/etc/profiles/per-user/tommy/bin/furrow set t-1 --lane bin",
             "furrow --json move t-1 bin",
         ):
             with self.subTest(command=command):
@@ -1451,9 +1452,9 @@ class AllowsEveryOtherLane(unittest.TestCase):
         for command in (
             "furrow move t-1 icebox",
             "furrow move t-1 backlog",
-            "furrow set t-1 -s icebox",
-            "furrow set t-1 -s backlog",
-            'furrow add "an idea" -s icebox -e e-1',
+            "furrow set t-1 --lane icebox",
+            "furrow set t-1 --lane backlog",
+            'furrow add "an idea" --lane icebox -e e-1',
             "furrow done t-1",
         ):
             with self.subTest(command=command):
@@ -1463,9 +1464,12 @@ class AllowsEveryOtherLane(unittest.TestCase):
         for command in (
             "furrow set t-1 -e bin",
             "furrow set t-1 --add-label bin",
-            "furrow set t-1 -s backlog --add-label bin",
-            "furrow add bin -s backlog",
-            "furrow add -- -s bin",
+            "furrow set t-1 --lane backlog --add-label bin",
+            "furrow set t-1 --lane backlog --note bin",
+            "furrow set t-1 --title bin",
+            "furrow move t-1 icebox --note bin",
+            "furrow add bin --lane backlog",
+            "furrow add -- --lane bin",
             "furrow move bin icebox",
             "furrow move t-1 icebox # not bin",
         ):
@@ -1474,25 +1478,37 @@ class AllowsEveryOtherLane(unittest.TestCase):
 
     def test_reads_that_name_bin(self) -> None:
         for command in (
-            "furrow ls -s bin",
-            "furrow ls -s bin --json | jq length",
+            "furrow ls --lane bin",
+            "furrow ls --lane bin --json | jq length",
             "furrow search bin",
             "furrow sync && ls ~/.local/bin",
             "furrow move t-1 bin --help",
             "furrow move t-1 bin -h",
-            "furrow set t-1 -s bin --help",
+            "furrow set t-1 --lane bin --help",
+        ):
+            with self.subTest(command=command):
+                self.assert_allowed_without_asking_furrow(command)
+
+    def test_a_lane_spelled_the_way_furrow_v11_refuses(self) -> None:
+        """furrow v10 took these; v11 exits 2 on each and writes nothing
+        (measured 2026-12-16 with furrow v11 5fb6de8 and ee510e4 on a scratch
+        board)."""
+        for command in (
+            "furrow set t-1 -s bin",
+            "furrow set t-1 --status=bin",
+            'furrow add "an idea" -s bin',
+            "furrow move t-1 bin --expect-updated 2026-12-02T10:00:00+09:00",
         ):
             with self.subTest(command=command):
                 self.assert_allowed_without_asking_furrow(command)
 
     def test_a_selection_without_yes_only_previews(self) -> None:
         for command in (
-            "furrow move -q 'status:icebox' bin",
-            "furrow move -l stale bin",
-            "furrow move -r glyph bin",
-            "furrow move --query='status:icebox' bin",
-            "furrow set -q 'epic:e-1' -s bin",
-            "furrow set -q 'epic:e-1' -s bin --yes=false",
+            "furrow move -q 'lane:icebox' bin",
+            "furrow move -q 'repo:glyph' --all-repos bin",
+            "furrow move --query='lane:icebox' bin",
+            "furrow set -q 'epic:e-1' --lane bin",
+            "furrow set -q 'epic:e-1' --lane bin --yes=false",
         ):
             with self.subTest(command=command):
                 self.assert_allowed_without_asking_furrow(command)
@@ -1503,7 +1519,7 @@ class AllowsEveryOtherLane(unittest.TestCase):
                 self.assert_allowed_without_asking_furrow(command)
 
     def test_a_lane_the_shell_supplies_is_not_read(self) -> None:
-        for command in ('furrow move t-1 "$LANE"', "furrow set t-1 -s ${LANE}"):
+        for command in ('furrow move t-1 "$LANE"', "furrow set t-1 --lane ${LANE}"):
             with self.subTest(command=command):
                 self.assert_allowed_without_asking_furrow(command)
 
@@ -1513,7 +1529,7 @@ class AllowsEveryOtherLane(unittest.TestCase):
             'furrow note t-1 "applied for: furrow move t-1 bin"',
             "furrow note t-1 furrow move t-2 bin",
             "echo furrow move t-1 bin",
-            "printf furrow set t-1 -s bin",
+            "printf furrow set t-1 --lane bin",
             "grep -rn 'furrow move .* bin' docs",
         ):
             with self.subTest(command=command):
@@ -1549,37 +1565,37 @@ class BinRoundOne(unittest.TestCase):
             "go run ./cmd/furrow/ move t-1 bin",
             "go run ./cmd/furrow/ epic done e-1",
             "/usr/bin/time -h furrow move t-1 bin",
-            "furrow set t-1 -s bin --add-label -h",
-            "furrow add -s bin -- --help",
+            "furrow set t-1 --lane bin --add-label -h",
+            "furrow add --lane bin -- --help",
             "furrow move -q 'id:t-1' bin --yes=1",
-            "furrow move -l stale bin --yes=T",
+            "furrow move -q 'label:stale' bin --yes=T",
             "furrow move t-1 $'bin'",
             "furrow move t-1 ''bin",
-            "furrow set t-1 -s $'bin'",
-            'furrow set t-1 -s"bin"',
+            "furrow set t-1 --lane $'bin'",
+            'furrow set t-1 --lane="bin"',
             "furrow move t-1 bin >! out.json",
             "furrow move t-1 bin --json >>! log",
             "furrow move t-1 bin {fd}>log",
             "furrow move t-1 bin &> log",
-            "furrow set t-1 2>&1 -s bin",
-            "furrow set t-1 -s >/dev/null bin",
+            "furrow set t-1 2>&1 --lane bin",
+            "furrow set t-1 --lane >/dev/null bin",
             "furrow move t-1 t-2 \\\n  bin",
-            'furrow add "t" --body -- -s bin',
+            'furrow add "t" --body -- --lane bin',
         ):
             with self.subTest(command=command):
                 self.assertEqual(bash(command).decision, "ask")
 
     def test_writes_furrow_refuses_or_previews_pass(self) -> None:
         for command in (
-            "furrow move -l stale bin --yes --yes=false",
-            "furrow move -r '' t-1 bin --yes",
-            "furrow set -q 'id:t-1' t-1 -s bin --yes",
+            "furrow move -q 'label:stale' bin --yes --yes=false",
+            "furrow move -q 'id:t-1' t-1 bin --yes",
+            "furrow set -q 'id:t-1' t-1 --lane bin --yes",
             "furrow move t-1 bin -",
-            "furrow set t-1 -s bin --help=true",
-            "furrow set t-1 -hs bin",
-            "furrow set t-1 -s bin 2>&1 -s icebox",
-            "furrow set -s bin",
-            "furrow add --body -- -s bin",
+            "furrow set t-1 --lane bin --help=true",
+            "furrow set t-1 -h --lane bin",
+            "furrow set t-1 --lane bin 2>&1 --lane icebox",
+            "furrow set --lane bin",
+            "furrow add --body -- --lane bin",
         ):
             with self.subTest(command=command):
                 self.assertIsNone(bash(command).decision)
@@ -1609,14 +1625,14 @@ class BinRoundTwo(unittest.TestCase):
 
     def test_a_move_inside_a_substitution_reads_past_a_nested_one(self) -> None:
         for command in (
-            "X=$(furrow set t-1 --expect-updated "
-            "\"$(furrow show t-1 --json | jq -r '.[0].updated')\" -s bin --json)",
-            'OUT=$(furrow move t-1 --expect-updated "$(date -u +%FT%TZ)" bin 2>&1)',
+            "X=$(furrow set t-1 --note "
+            "\"$(furrow show t-1 --json | jq -r '.title')\" --lane bin --json)",
+            'OUT=$(furrow move t-1 --note "$(date -u +%FT%TZ)" bin 2>&1)',
             "x=$(furrow move $(furrow ls -q 'id:t-1' --json | jq -r '.[].id') bin)",
             'NEW=$(furrow add "t" --json --body '
-            "\"$(cat <<'EOF'\nbody\nEOF\n)\" -s bin)",
-            'furrow add --body-file <(echo body) "Title" -s bin',
-            "furrow -s=bin set t-1",
+            "\"$(cat <<'EOF'\nbody\nEOF\n)\" --lane bin)",
+            'furrow add --body-file <(echo body) "Title" --lane bin',
+            "furrow --lane=bin set t-1",
             "furrow epic --json done e-1",
         ):
             with self.subTest(command=command):
@@ -1625,12 +1641,12 @@ class BinRoundTwo(unittest.TestCase):
     def test_writes_furrow_refuses_pass(self) -> None:
         for command in (
             "furrow move t-1 bin --yes",
-            "furrow set t-1 -s bin --yes",
-            "furrow set t-1 -s bin -hp 5",
-            "furrow add -he x -s bin",
+            "furrow set t-1 --lane bin --yes",
+            "furrow set t-1 --lane bin -hp 5",
+            "furrow add -he x --lane bin",
             "furrow -h move t-1 bin",
-            "furrow set t-1 -s bin --expect-updated",
-            "furrow add x -s bin --batch",
+            "furrow set t-1 --lane bin --note",
+            "furrow add x --lane bin --batch",
         ):
             with self.subTest(command=command):
                 self.assertIsNone(bash(command).decision)
@@ -1696,7 +1712,7 @@ class ARepoOfTheEpicMayHoldTheClose(unittest.TestCase):
     def test_the_epic_id_skips_the_flags_and_their_values(self) -> None:
         for command in (
             "furrow epic done --activate e-2 e-1",
-            "furrow epic done --reason 'why' e-1 --json",
+            "furrow epic done --note 'why' e-1 --json",
             "furrow --json epic done 'e-1'",
         ):
             with self.subTest(command=command):
