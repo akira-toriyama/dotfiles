@@ -154,10 +154,9 @@ class NeverLoses(unittest.TestCase):
 
 
 class Seeds(unittest.TestCase):
-    def test_it_adds_both_session_start_hooks(self) -> None:
+    def test_it_adds_the_session_start_hook(self) -> None:
         got = json.loads(run("{}").stdout)
-        self.assertIn(STALE_CHECK, commands(got, "SessionStart"))
-        self.assertIn(QUOTA_NOTE, commands(got, "SessionStart"))
+        self.assertEqual(commands(got, "SessionStart"), [STALE_CHECK])
 
     def test_it_adds_the_fanout_guard_as_a_pretooluse_hook(self) -> None:
         """A hook that can deny. If its registration drops, every other hook
@@ -342,7 +341,8 @@ class Retires(unittest.TestCase):
                     {"hooks": [{"type": "command", "command": LIST_TABLE_NOTE}]}
                 ],
                 "SessionStart": [
-                    {"hooks": [{"type": "command", "command": PJLINT_NOTE}]}
+                    {"hooks": [{"type": "command", "command": PJLINT_NOTE}]},
+                    {"hooks": [{"type": "command", "command": QUOTA_NOTE}]},
                 ],
             }
         }
@@ -350,6 +350,7 @@ class Retires(unittest.TestCase):
         self.assertNotIn("Stop", got["hooks"])
         self.assertNotIn("UserPromptSubmit", got["hooks"])
         self.assertNotIn(PJLINT_NOTE, commands(got, "SessionStart"))
+        self.assertNotIn(QUOTA_NOTE, commands(got, "SessionStart"))
         self.assertIn(STALE_CHECK, commands(got, "SessionStart"))
 
     def test_a_handler_beside_a_retired_one_survives(self) -> None:
@@ -420,7 +421,6 @@ class Idempotent(unittest.TestCase):
         settings = run(run("{}").stdout).stdout
         got = json.loads(settings)
         self.assertEqual(commands(got, "SessionStart").count(STALE_CHECK), 1)
-        self.assertEqual(commands(got, "SessionStart").count(QUOTA_NOTE), 1)
         self.assertEqual(commands(got, "PreToolUse").count(FANOUT_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(BASH_CWD_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(EPIC_GUARD), 1)
