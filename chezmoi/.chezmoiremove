@@ -8,3 +8,4 @@
 .local/bin/claude-list-table-note
 .claude/skills/agent-fanout
 .claude/agents/prose-reviewer.md
+.local/bin/claude-quota-note

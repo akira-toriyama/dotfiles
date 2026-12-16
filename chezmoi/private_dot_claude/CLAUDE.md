@@ -18,7 +18,7 @@ adds `akira-toriyama/projects` to itself to read them.
 
 ## Development policy
 
-- Quality over speed; cost is not a constraint, except the weekly stop line below.
+- Quality over speed; cost is not a constraint. Do not buy extra quota.
 - When torn, pick the side that matches the existing design, conventions and past decisions.
 - Breaking changes are fine in own repos: break clean and bump major. Keep a compat layer only for
   a consumer, data or call site you can name.
@@ -39,14 +39,6 @@ adds `akira-toriyama/projects` to itself to read them.
 - `sudo` on the host: present the command and stop. Inside a Tart VM every operation is allowed.
 - A force-push, or a rewrite of history others have pulled.
 
-## Weekly stop line
-
-- Days 1–3 after the weekly reset: above 80%, start no new work. From day 4: above 95%, start no
-  fan-out and no work that spans sessions; small work may start until 100%. Do not buy extra quota.
-  Check it with `claude-quota-note --live` before starting work and before a fan-out.
-- Answer a status question by reading it yourself, not with agents. Estimate a fan-out before
-  starting it, and after its first unit measure it with `claude-agent-usage`.
-
 ## Tools
 
 - Self-built: `furrow` (task board), `glyph` (commit lint), `pare` (trims a build, test or CI log
@@ -54,11 +46,11 @@ adds `akira-toriyama/projects` to itself to read them.
   digest), `prq` (a pull request's CI and merge state in one line), `git-wo-delete` (deletes a
   landed branch). Run them from source through the wrappers in dotfiles `packages.nix`; never
   `brew install` them.
-- `furrow sync`, `gh`, `git fetch` / `pull` / `push` and `claude-quota-note --live` fail inside the
-  Bash sandbox: run them outside it from the first call. Create worktrees with `--no-track`.
+- `furrow sync`, `gh` and `git fetch` / `pull` / `push` fail inside the Bash sandbox: run them
+  outside it from the first call. Create worktrees with `--no-track`.
 - An external wait needs a deadline. Report a stall at once.
-- A cloud session (`CLAUDE_CODE_REMOTE=true`) has none of these tools and cannot run
-  `claude-quota-note`: build `furrow` there from a clone of its repo (`go build ./cmd/furrow`).
+- A cloud session (`CLAUDE_CODE_REMOTE=true`) has none of these tools: build `furrow` there from a
+  clone of its repo (`go build ./cmd/furrow`).
 
 # For repositories outside akira-toriyama
 

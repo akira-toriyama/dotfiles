@@ -151,8 +151,7 @@
 # Minified names differ between versions, so nothing here depends on them —
 # only on hook-input fields and transcript JSON fields.
 # CLAUDE_BASH_CWD_GUARD_DEADLINE_MS overrides the deadline (milliseconds) so
-# the fixture tests stay fast, as CLAUDE_QUOTA_NOW does for claude-quota-note;
-# the live wiring never sets it.
+# the fixture tests stay fast; the live wiring never sets it.
 #
 # Owned by dotfiles (chezmoi → ~/.local/bin/claude-bash-cwd-guard); wired from
 # the Claude PreToolUse hook in modify_settings.json (step 11).
