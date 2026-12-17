@@ -85,9 +85,9 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 `scripts/lint`, the last row, is Python and is listed for completeness; it is not a shell script.
 
 The rest have no tests. This is not a defect list but **a list for setting priorities**; the actual
-criterion for adding one follows CLAUDE.md's "mechanization only to prevent recurrence of an already-hit
-failure". The ones above were all added because they met that criterion (a hook dying silently goes unnoticed,
-the permission allowlist gets lost, etc.).
+criterion for adding one follows the global CLAUDE.md rule that a lint, hook, test or rule is added only to
+prevent a failure that has already happened. The ones above were all added because they met that criterion
+(a hook dying silently goes unnoticed, the permission allowlist gets lost, etc.).
 
 No tests: `.githooks/pre-push` / `executable_op-sa` / `executable_zmk-log` /
 `executable_zmk-log-capture.sh` / `executable_imprint-battery-notify` /

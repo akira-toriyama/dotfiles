@@ -185,7 +185,7 @@ brew uninstall --cask foo
 # 2. darwin-rebuild switch removes it automatically
 ```
 
-Switching `homebrew.onActivation.cleanup` to `"zap"` auto-uninstalls undeclared brews/casks. **It is left at `"none"` for now** (the policy is to change it only after the rest of phase 4 is declarative and the user has confirmed, [the "Known pitfalls" section of CLAUDE.md](../CLAUDE.md#known-pitfalls-do-not-attempt-a-fix-without-reading)).
+Switching `homebrew.onActivation.cleanup` to `"zap"` auto-uninstalls undeclared brews/casks. **It is left at `"none"` for now** (the policy is to change it only after the rest of phase 4 is declarative and the user has confirmed, [the section of CLAUDE.md on known pitfalls](../CLAUDE.md#既知の落とし穴読まずに直そうとしない)).
 
 ### 5.2 darwin-rebuild rollback
 
@@ -243,7 +243,7 @@ Details: [docs/reproduction-architecture.md](reproduction-architecture.md)
 
 ### 5.5 Secret handling (YOU MUST)
 
-From [the "Secret handling" section of CLAUDE.md](../CLAUDE.md#secret-handling-you-must):
+From [the section of CLAUDE.md on secret handling](../CLAUDE.md#secret-の扱い必ず守る):
 
 - Never `print / log / echo / commit` a plaintext value, or write one literally into a template
 - Reference it from a chezmoi template: `{{ onepasswordRead "op://Vault/Item/field" }}`
