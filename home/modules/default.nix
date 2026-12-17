@@ -30,6 +30,12 @@
     # The sprite sender's config, which canon's build-zmk.sh --sprite reads for
     # the sprite's name: the file system/modules/sprite-sender.nix also passes.
     SPRITE_SENDER_CONFIG = "/Volumes/workspace/github.com/akira-toriyama/dotfiles-private/sprite-sender/sender.json";
+    # Claude Code's experimental agent teams, for a Claude Code started from a
+    # shell. Not the env of ~/.claude/settings.json: that one reaches every
+    # session, the desktop app's included, and with the feature on a session's
+    # Agent calls start teammates (measured on Claude Code 2.1.351,
+    # 2026-12-17; code.claude.com/docs/en/agent-teams).
+    CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS = "1";
   };
 
   # home-manager の状態バージョン（安易に上げない）
