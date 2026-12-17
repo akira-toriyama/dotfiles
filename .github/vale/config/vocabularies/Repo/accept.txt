@@ -20,6 +20,7 @@ errcheck
 evantravers
 FAILs
 fsnotes
+Ghostty
 gitleaks
 gopls
 gosec
@@ -44,6 +45,7 @@ spctl
 starship
 teatest
 tmpl
+tmux
 unittests
 vlc
 vncdo
