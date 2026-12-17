@@ -468,7 +468,7 @@ In case it is ever wanted again, the reasons for retiring it (all measured on th
 ## 5.14 Do not make the temporary files in `~/.claude` a permanent store (invariant)
 
 `~/.claude/` is Claude Code's **runtime directory**, and the only things under declarative management are
-those under `chezmoi/private_dot_claude/` (`CLAUDE.md` / `agents/` / `skills/` /
+those under `chezmoi/private_dot_claude/` (`CLAUDE.md` / `agents/` / `rules/` / `skills/` /
 `modify_settings.json`). Any other file that ends up there is **backed up nowhere**.
 
 - **Cloud sessions get the global `CLAUDE.md` from `main`, not from chezmoi.** The setup script of the

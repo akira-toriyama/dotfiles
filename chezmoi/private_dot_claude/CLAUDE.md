@@ -8,8 +8,6 @@ adds `akira-toriyama/projects` to itself to read them.
 
 ## Output shape
 
-- Conversation and furrow task bodies are Japanese. Everything committed or published (docs,
-  commits, pull requests, issues, code comments) is English, with no translation files.
 - Line 1 is the conclusion, command or path; reasons come after. Keep a reply readable without
   scrolling, but never trim a list the user asked for, a warning about risk, or the line between
   measured and unverified.
