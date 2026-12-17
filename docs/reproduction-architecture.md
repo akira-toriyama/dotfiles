@@ -51,7 +51,7 @@ dotfiles/                       # flake and chezmoi source live in one repo
 ├── chezmoi/                    # ★ chezmoi source root (what .chezmoiroot points to)
 │   ├── .chezmoiignore  .chezmoiversion
 │   ├── dot_config/{chord,facet,halo,wand}/...  # app-owned raw config
-│   ├── private_dot_claude/     #   CLAUDE.md / agents / skills /
+│   ├── private_dot_claude/     #   CLAUDE.md / agents / rules / skills /
 │   │                           #   modify_settings.json (★ the modify_ script that rewrites live)
 │   ├── dot_local/bin/executable_*   # hand-written helpers (claude-epic-guard, etc.)
 │   ├── dot_local/share/sounds/...

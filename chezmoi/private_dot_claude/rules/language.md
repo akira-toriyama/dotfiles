@@ -1,0 +1,22 @@
+# 文書の言語
+
+repo にコミット・公開するものは、Claude への指示だけを日本語で書き、ほかは英語で書く。会話、furrow の
+task 本文、メモリは日本語で書く。
+
+| 種類 | 言語 |
+|---|---|
+| CLAUDE.md（global と各 repo） | 日本語 |
+| skills、agents、rules | 日本語 |
+| hook が Claude に返す文言 | 日本語 |
+| README.md | 英語 |
+| `docs/*.md` | 英語 |
+| コードのコメント | 英語 |
+| commit メッセージ | 英語 |
+| pull request と issue | 英語 |
+| CLI の help とエラーメッセージ | 英語 |
+| 会話、furrow の task 本文、メモリ | 日本語 |
+
+- 翻訳ファイルはコミットしない。英語の README や docs は、読むときにその場で訳す。
+- 見本とテンプレートの repo では、Claude への指示も英語で書く。repo 名の一覧ではなく性質で見分ける。見本は、
+  CLAUDE.md の冒頭で自分を worked example と書いている repo。テンプレートは、GitHub の template 設定が入って
+  いる repo。

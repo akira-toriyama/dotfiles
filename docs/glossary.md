@@ -387,7 +387,7 @@ All of them are made by akira-toriyama and land on PATH through `sourceBuiltCLI`
 [`home/modules/packages.nix`](../home/modules/packages.nix) (a wrapper that incrementally
 builds the clone on every call). **Do not install the brew versions** (`/opt/homebrew/bin` comes
 before the nix profile, so it shadows the wrapper). The canonical source for when to use them is
-the Tools section of the global CLAUDE.md — here it is only the definition of the names.
+the section of the global CLAUDE.md on tools — here it is only the definition of the names.
 
 ### `furrow`
 **The task-management CLI**. The canonical source for this repo's tasks is furrow + the private

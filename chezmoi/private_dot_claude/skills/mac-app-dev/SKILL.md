@@ -1,53 +1,53 @@
 ---
 name: mac-app-dev
-description: Use when developing, modifying, or debugging a macOS app in Swift (AppKit/SwiftUI) — AX/AppKit gotchas, packaging & code-signing/TCC, testing & debugging. (Architecture & concurrency *design* → see the software-architecture skill.) Distilled house patterns.
+description: Swift（AppKit/SwiftUI）で macOS アプリを開発・変更・debug するときに使う — AX/AppKit の落とし穴、packaging と code signing/TCC、テストと debug。（architecture と並行性の*設計* → software-architecture skill を見る。）自前の流儀を抽出したもの。
 ---
 
-# macOS app development — house patterns
+# macOS アプリの開発 — 自前の流儀
 
-> facet (Swift macOS app) から抽出した汎用知見。facet 固有の型名/ドメインは含めない。
+> facet（Swift の macOS アプリ）から抽出した汎用の知見。facet 固有の型名/domain は含めない。
 
-## 設計・並行性 → `software-architecture` skill 参照
-層分離（Core / Adapter / View）・ports & adapters・DDD・YAGNI 層判断・**並行性の設計則**（serial queue 一元化／cross-actor 非循環／value snapshot 受け渡し／非 Sendable 境界）は **`software-architecture` skill**（mac app 設計時に auto 発火）に集約＝二重管理しない。本 skill は以下の **macOS 固有の実装メカニクス**に専念する。
+## 設計・並行性 → `software-architecture` skill を見る
+層の分離（Core / Adapter / View）・ports & adapters・DDD・YAGNI による層の判断・**並行性の設計の規則**（serial queue への一元化／actor をまたぐ辺を非循環に／値の snapshot での受け渡し／非 Sendable の境界）は、**`software-architecture` skill** にまとめてある＝二重に管理しない。その skill は、mac アプリの設計のときに自動で発火する。この skill は、以下の **macOS 固有の実装の仕組み**に専念する。
 
-## UI の既定は SwiftUI + Sill（AppKit は floor と legacy 保守だけ）
-- **新規 UI は SwiftUI ＋ [Sill](https://github.com/akira-toriyama/sill)**（共通 UI 基盤。theming コアと
-  共有 widget kit を提供する）。**どの library が在るかは Sill の `Package.swift` を読む** ——
-  ここにも global CLAUDE.md にも一覧を書き写さない（写した瞬間 drift する。正本は 1 箇所）。
-- **AppKit を書いてよいのは 2 つだけ**: ① SwiftUI で届かない **essential floor**（何が floor かの
-  判断基準と規律は `software-architecture` skill。floor の一覧を持つのは Sill 側であって skill ではない）
-  ② 既存 AppKit コードの **legacy 保守**。下の落とし穴節はこの 2 つに効く実装知識。
-- **足りない部品はアプリ側に one-off で足す前に Sill への PR を検討する**（共通化できるものを
+## UI の既定は SwiftUI + Sill（AppKit は floor と古いコードの保守だけ）
+- **新しい UI は SwiftUI ＋ [Sill](https://github.com/akira-toriyama/sill)**（共通の UI の基盤。theme の中核と、共有の
+  widget の一式を提供する）。**どの library があるかは、Sill の `Package.swift` を読む** ——
+  ここにも global CLAUDE.md にも、一覧を書き写さない（写した瞬間にずれ始める。正本は 1 か所）。
+- **AppKit を書いてよいのは 2 つだけ**: ① SwiftUI では届かない**必須の floor**（何が floor かの
+  判断の基準と規律は `software-architecture` skill。floor の一覧を持つのは Sill の側で、skill ではない）
+  ② 既存の AppKit のコードの**保守**。下の落とし穴の節は、この 2 つに効く実装の知識。
+- **足りない部品は、アプリの側にその場限りで足す前に、Sill への PR を検討する**（共通にできるものを、
   各アプリに散らさない）。
-- OS サポートは**最新 macOS のみ**。古い OS 向けの分岐・workaround は書かない。
+- OS の対応は**最新の macOS だけ**。古い OS 向けの分岐や回避策は書かない。
 
-## GUI 検証 → `macos-gui-verify` skill 参照
+## GUI の検証 → `macos-gui-verify` skill を見る
 
-「UI 変更が本当に効いたか」の実機検証は **`macos-gui-verify` skill**（peekaboo +
-使い捨て Tart VM ラボ [capsule](https://github.com/akira-toriyama/capsule)）へ。
-ホストを乱したくない検証は capsule の VM 内で回せる。
+「UI の変更が本当に効いたか」の実機での検証は、**`macos-gui-verify` skill**（peekaboo +
+使い捨ての Tart VM のラボ [capsule](https://github.com/akira-toriyama/capsule)）へ。
+ホストを乱したくない検証は、capsule の VM の中で回せる。
 
-## AppKit / AX 落とし穴
-- agent 系アプリ: `LSUIElement=true`（Dock 無し）＋非アクティブ化パネル。別 window を focus する**前に** key を返す（クリックで panel が key を握ったまま離れない事故を防ぐ）。
-- window title 等は **AX 解決**（`kAXTitle`・短 TTL キャッシュ・off-main）。backend が埋めると仮定しない。
-- **flipped clip view を初日から使う**（非 flipped `NSClipView` は断続的 drag 失敗）。既知 fix は先回り採用。
-- drag-state は **backend 往復フラグ**（確定で clear）でモデル化、mouseUp でなく。
-- 新 window 検知は per-app AX 購読（`kAXWindowCreated`/`kAXFocusedWindowChanged`/`kAXUIElementDestroyed`）＋`NSWorkspace` launch/terminate。swizzling しない。
-- ディスプレイ再構成は単一 `didChangeScreenParametersNotification` で処理、~0.5s デバウンス、画面外 window は最寄り可視ディスプレイへ snap。
-- private SkyLight/CGS は `dlsym` で read-only。Space 跨ぎ移動は SIP-off が要る → 公開 API + AX に留めて SIP-on を維持。
+## AppKit / AX の落とし穴
+- agent 型のアプリ: `LSUIElement=true`（Dock に出ない）＋アプリをアクティブにしない panel（non-activating panel）。別の window にフォーカスする**前に** key を返す（クリックで panel が key を握ったまま離さない事故を防ぐ）。
+- window の title などは **AX で解決する**（`kAXTitle`・短い TTL のキャッシュ・main の外で）。backend が埋めてくれると仮定しない。
+- **flipped の clip view を初日から使う**（flipped でない `NSClipView` では、drag がときどき失敗する）。既知の直しは、先回りして採る。
+- drag の状態は、mouseUp ではなく、**backend との往復のフラグ**（確定で clear する）でモデル化する。
+- 新しい window は、アプリごとの AX の購読（`kAXWindowCreated`/`kAXFocusedWindowChanged`/`kAXUIElementDestroyed`）＋`NSWorkspace` の launch/terminate で検知する。swizzling はしない。
+- ディスプレイの再構成は単一の `didChangeScreenParametersNotification` で処理し、~0.5s の debounce をかけ、画面外の window は最寄りの見えるディスプレイへ snap する。
+- private の SkyLight/CGS は、`dlsym` で読み取りだけに使う。Space をまたぐ移動には SIP-off が要る → 公開 API + AX に留めて、SIP-on を保つ。
 
-## Packaging / signing / build
-- **TCC 許可は署名 identity ＋ bundle id に紐づく** → ad-hoc 署名は毎ビルドで許可を失う。**永続 self-signed cert ＋ 固定 bundle id** で許可を跨ぐ。
-- `@main` は named type に（`@main enum App` を普通の .swift に）。`main.swift` は実行ターゲットの `@testable import` を壊す。
-- 新 `Sources/*` には `.target`、`Tests/*` には `.testTarget` を必ず。
+## packaging / 署名 / build
+- **TCC の許可は、署名の identity ＋ bundle id に紐づく** → ad-hoc の署名は、build のたびに許可を失う。**永続の自己署名の証明書 ＋ 固定の bundle id** で、build をまたいで許可を保つ。
+- `@main` は名前付きの型にする（`@main enum App` を普通の .swift に置く）。`main.swift` は、実行ターゲットの `@testable import` を壊す。
+- 新しい `Sources/*` には `.target`、`Tests/*` には `.testTarget` を必ず付ける。
 
-## Testing / debugging
-- `swift build` は CommandLineTools で可、`swift test`(XCTest) は Xcode 必須 → **CI を test gate**、ローカルは `swift build` を bar に。
-- GUI バグ: **理論より先に観察** — 画面録画をフレーム抽出（`ffmpeg -i in.mov -vf fps=3 f_%02d.png`）して PNG を読む。hot path は env gate 付きログ。
-- 2回以上 fix が外れたら、OS 挙動を**使い捨ての純 AppKit `.executableTarget` sandbox**（アプリ依存なし）に切り出して OS ノブを A/B（MRE）。
-- 科学的デバッグ（観察→仮説→実験）＋`git bisect`。綺麗な commit が bisect を安くする。
-- ホスト影響変更・新規許可フローの検証は **VM**（Tart・APFS-COW clone + suspend snapshot）でクリーン環境実証。
-- 二層ログ: 常時 `Log.line` ＋ env-gate `Log.debug`（off は bool 1回）。temp file へ書き、gate on の時だけ stderr へミラー。
+## テスト / debug
+- `swift build` は CommandLineTools でできるが、`swift test`（XCTest）には Xcode が要る → **テストの関門は CI に置き**、手元では `swift build` を基準にする。
+- GUI のバグ: **理論より先に観察する** — 画面録画からフレームを抜き出して（`ffmpeg -i in.mov -vf fps=3 f_%02d.png`）、PNG を読む。頻繁に通る経路には、環境変数で有効にするログを置く。
+- 直しが 2 回以上外れたら、OS の挙動を**使い捨ての、純粋な AppKit の `.executableTarget` の砂場**（アプリに依存しない）に切り出して、OS の設定を A/B で比べる（MRE）。
+- 科学的な debug（観察→仮説→実験）＋`git bisect`。きれいな commit が、bisect を安くする。
+- ホストに影響する変更や、新しい許可の流れの検証は、**VM**（Tart・APFS-COW の clone + suspend の snapshot）のきれいな環境で確かめる。
+- 2 層のログ: 常に出す `Log.line` ＋ 環境変数で有効にする `Log.debug`（無効なときの費用は、bool の判定 1 回）。一時ファイルに書き、有効なときだけ stderr にも写す。
 
-## 開発前提 → global CLAUDE.md「Development policy」参照
-書き手・読み手・保守者は Claude Code（コメント規律・contributor 向け整備をしない、を含む）。正本は global の「No humans develop these repos」bullet ＝ここに複製しない。
+## 開発の前提 → global CLAUDE.md の「開発の方針」を見る
+書き手・読み手・保守者は Claude Code（コメントの規律と、contributor 向けの整備をしないことを含む）。正本は global の「これらの repo は Claude Code が書き、読み、保守する」の項目＝ここに複製しない。
