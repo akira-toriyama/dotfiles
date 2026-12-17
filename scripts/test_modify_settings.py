@@ -21,6 +21,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
@@ -58,14 +59,22 @@ def jq_only_path() -> str:
     return os.pathsep.join([str(Path(jq).parent), "/usr/bin", "/bin"])
 
 
-def run(stdin: str) -> subprocess.CompletedProcess[str]:
+def run(
+    stdin: str, *, furrow_config: str = "/nonexistent/furrow/config.toml"
+) -> subprocess.CompletedProcess[str]:
+    """furrow_config defaults to a missing file, so this machine's own furrow
+    config never leaks into the result."""
     return subprocess.run(
         ["bash", str(SCRIPT)],
         input=stdin,
         capture_output=True,
         text=True,
         check=False,
-        env={"PATH": jq_only_path(), "HOME": os.environ.get("HOME", "/tmp")},
+        env={
+            "PATH": jq_only_path(),
+            "HOME": os.environ.get("HOME", "/tmp"),
+            "FURROW_CONFIG": furrow_config,
+        },
     )
 
 
@@ -303,6 +312,40 @@ class Seeds(unittest.TestCase):
         self.assertEqual(
             got["filesystem"]["allowWrite"], ["/tmp/build", FURROW_STATE_DIR]
         )
+
+    def test_each_furrow_board_is_writable_in_the_sandbox(self) -> None:
+        """A session started in a code repo could not write the board inside
+        the sandbox, ran claude-epic-guard's calls outside it, and the sandbox
+        prompt stood in for the guard's question (measured 2026-12-17)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "config.toml"
+            cfg.write_text(
+                "# fixture\n"
+                "[[board]]\n"
+                'path        = "/Volumes/w/projects/.furrow"\n'
+                'scopes      = ["/Volumes/w"]\n'
+                "\n"
+                "[[board]]\n"
+                'path = "/Volumes/w/other/.furrow"  # second board\n'
+                "\n"
+                "[[board]]\n"
+                'path = "relative/.furrow"\n'
+            )
+            once = run("{}", furrow_config=str(cfg)).stdout
+            twice = run(once, furrow_config=str(cfg)).stdout
+        self.assertEqual(
+            json.loads(once)["sandbox"]["filesystem"]["allowWrite"],
+            [
+                FURROW_STATE_DIR,
+                "/Volumes/w/projects/.furrow",
+                "/Volumes/w/other/.furrow",
+            ],
+        )
+        self.assertEqual(json.loads(twice), json.loads(once))
+
+    def test_no_furrow_config_adds_no_board(self) -> None:
+        got = json.loads(run("{}").stdout)
+        self.assertEqual(got["sandbox"]["filesystem"]["allowWrite"], [FURROW_STATE_DIR])
 
     def test_home_stays_literal(self) -> None:
         """hook の command は Claude が実行時に展開する。生成時に展開すると
