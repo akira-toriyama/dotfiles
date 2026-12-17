@@ -1,0 +1,12 @@
+# Ghostty's config. chezmoi owns this file: the dotfiles source is
+# chezmoi/private_Library/private_Application Support/com.mitchellh.ghostty/config.ghostty.
+# After an edit here or from Ghostty's Open Config, run `chezmoi re-add` to keep it.
+# Reference: ghostty +show-config --default --docs
+
+# The first window after Ghostty starts attaches to tmux's main session, and
+# creates it when there is none; later tabs and windows get a plain shell.
+# The path is absolute because Ghostty started from the Dock has no Nix
+# directory in its PATH (measured 2026-12-17: /usr/bin:/bin:/usr/sbin:/sbin).
+# home-manager links tmux into /etc/profiles/per-user/<user>/bin, and the
+# shell: prefix runs the line through /bin/sh -c, which expands $USER.
+initial-command = shell:/etc/profiles/per-user/$USER/bin/tmux new-session -A -s main
