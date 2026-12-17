@@ -8,7 +8,7 @@ description: Swift（AppKit/SwiftUI）で macOS アプリを開発・変更・de
 > facet（Swift の macOS アプリ）から抽出した汎用の知見。facet 固有の型名/domain は含めない。
 
 ## 設計・並行性 → `software-architecture` skill を見る
-層の分離（Core / Adapter / View）・ports & adapters・DDD・YAGNI による層の判断・**並行性の設計の規則**（serial queue への一元化／actor をまたぐ辺を非循環に／値の snapshot での受け渡し／非 Sendable の境界）は、**`software-architecture` skill**（mac アプリの設計のときに自動で発火する）にまとめてある＝二重に管理しない。この skill は、以下の **macOS 固有の実装の仕組み**に専念する。
+層の分離（Core / Adapter / View）・ports & adapters・DDD・YAGNI による層の判断・**並行性の設計の規則**（serial queue への一元化／actor をまたぐ辺を非循環に／値の snapshot での受け渡し／非 Sendable の境界）は、**`software-architecture` skill** にまとめてある＝二重に管理しない。その skill は、mac アプリの設計のときに自動で発火する。この skill は、以下の **macOS 固有の実装の仕組み**に専念する。
 
 ## UI の既定は SwiftUI + Sill（AppKit は floor と古いコードの保守だけ）
 - **新しい UI は SwiftUI ＋ [Sill](https://github.com/akira-toriyama/sill)**（共通の UI の基盤。theme の中核と、共有の

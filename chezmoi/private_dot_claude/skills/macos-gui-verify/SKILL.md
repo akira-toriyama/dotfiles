@@ -18,7 +18,7 @@ family の外のアプリか、その場限りの手元での 1 回だけの確�
 
 - **rack は完成済み（2026-08-04 に実測）**: wand / facet / sill-prism / chord /
   halo / perch の 6 つの profile のすべてが、`make verify` に PASS している。「profile がまだ無い
-  から手で」は、family には成り立たない。関門はアプリの形で決まる —— SwiftUI・
+  から手で」は、family には成り立たない。関門はアプリの形で決まる。SwiftUI・
   AppKit の control = AX の label / 独自の描画 + 本物の NSWindow = AX の幾何 /
   AX を読むアプリ = 自前の reader を関門に / headless の daemon = 制御の経路 +
   ログ（正典 = capsule の `docs/design.md` §The gate taxonomy）。

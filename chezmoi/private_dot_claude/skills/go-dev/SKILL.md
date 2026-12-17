@@ -88,7 +88,7 @@ description: Go の CLI/ツール（furrow・cifail・pare の系統）を書く
 - **`scripts/check.sh` を、CI と byte 単位で一致する写しにする**（build / vet / race test / lint / vulncheck / smoke）＝「ここで緑 == CI で緑」を、Claude が headless で確かめられる。⚠️ `set -e` の下の drift の検査は、素の `diff` にする（`diff && echo` は、`&&` の左辺が errexit の対象外になり、drift を握りつぶす）。GoReleaser は `~> 2` に固定する（latest は禁止）。
 
 ## style と lint の設定
-- **golangci-lint v2 の既定の組**（errcheck / govet / ineffassign / staticcheck / unused）を基準にし、CLI 向けに調整する: errcheck から `fmt.Fprint*` を外す（stdout/stderr への書き込みは best-effort で、broken pipe には打つ手が無い）、revive の unused-parameter を切る（cobra の `RunE` は `(cmd,args)` の固定の signature）、`_test.go` は errcheck の対象外。
+- **golangci-lint v2 の既定の組**（errcheck / govet / ineffassign / staticcheck / unused）を基準にし、CLI 向けに調整する。errcheck から `fmt.Fprint*` を外す（stdout/stderr への書き込みは best-effort で、broken pipe には打つ手が無い）。revive の unused-parameter を切る（cobra の `RunE` は `(cmd,args)` の固定の signature）。`_test.go` は errcheck の対象外にする。
 - gofmt/goimports をすべてのファイルにかける。命名は MixedCaps・頭字語をそろえる（`URL`/`ID`/`HTTP`・`ServeHTTP`）・getter に `Get` を付けない・error の文字列は小文字で句点なし＝lint が強制するので、手で議論しない（Go Code Review Comments）。
 - **fleet が管理するファイルを、repo ごとに編集しない**（fleet-sync が上書きする）。正本（同期元）は `akira-toriyama/.github` の `fleet/` にある。**対象の正本は `.github/.github/workflows/fleet-sync.yml` の `MANIFEST=` 行** — ここに一覧を写さない。増減は、MANIFEST を読んで確かめる（写した「7 destination」の列挙が、実際の 8 とずれて古くなった実績がある。2026-08-19）。
 
@@ -106,5 +106,5 @@ description: Go の CLI/ツール（furrow・cifail・pare の系統）を書く
 ## 先回りで塞ぐ穴（標準にはあって、自前では薄いもの）
 - **`context.Context` の伝播＋`signal.NotifyContext`**: 長く止まる処理（cifail の `wait` は分単位）や git/gh の `os/exec` には、ctx を第一引数で通す。main で `signal.NotifyContext(ctx, SIGINT, SIGTERM)` から root の ctx を導き、`exec.CommandContext` を使う＝1 度目の Ctrl-C で穏やかに取り消し、2 度目で強制終了。**新しい blocking / subprocess の経路では、先回りして採る**（純粋な filter＝pare には要らない）。
 - **CI に `go mod tidy` の diff の関門 ＋ `go mod verify`**: tidy されていない go.mod/go.sum の drift を、安く捕まえる。`check.sh` に畳んで、「ここで緑 == CI で緑」を保つ。
-- 検討するもの: gosec の G204（exec の injection）/ G304（汚染されたパス）を golangci-lint 経由で（exec/file の面だけ。まばらな `#nosec` の理由付けで仕分ける）／ Go 1.24 の `tool` directive で、lint・vulncheck の版を再現できるようにする（依存を最小にする方針と比べて決める）／ `t.Cleanup` で、teardown を helper 越しに組み合わせる。
+- 検討するもの: gosec の G204（exec の injection）/ G304（汚染されたパス）を golangci-lint 経由で入れる（exec/file の面だけ。まばらな `#nosec` の理由付けで仕分ける）。Go 1.24 の `tool` directive で、lint・vulncheck の版を再現できるようにする（依存を最小にする方針と比べて決める）。`t.Cleanup` で、teardown を helper 越しに組み合わせる。
 - 今は入れないもの: 並行化（入れないことが、Rule of Silence と決定的な出力に合う）。待ち時間が支配的だと測ったときだけ入れる。**入れるときは、stdlib の `wg.Go(func(){…})` が先**（`sync.WaitGroup.Go`。1.25 で追加された＝出荷している 10 の repo は、すべて下限が 1.25 以上なので使える。`Add(1)`/`defer Done()` の書き忘れが無くなり、依存も増えない）。`errgroup` は、**ctx と連動した早期の取り消しか、`SetLimit` による同時数の制限が実際に要るときだけ**（上限の無い goroutine は禁止）。

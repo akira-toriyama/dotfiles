@@ -5,12 +5,15 @@
 
 ## 用語
 
-この repo の正式な用語は [`docs/glossary.md`](docs/glossary.md) に従う
-— 所有の層（`nix-darwin` / `home-manager` / `chezmoi` / `1Password`）、
-chezmoi の prefix（`executable_` / `private_` / `modify_` / `create_` / `encrypted_` /
-`run_once_` / `run_onchange_`）、build / apply のコマンド（`darwin-rebuild build/switch` /
-`chezmoi diff/apply/re-add`）、配布（`install.sh` / `aarch64-darwin`）、
-運用（`main` / `feature branch` / `pre-push hook`）など。`Don't call it:` の側にある同義語は使わない。
+この repo の正式な用語は [`docs/glossary.md`](docs/glossary.md) に従う。対象は、たとえば次のもの:
+
+- 所有の層（`nix-darwin` / `home-manager` / `chezmoi` / `1Password`）
+- chezmoi の prefix（`executable_` / `private_` / `modify_` / `create_` / `encrypted_` / `run_once_` / `run_onchange_`）
+- build / apply のコマンド（`darwin-rebuild build/switch` / `chezmoi diff/apply/re-add`）
+- 配布（`install.sh` / `aarch64-darwin`）
+- 運用（`main` / `feature branch` / `pre-push hook`）
+
+`Don't call it:` の側にある同義語は使わない。
 詳細: [docs/reproduction-architecture.md](docs/reproduction-architecture.md) /
 環境の資料: [docs/system-inventory.md](docs/system-inventory.md) /
 運用: [docs/operations.md](docs/operations.md)

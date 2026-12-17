@@ -38,9 +38,9 @@ epic と task はその repo の furrow board（`.furrow/`）に置き、GitHub 
 ## ツール
 
 - 自作のもの: `furrow`（task board）、`glyph`（commit の lint）、`pare`（build・test・CI のログを、先頭・末尾・
-  エラー行に切り詰める。全文を読むテキストには使わない）、`cifail`（CI の待ちと失敗の要約）、`prq`（pull request
-  の CI と merge の状態を 1 行で）、`git-wo-delete`（取り込まれた branch を消す）。dotfiles の `packages.nix` の
-  wrapper を通して、ソースから動かす。`brew install` はしない。
+  エラー行に切り詰める。全文を読むテキストには使わない）。ほかに `cifail`（CI の待ちと失敗の要約）、
+  `prq`（pull request の CI と merge の状態を 1 行で）、`git-wo-delete`（取り込まれた branch を消す）。
+  dotfiles の `packages.nix` の wrapper を通して、ソースから動かす。`brew install` はしない。
 - `furrow sync`、`gh`、`git fetch` / `pull` / `push` は Bash のサンドボックスの中では失敗する。最初の 1 回から外で
   動かす。worktree は `--no-track` で作る。
 - 外部の待ちには期限を付ける。待ちが進まなくなったら、すぐに報告する。
