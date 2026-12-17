@@ -42,6 +42,14 @@
 #  21. allow `prq`. It only reads: it never merges, re-runs or edits.
 #  22. remove the handler of claude-quota-note, retired on 2026-12-16 with
 #      the global CLAUDE.md's weekly stop line it reported on.
+#  23. sandbox.filesystem.allowWrite += each [[board]] path of furrow's user
+#      config (FURROW_CONFIG, else ~/.config/furrow/config.toml; none when it
+#      is unreadable). The sandbox lets a command write only under the
+#      session's start directory (measured 2026-12-17), so a session started
+#      in a code repo ran its furrow writes outside the sandbox, and the
+#      sandbox prompt then stood in for claude-epic-guard's question (item
+#      12). A furrow write touches only that .furrow directory: autocommit is
+#      opt-in, and the board config names no command to run.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
@@ -75,12 +83,20 @@ cmd_prstate='$HOME/.local/bin/claude-pr-state-guard'
 input=$(cat)
 [ -n "$input" ] || input='{}'
 
+# Item 23. An absolute path only: a relative one would resolve against the
+# command's directory, not the board's.
+furrow_cfg=${FURROW_CONFIG:-$HOME/.config/furrow/config.toml}
+boards=
+if [ -r "$furrow_cfg" ]; then
+  boards=$(sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*"\(\/[^"]*\)".*/\1/p' "$furrow_cfg")
+fi
+
 if ! command -v jq >/dev/null 2>&1 || ! printf '%s' "$input" | jq -e . >/dev/null 2>&1; then
   printf '%s' "$input"
   exit 0
 fi
 
-out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" '
+out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" --arg boards "$boards" '
   def hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $cmd);
   def fanout_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $fanout);
   def vnc_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $vnc);
@@ -190,6 +206,7 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
   | (.sandbox.filesystem //= {})
   | (.sandbox.filesystem.allowWrite //= [])
   | .sandbox.filesystem.allowWrite += ( [ "~/.local/state/furrow" ] - .sandbox.filesystem.allowWrite )
+  | .sandbox.filesystem.allowWrite += ( reduce ($boards | split("\n") | .[] | select(. != "")) as $b ([]; if index([$b]) then . else . + [$b] end) - .sandbox.filesystem.allowWrite )
 ')
 
 # jq fails with nothing on stdout when a value has a shape the transform
