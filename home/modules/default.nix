@@ -10,7 +10,6 @@
     ./furrow.nix
     ./chezmoi.nix
     ./tmux.nix
-    ./ghostty.nix
   ];
 
   home.username = username;

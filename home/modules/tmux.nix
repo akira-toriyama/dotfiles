@@ -2,8 +2,8 @@
 
 {
   # tmux, the multiplexer that Ghostty hosts: Ghostty's first window attaches
-  # to its main session (home/modules/ghostty.nix). home-manager writes
-  # ~/.config/tmux/tmux.conf.
+  # to its main session (Ghostty's config.ghostty, which chezmoi owns).
+  # home-manager writes ~/.config/tmux/tmux.conf.
   programs.tmux = {
     enable = true;
     # home-manager's default is screen, an entry with 8 colours and no italics.
