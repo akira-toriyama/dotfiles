@@ -50,12 +50,21 @@
 #      sandbox prompt then stood in for claude-epic-guard's question (item
 #      12). A furrow write touches only that .furrow directory: autocommit is
 #      opt-in, and the board config names no command to run.
+#  24. teammateMode "auto", set on every apply: the user wants agent
+#      teammates in tmux panes held on. Measured inside tmux on Claude Code
+#      2.1.353 (2026-12-20): with "auto" a teammate opened in its own pane,
+#      and with "in-process" it did not. With no key, 2.1.352 opened panes
+#      too (2026-12-18), but the docs name in-process as the default
+#      (code.claude.com/docs/en/settings-reference#teammatemode).
+#      home/modules/default.nix turns agent teams on, for a Claude Code
+#      started from a shell.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
 #
 # Idempotent: every merge is a set union, so re-apply never duplicates and the
-# user's own entries survive. Hook commands keep a literal $HOME.
+# user's own entries survive; item 24 alone replaces a live value. Hook
+# commands keep a literal $HOME.
 #
 # Fail-safe: with no jq, unparseable input, or input the transform cannot take,
 # stdin passes through verbatim.
@@ -202,6 +211,7 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
                           ] - .permissions.ask )
   | (.model //= "opus[1m]")
   | (.effortLevel //= "xhigh")
+  | .teammateMode = "auto"
   | (.sandbox //= {})
   | (.sandbox.filesystem //= {})
   | (.sandbox.filesystem.allowWrite //= [])
