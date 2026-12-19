@@ -9,6 +9,12 @@
     # home-manager's default is screen, an entry with 8 colours and no italics.
     # macOS ships tmux-256color in /usr/share/terminfo.
     terminal = "tmux-256color";
+    # Not the default C-b: chord (chezmoi/dot_config/chord/private_config.toml)
+    # turns Ctrl-b into the left arrow in every app, so tmux never reads it
+    # (measured 2026-12-18: Ctrl-b moved the caret in Claude Code's prompt, and
+    # the pane keys answered once the live server took C-q). chord remaps
+    # Ctrl-b, f, p, n, h, d and m, and leaves Ctrl-q alone.
+    prefix = "C-q";
     # Scroll and pick panes with the mouse.
     mouse = true;
     # tmux keeps 2000 lines by default, and one Claude Code session prints more.
