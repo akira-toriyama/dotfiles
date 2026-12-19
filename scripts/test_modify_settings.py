@@ -371,6 +371,14 @@ class Seeds(unittest.TestCase):
         """版付き ID を焼くと世代交代で stale になる。"""
         self.assertNotRegex(run("{}").stdout, r"claude-(opus|sonnet|haiku|fable)-[0-9]")
 
+    def test_it_holds_teammate_mode_at_auto(self) -> None:
+        """Unlike model and effortLevel, this key is not the live file's to
+        change: the user wants agent teammates in tmux panes on every apply."""
+        for given in ({}, {"teammateMode": "in-process"}):
+            with self.subTest(given=given):
+                got = json.loads(run(json.dumps(given)).stdout)
+                self.assertEqual(got["teammateMode"], "auto")
+
 
 class Retires(unittest.TestCase):
     """A live settings.json keeps the handlers an earlier seed wrote. Once
