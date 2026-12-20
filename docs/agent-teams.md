@@ -36,10 +36,11 @@ is not a teammate's own. Inside the sandbox, which refuses `ps`, the command pri
 |---|---|
 | Agent teams are on for a Claude Code started from a shell | `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` in [`home/modules/default.nix`](../home/modules/default.nix) |
 | Teammates open in panes | `teammateMode`, item 24 of [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json) |
+| A teammate or subagent that is given no model runs on Opus | `CLAUDE_CODE_SUBAGENT_MODEL` in the `env` of `~/.claude/settings.json`, item 30 of [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json) |
 | tmux, its prefix key and the lines Claude Code asks for | [`home/modules/tmux.nix`](../home/modules/tmux.nix) |
 
-The comments at those places give the reason for each value. To turn agent teams off, delete the variable's
-line and run `darwin-rebuild switch`.
+The comments at those places give the reason for each value. To turn agent teams off, delete the line of
+`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` and run `darwin-rebuild switch`.
 
 While agent teams are on, an Agent call with a `name` starts a teammate, unless the call also passes
 `isolation`. A call without a `name` starts a subagent
@@ -78,6 +79,10 @@ Claude Code picks a teammate's model from the first of these that applies
 3. the environment variable `CLAUDE_CODE_SUBAGENT_MODEL`
 4. the lead's model
 
+The `env` of `~/.claude/settings.json` sets source 3 to `opus`, so a teammate that is given no model runs on
+Opus, whatever model the lead runs on. The skill has the lead name a model only to start a teammate on
+Fable.
+
 The lead names a model with the `model` of the Agent call (measured; the docs page does not name the
 parameter). Each row is one pane teammate, and the last column is the `--model` on its command line
 (measured). Each teammate's transcript shows replies from the model that its `--model` names (measured):
@@ -86,19 +91,61 @@ parameter). Each row is one pane teammate, and the last column is the `--model` 
 |---|---|---|---|
 | `--model opus` | unset | none | `opus` |
 | `--model opus` | unset | `fable` | `fable` |
+| `--model 'opus[1m]'` | unset | none | `opus[1m]` |
+| `--model 'opus[1m]'` | unset | `opus` | `opus[1m]` |
 | `--model sonnet` | unset | none | `sonnet` |
 | `--model sonnet` | unset | `opus` | `opus` |
 | `--model sonnet` | `opus` | none | `claude-opus-5-5` |
 | `--model sonnet` | `opus` | `haiku` | `haiku` |
 
-A lead on Fable that passes no `model` starts every teammate on Fable: the 13 running teammates of one
-such lead all had `--model fable` (measured). The plan gives Fable half of the weekly allowance
-(`allowance_percent_of_weekly: 50` in the cached usage of `~/.claude.json`, read on 2026-12-20). The skill
-therefore has the lead pass `model` on every Agent call that starts a teammate. The lead itself runs on
-Opus because the human decided that on 2026-12-20.
+The row with the variable and no `model` was measured twice: with the variable in the shell's environment,
+and with it in the `env` of a settings file passed with `--settings`.
+
+With the variable unset, a teammate that is given no model runs on the lead's model: the 13 running
+teammates of one lead on Fable all had `--model fable` (measured). The plan gives Fable half of the weekly
+allowance (`allowance_percent_of_weekly: 50` in the cached usage of `~/.claude.json`, read on 2026-12-20).
+The lead itself runs on Opus because the human decided that on 2026-12-20.
+
+The variable's value is `opus`, not `opus[1m]`, because the suffix has no effect on Opus 5.5
+([docs](https://code.claude.com/docs/en/model-config#model-aliases)). `/context` in a teammate's pane
+reported a window of 400k tokens for `--model claude-opus-5-5` and for `--model opus[1m]` (measured). In the
+panes of the two leads it reported 1m (measured). The reason for that difference is not known.
 
 Not measured: source 2, the model of an in-process teammate, and the cases that the docs page lists as
 overriding these sources, such as `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, which turns off sources 1 and 2.
+
+### A subagent's model
+
+`CLAUDE_CODE_SUBAGENT_MODEL` is also the default model of a subagent. Claude Code picks a subagent's model
+from the first of these that applies ([docs](https://code.claude.com/docs/en/sub-agents#choose-a-model)):
+
+1. the `model` of the Agent call
+2. the `model` of the agent definition
+3. the variable
+4. the model of the session that starts the subagent, called the parent below
+
+The variable does not change the built-in Explore and Plan (same docs page). Each cell below is the model
+that the subagent's transcript shows (measured). The parents were started with `claude -p`, and the variable
+was in the `env` of a settings file passed with `--settings`:
+
+| Subagent | `model` of the Agent call | Parent on Sonnet, variable unset | Parent on Sonnet, variable `opus` | Parent on Fable, variable `opus` |
+|---|---|---|---|---|
+| `general-purpose` | none | Sonnet | Opus | Opus |
+| `general-purpose` | `haiku` | Haiku | Haiku | not measured |
+| an agent whose definition has `model: haiku` | none | Haiku | Haiku | not measured |
+| an agent whose definition has `model: inherit` | none | Sonnet | Sonnet | Fable |
+| `Explore` | none | Sonnet | Sonnet | Opus |
+| `Plan` | none | Sonnet | Sonnet | Fable |
+
+Under a parent on Fable, Claude Code itself moves Explore to Opus
+([docs](https://code.claude.com/docs/en/sub-agents#built-in-subagents)). Plan, and an agent whose definition
+says `inherit`, stay on Fable there. `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` applies the variable to Plan too,
+and is not set: it also turns off sources 1 and 2
+([docs](https://code.claude.com/docs/en/sub-agents#run-every-subagent-on-one-model)), which are what start
+a teammate, or the agent `fable-architect`, on Fable.
+
+Not measured: the context window of a subagent, the model of a workflow agent, and the model of a subagent
+that a teammate starts.
 
 ### A teammate's name, and the human
 

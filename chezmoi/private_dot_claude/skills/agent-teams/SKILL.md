@@ -27,8 +27,8 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
 - **結論を変えうる決定とユーザーの意向は、起こす前に task の本文に書く。** 作業中の teammate に `SendMessage` で
   送っても、その turn が終わるまで届かない。途中で変わりうるものは、どの段の前に本文を読み直すかも書いておく。
 - **Agent の `name` は、CLAUDE.md の 1 節と 3 節の形にする。** teammate は、その末尾から自分の役割を読む。
-- **Agent の `model` を毎回付ける。** 値は `opus` にする。`fable` にするのは、task が agent `fable-architect` の
-  description の条件に当たるときだけ。付けないと、teammate は lead のモデルで動く。
+- **Agent の `model` は、teammate を Fable で動かすときだけ付ける。** 値は `fable`。付けるのは、task が agent
+  `fable-architect` の description の条件に当たるときだけ。付けなければ、teammate は Opus で動く。
 - 指示に、同じ repo の別の worktree の path を書かない。1 つの repo で起動した lead では、hook の
   `claude-fanout-cwd-guard` が起動を止める。
 - Agent の呼び出しに `isolation` を付けない。teammate ではなく subagent になる。
