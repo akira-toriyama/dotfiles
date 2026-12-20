@@ -81,12 +81,14 @@
 #      `gh pr edit` whose --body-file is in a temporary directory that every
 #      session shares; two pull requests got another session's body there.
 #  30. env.CLAUDE_CODE_SUBAGENT_MODEL "opus", only if absent: a teammate or
-#      subagent that is given no model runs on Opus, whatever model its
-#      parent runs on. A `model` on the Agent call or in the agent's
-#      definition still decides, and the built-in Explore and Plan keep the
-#      parent's model (docs/agent-teams.md holds the measurements). The
-#      settings env, not the shell's, because it reaches a session however
-#      it was started.
+#      subagent that is given no model runs on Opus, not on its parent's
+#      model. A `model` on the Agent call or in the agent's definition takes
+#      precedence, and the variable does not reach the built-in Explore and
+#      Plan, nor a fork (measurements: docs/agent-teams.md, "The model of a
+#      subagent"). The settings env, not the shell's: it reaches a session
+#      however it was started, and replaces a value exported in the shell
+#      (code.claude.com/docs/en/env-vars). Only if absent, so a value that a
+#      person writes in the live file survives.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
