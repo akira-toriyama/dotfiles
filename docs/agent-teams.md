@@ -1,11 +1,9 @@
 # Claude Code agent teams
 
-On this machine, start the lead inside tmux, in the checkout of the repo the team will change, and let each
-teammate that writes files move itself into its own worktree. In an agent team, one session (the **lead**)
-starts other Claude Code agents (the **teammates**) and exchanges messages with them
-([docs](https://code.claude.com/docs/en/agent-teams)). This page holds what that setup depends on. How tasks
-are planned, run and closed is decided in the
-[projects CLAUDE.md](https://github.com/akira-toriyama/projects/blob/main/CLAUDE.md), not here.
+The steps for leading a team, and for working in one as a teammate, are in the
+[`agent-teams` skill](../chezmoi/private_dot_claude/skills/agent-teams/SKILL.md). This page holds the facts
+behind those steps. In an agent team, one session (the **lead**) starts other Claude Code agents (the
+**teammates**) and exchanges messages with them ([docs](https://code.claude.com/docs/en/agent-teams)).
 
 A fact marked **measured** was observed on Claude Code 2.1.353 on 2026-12-20, unless it names another version
 or date. Any other fact about Claude Code links the official page that states it. Agent teams are
@@ -91,82 +89,75 @@ measured (2.1.351, 2026-12-17).
 | `claude-context-note` | reports the teammate's own context use | stays silent |
 
 `claude-fanout-cwd-guard` does not read `agent_id`. It denies an Agent call whose prompt holds the path of
-another worktree of the same repo, and starting a teammate is an Agent call. Give a teammate the **name** of
-its worktree, not the path.
+another worktree of the same repo, and starting a teammate is an Agent call.
 
-## Where to start the lead
+## The directory the lead starts in
 
-Inside tmux, teammates get panes, and a pane teammate can move into a worktree alone. The checkout of the repo
-that the team changes is the right directory for four reasons:
+A teammate starts in the lead's directory (measured for both kinds). That directory decides in which repos a
+teammate can create a worktree, because `EnterWorktree` with a `name` uses the repo that the session's shell is
+in, and `cd` moves the shell only within the session's working directories:
 
-- A teammate starts in the lead's directory (measured for both kinds).
-- `EnterWorktree` with a `name` creates the worktree in the repo the session was started in. After a `cd` to
-  another repo, it still created the worktree in the first one (measured). A team that changes two repos
-  therefore needs two leads.
-- In a directory that holds several repos and is not one itself, the call fails with
-  `Cannot create a worktree: not in a git repository` (measured).
+| Session started in | Before `EnterWorktree` | Result |
+|---|---|---|
+| a directory that holds two repos | two pane teammates each `cd` into a different repo | each worktree is in the repo its teammate moved to, and the lead does not move (measured) |
+| a directory that holds repos and is not one itself | no `cd` | fails with `Cannot create a worktree: not in a git repository` (measured) |
+| one repo | `cd` to a repo outside it | the `cd` is undone, and the worktree is in the first repo (measured) |
+| one repo, with a second one added by `--add-dir` | `cd` to the second repo | the worktree is in the second repo (measured in a session without a team) |
+
+- After a `cd` alone, the `CLAUDE.md` of the repo it leads to was not loaded, by the account of the two pane
+  teammates (measured). Unverified: whether `EnterWorktree` loads it.
 - The Bash sandbox lets a command write under the start directory, so a lead started above several repos can
   write to all of them (measured 2026-12-17).
+- `EnterWorktree` with a `path` outside the repo's `.claude/worktrees/` asks the human each time, and no
+  permission rule turns that prompt off
+  ([docs](https://code.claude.com/docs/en/worktrees#ask-claude-to-create-a-worktree)).
 
-`EnterWorktree` with a `path` outside the repo's `.claude/worktrees/` is no way around this: it asks the human
-each time, and no permission rule turns that prompt off
-([docs](https://code.claude.com/docs/en/worktrees#ask-claude-to-create-a-worktree)).
-
-## Give a teammate its own worktree
+## A teammate's own worktree
 
 Teammates share the lead's checkout until each one moves, so two that write files can overwrite each other's
 work.
 
-### A pane teammate
+### `EnterWorktree` and `ExitWorktree`
 
-Put these steps in the prompt that starts the teammate:
+- `EnterWorktree` branches from the default branch on `origin`, and fetches by itself only when the last fetch
+  is more than 24 hours old ([docs](https://code.claude.com/docs/en/worktrees#choose-the-base-branch)).
+- With `name: <topic>`, it creates `.claude/worktrees/<topic>` on the branch `worktree-<topic>`, which has no
+  upstream (measured).
+- Inside the sandbox, `git branch -m` on that branch cannot write `.git/config` and exits 128, while
+  `git switch -c` works (measured).
+- `EnterWorktree` also moves the session's transcript and its saved tool outputs to the folder that Claude Code
+  keeps for the worktree. A tool-output path printed before the move then names a file that does not exist
+  (measured).
+- `ExitWorktree` with `action: "remove"` deletes the worktree and the branch `worktree-<topic>`. A branch made
+  with `git switch -c` stays. When the worktree has commits, the call needs `discard_changes: true` (measured).
+  That flag also drops uncommitted files, according to the tool's own description.
+- A teammate that ends without `ExitWorktree` leaves its worktree on disk, locked (measured). To remove it, run
+  `git worktree unlock <path>` and then `git worktree remove <path>`, outside the sandbox
+  ([docs](https://code.claude.com/docs/en/worktrees#clean-up-worktrees)).
 
-1. Run `git fetch origin` outside the sandbox. `EnterWorktree` branches from the default branch on `origin`,
-   and fetches by itself only when the last fetch is more than 24 hours old
-   ([docs](https://code.claude.com/docs/en/worktrees#choose-the-base-branch)).
-2. Call `EnterWorktree` with `name: <topic>`. It creates `.claude/worktrees/<topic>` on the branch
-   `worktree-<topic>`, which has no upstream (measured).
-3. Run `git switch -c wo/<topic>`. Do not rename the branch with `git branch -m`: inside the sandbox it cannot
-   write `.git/config` and exits 128 (measured).
-4. After the pull request is merged and before the teammate ends, call `ExitWorktree` with
-   `action: "remove"`. When the worktree has commits, the call needs `discard_changes: true` (measured). That
-   flag also drops uncommitted files, according to the tool's own description. The worktree and the branch
-   `worktree-<topic>` are deleted, and the local branch `wo/<topic>` stays (measured).
-
-If the teammate ended without step 4, its worktree stays on disk, locked (measured). Remove it outside the
-sandbox with `git worktree unlock <path>` and then `git worktree remove <path>`
-([docs](https://code.claude.com/docs/en/worktrees#clean-up-worktrees)).
-
-Step 2 also moves the session's transcript and its saved tool outputs to the folder that Claude Code keeps for
-the worktree. A tool-output path printed before step 2 then names a file that does not exist (measured).
-
-### A teammate that would run in-process
-
-Start a subagent instead: an Agent call with `isolation: "worktree"` and no `name`. The subagent gets its own
-worktree, and the lead stays where it is
-([docs](https://code.claude.com/docs/en/worktrees#isolate-subagents-with-worktrees)).
-
-### What does not work
+### Settings that do not give a teammate a worktree
 
 - `isolation: worktree` in an agent definition. The teammate runs in the lead's checkout, whichever kind it is
   (measured, [docs](https://code.claude.com/docs/en/sub-agents#subagent-names)).
-- `isolation: "worktree"` on an Agent call with a `name`. The call starts a subagent, not a teammate
-  (measured, [docs](https://code.claude.com/docs/en/agent-teams#how-claude-starts-agent-teams)).
+- `isolation: "worktree"` on an Agent call. With or without a `name`, the call starts a subagent in a worktree
+  of its own, not a teammate (measured with a `name`,
+  [docs](https://code.claude.com/docs/en/agent-teams#how-claude-starts-agent-teams)). With a lead
+  outside tmux, it still gives an agent a worktree of its own.
 - `worktree.bgIsolation` in the settings. It applies to background sessions only
   ([docs](https://code.claude.com/docs/en/settings-reference#worktree-bgisolation)).
 
 ## What reaches the lead
 
 When a teammate finishes its turn, the lead gets an idle notification that holds the teammate's whole last
-reply (measured, [docs](https://code.claude.com/docs/en/agent-teams#context-and-communication)). Two sentences
-in the prompt that starts the teammate keep the lead's context small:
+reply (measured, [docs](https://code.claude.com/docs/en/agent-teams#context-and-communication)).
 
-- **State the form of the last reply.** A teammate told to reply in one line of a given form produced a
-  notification of 900 characters, and one told to report in about ten lines produced 2,176. About 800 of those
-  are text that Claude Code adds to every notification (measured). Naming what to leave out did not work: two
-  teammates told not to give their counts both gave them (measured on 2.1.351, 2026-12-17).
-- **Ask for the report in the last reply only.** A teammate that also sends it with `SendMessage` delivers the
-  same report twice (measured). Keep `SendMessage` for a question that the human has to answer.
+- Stating the form of the last reply sets its length. A teammate told to reply in one line of a given form
+  produced a notification of 900 characters, and one told to report in about ten lines produced 2,176. About
+  800 of those are text that Claude Code adds to every notification (measured).
+- Naming what to leave out did not work: two teammates told not to give their counts both gave them (measured
+  on 2.1.351, 2026-12-17).
+- A report that a teammate sends with `SendMessage` and repeats in its last reply reaches the lead twice
+  (measured).
 
 ## How a team ends
 
