@@ -54,7 +54,7 @@ in-process anywhere else ([docs](https://code.claude.com/docs/en/settings-refere
 |---|---|---|---|
 | Process | its own | the lead's | measured |
 | Directory it starts in | the lead's | the lead's | measured |
-| Model | the lead's, passed as `--model` on the teammate's command line | not measured | measured on 2.1.353, 2026-12-20: the 17 running teammates of 2 leads |
+| Model | the first source that applies in [A teammate's model](#a-teammates-model), passed as `--model` on the teammate's command line | not measured | measured, [docs](https://code.claude.com/docs/en/agent-teams#specify-teammates-and-models) |
 | `EnterWorktree` moves | the teammate alone | the lead too | measured |
 | Hook input `session_id` | its own | the lead's | measured |
 | Hook input `agent_id` | absent | present | measured, [docs](https://code.claude.com/docs/en/hooks#common-input-fields) |
@@ -67,6 +67,38 @@ The lead's own hook input has neither `agent_id` nor `agent_type` (measured).
 A teammate can start subagents (measured) but not teammates
 ([docs](https://code.claude.com/docs/en/agent-teams#limitations)). The hook input of such a subagent has the
 `session_id` of the teammate that started it, and an `agent_id` (measured).
+
+### A teammate's model
+
+Claude Code picks a teammate's model from the first of these that applies
+([docs](https://code.claude.com/docs/en/agent-teams#specify-teammates-and-models)):
+
+1. the model that the spawn prompt names for that teammate
+2. the `model` of the agent definition that the teammate starts from
+3. the environment variable `CLAUDE_CODE_SUBAGENT_MODEL`
+4. the lead's model
+
+The lead names a model with the `model` of the Agent call (measured; the docs page does not name the
+parameter). Each row is one pane teammate, and the last column is the `--model` on its command line
+(measured). Each teammate's transcript shows replies from the model that its `--model` names (measured):
+
+| Lead started with | `CLAUDE_CODE_SUBAGENT_MODEL` | `model` of the Agent call | Teammate's `--model` |
+|---|---|---|---|
+| `--model opus` | unset | none | `opus` |
+| `--model opus` | unset | `fable` | `fable` |
+| `--model sonnet` | unset | none | `sonnet` |
+| `--model sonnet` | unset | `opus` | `opus` |
+| `--model sonnet` | `opus` | none | `claude-opus-5-5` |
+| `--model sonnet` | `opus` | `haiku` | `haiku` |
+
+A lead on Fable that passes no `model` starts every teammate on Fable: the 13 running teammates of one
+such lead all had `--model fable` (measured). The plan gives Fable half of the weekly allowance
+(`allowance_percent_of_weekly: 50` in the cached usage of `~/.claude.json`, read on 2026-12-20). The skill
+therefore has the lead pass `model` on every Agent call that starts a teammate. The lead itself runs on
+Opus because the human decided that on 2026-12-20.
+
+Not measured: source 2, the model of an in-process teammate, and the cases that the docs page lists as
+overriding these sources, such as `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, which turns off sources 1 and 2.
 
 ### A teammate's name, and the human
 
@@ -93,15 +125,16 @@ A teammate can start subagents (measured) but not teammates
 ### What this repo's hooks do
 
 Four hooks treat an input that has an `agent_id` as the input of a subagent, so to them a pane teammate
-is an ordinary session. This table comes from reading the hooks. Only the denial by `claude-epic-guard` is
-measured (2.1.351, 2026-12-17).
+is an ordinary session. This table comes from reading the hooks. Two cells are also measured: the denial
+by `claude-epic-guard` (2.1.351, 2026-12-17), and the line of `claude-model-note` in a pane teammate that
+started on Fable.
 
 | Hook | Pane teammate | In-process teammate |
 |---|---|---|
 | `claude-epic-guard`, on an epic switch or close, or a move into `bin` | asks the human | denies the command |
 | `claude-bash-cwd-guard` | checks the call, as it does for the lead | allows the call unchecked |
 | `claude-context-note` | reports the teammate's own context use | stays silent |
-| `claude-model-note` | shows its line when the teammate's SessionStart input has the `source` `startup` and a Fable `model`. Not measured: whether that input has them | stays silent |
+| `claude-model-note` | shows its line when the teammate starts on Fable | stays silent |
 
 `claude-fanout-cwd-guard` does not read `agent_id`. It denies an Agent call whose prompt holds the path of
 another worktree of the same repo, and starting a teammate is an Agent call. It allows the call when the
