@@ -54,6 +54,7 @@ in-process anywhere else ([docs](https://code.claude.com/docs/en/settings-refere
 |---|---|---|---|
 | Process | its own | the lead's | measured |
 | Directory it starts in | the lead's | the lead's | measured |
+| Model | the lead's, passed as `--model` on the teammate's command line | not measured | measured on 2.1.353, 2026-12-20: the 17 running teammates of 2 leads |
 | `EnterWorktree` moves | the teammate alone | the lead too | measured |
 | Hook input `session_id` | its own | the lead's | measured |
 | Hook input `agent_id` | absent | present | measured, [docs](https://code.claude.com/docs/en/hooks#common-input-fields) |
@@ -91,7 +92,7 @@ A teammate can start subagents (measured) but not teammates
 
 ### What this repo's hooks do
 
-Three hooks treat a call whose input has an `agent_id` as a call from a subagent, so to them a pane teammate
+Four hooks treat an input that has an `agent_id` as the input of a subagent, so to them a pane teammate
 is an ordinary session. This table comes from reading the hooks. Only the denial by `claude-epic-guard` is
 measured (2.1.351, 2026-12-17).
 
@@ -100,6 +101,7 @@ measured (2.1.351, 2026-12-17).
 | `claude-epic-guard`, on an epic switch or close, or a move into `bin` | asks the human | denies the command |
 | `claude-bash-cwd-guard` | checks the call, as it does for the lead | allows the call unchecked |
 | `claude-context-note` | reports the teammate's own context use | stays silent |
+| `claude-model-note` | shows its line when the teammate's SessionStart input has the `source` `startup` and a Fable `model`. Not measured: whether that input has them | stays silent |
 
 `claude-fanout-cwd-guard` does not read `agent_id`. It denies an Agent call whose prompt holds the path of
 another worktree of the same repo, and starting a teammate is an Agent call. It allows the call when the
@@ -126,6 +128,29 @@ in, and `cd` moves the shell only within the session's working directories:
 - `EnterWorktree` with a `path` outside the repo's `.claude/worktrees/` asks the human each time, and no
   permission rule turns that prompt off
   ([docs](https://code.claude.com/docs/en/worktrees#ask-claude-to-create-a-worktree)).
+
+### Trust in the target repos
+
+Claude Code asks the human to trust each repo separately. Trust in the directory that holds the repos does not
+cover the repos in it (measured,
+[docs](https://code.claude.com/docs/en/permissions#project-allow-rules-and-workspace-trust)).
+
+- A pane teammate that called `EnterWorktree` in a repo not yet trusted got the question in its own pane and
+  stopped there. Nothing about it appeared on the lead's screen or in the lead's conversation, and the teammate
+  waited 1 hour 20 minutes, until the human answered (measured).
+- A lead started in one repo gets the question at its own start, so its teammates in that repo do not (measured).
+- The auto mode classifier refused a Claude session that tried to answer the question for the human (measured).
+
+This command prints `true` for a trusted repo and `false` for any other. It runs inside the sandbox:
+
+```sh
+jq -r --arg p "<absolute path of the checkout>" '.projects[$p].hasTrustDialogAccepted // false' ~/.claude.json
+```
+
+Pass the root of the main checkout, with no `/` at the end. Claude Code keeps the trust under
+[the root of the repo](https://code.claude.com/docs/en/permissions#what-runs-before-you-trust-a-folder), and a worktree
+uses [the main checkout's](https://code.claude.com/docs/en/permissions#project-allow-rules-and-workspace-trust). For the
+path of a worktree, or with a `/` at the end, the command printed `false` for a trusted repo (measured).
 
 ## A teammate's own worktree
 

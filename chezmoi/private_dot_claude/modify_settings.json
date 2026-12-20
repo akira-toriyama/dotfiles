@@ -2,13 +2,14 @@
 # chezmoi modify_ script for ~/.claude/settings.json: stdin is the live file,
 # stdout replaces it. Ensures only the numbered items below and passes the rest
 # through. A number is a label and is never reused (3: retired by 18; 5, 7,
-# 13: retired by 17; 6: retired by 22; 16: retired by 27).
+# 13: retired by 17; 6: retired by 22; 16: retired by 28).
 #   1. SessionStart hook: git-stale-check.
 #   2. allow the read-only git calls of the repo-state one-shot (status, log,
 #      worktree list). No mutating git verb is granted here.
 #   4. model "opus[1m]" and effortLevel "xhigh", only if absent (/model and
-#      /effort own the live values). Never pin a versioned model id. ultracode
-#      is session-scoped and cannot be seeded.
+#      /effort own the live values, and `/model <name>` saves its choice
+#      there, which item 27 reports). Never pin a versioned model id.
+#      ultracode is session-scoped and cannot be seeded.
 #   8. PreToolUse hook: claude-fanout-cwd-guard denies a fan-out that names
 #      another worktree of the session's repo; a subagent cannot change cwd.
 #   9. PreToolUse hook: claude-vncdo-guard denies vncdo without --timeout or
@@ -20,8 +21,11 @@
 #  12. PreToolUse hook: claude-epic-guard asks before an epic switch or close,
 #      or a move into bin; denies it in a subagent. Timeout 30 s: furrow may
 #      rebuild through the nix wrapper.
-#  14. allow `git-wo-delete`, ask on every `git push` spelling that deletes a
-#      ref. Never add an allow rule on a push deletion: an ask outranks an
+#  14. allow `git-wo-delete`, ask on a `git push` that deletes a ref in a
+#      spelling one of the five ask rules matches. Seven measured spellings
+#      match none, `git push origin +:b` and a trailing `--delete` among them
+#      (projects t-pv2a lists them). They stay uncovered: none has cost a
+#      branch. Never add an allow rule on a push deletion: an ask outranks an
 #      allow and a pattern cannot negate. `:**` is intended; `:*` matches
 #      nothing. Measured: the allow answers before the auto mode classifier.
 #  15. PostToolUse hook: claude-context-note.
@@ -66,7 +70,11 @@
 #  26. spinnerTipsEnabled false, only if absent: no tips on the spinner
 #      line. `/config` lists the key as "Show tips" and writes the live
 #      value (code.claude.com/docs/en/settings-reference#spinnertipsenabled).
-#  27. remove the sandbox write path item 16 seeded, ~/.local/state/furrow,
+#  27. SessionStart hook: claude-model-note tells the user when a new session
+#      starts on Fable, and names the live `model` of item 4. `/model <name>`
+#      reports the saved default in the session that ran it, and in no other
+#      (measured 2026-12-20).
+#  28. remove the sandbox write path item 16 seeded, ~/.local/state/furrow,
 #      then any sandbox key the removal emptied. furrow v11 writes nothing
 #      there: the session-warn record it was for went with the session guard
 #      (projects t-dqf3, t-p9sd). Item 23 runs after it, and creates no
@@ -103,6 +111,8 @@ cmd_contextnote='$HOME/.local/bin/claude-context-note'
 cmd_pipestatus='$HOME/.local/bin/claude-pipestatus-guard'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
 cmd_prstate='$HOME/.local/bin/claude-pr-state-guard'
+# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
+cmd_modelnote='$HOME/.local/bin/claude-model-note'
 
 input=$(cat)
 [ -n "$input" ] || input='{}'
@@ -120,7 +130,7 @@ if ! command -v jq >/dev/null 2>&1 || ! printf '%s' "$input" | jq -e . >/dev/nul
   exit 0
 fi
 
-out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" --arg boards "$boards" '
+out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" --arg modelnote "$cmd_modelnote" --arg boards "$boards" '
   def hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $cmd);
   def fanout_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $fanout);
   def vnc_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $vnc);
@@ -130,6 +140,7 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
   def contextnote_hook_present: [ (.hooks.PostToolUse // [])[]?.hooks[]?.command ] | any(. == $contextnote);
   def pipestatus_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $pipestatus);
   def prstate_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $prstate);
+  def modelnote_hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $modelnote);
 
   def retired: [ "$HOME/.local/bin/claude-work-report-check"
                , "$HOME/.local/bin/claude-projects-lint-note"
@@ -160,6 +171,12 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
       | (.hooks.SessionStart //= [])
       | (.hooks.SessionStart += [ { hooks: [ { type: "command", command: $cmd } ] } ])
     end )
+  | ( if modelnote_hook_present then .
+      else
+          (.hooks //= {})
+        | (.hooks.SessionStart //= [])
+        | (.hooks.SessionStart += [ { hooks: [ { type: "command", command: $modelnote, timeout: 10 } ] } ])
+      end )
   | ( if fanout_hook_present then .
       else
           (.hooks //= {})

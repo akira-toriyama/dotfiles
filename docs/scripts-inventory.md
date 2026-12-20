@@ -25,7 +25,8 @@ Applies to: `executable_git-stale-check` / `executable_zmk-log-capture.sh` /
 `executable_claude-fanout-cwd-guard` /
 `executable_claude-board-shard-guard` / `executable_claude-bash-cwd-guard` /
 `executable_claude-epic-guard` / `executable_claude-pipestatus-guard` /
-`executable_claude-context-note` / `executable_imprint-battery-notify` / `modify_settings.json`.
+`executable_claude-context-note` / `executable_claude-model-note` /
+`executable_imprint-battery-notify` / `modify_settings.json`.
 
 `modify_settings.json` is the extreme case of this category: on failure it **passes stdin through and exits 0**
 (doing nothing is cheaper than writing a broken settings.json).
@@ -76,6 +77,7 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 | `executable_claude-pipestatus-guard` | `scripts/test_claude_pipestatus_guard.py` |
 | `executable_claude-pr-state-guard` | `scripts/test_claude_pr_state_guard.py` |
 | `executable_claude-context-note` | `scripts/test_claude_context_note.py` |
+| `executable_claude-model-note` | `scripts/test_claude_model_note.py` |
 | `executable_claude-agent-usage` | `scripts/test_claude_agent_usage.py` |
 | `executable_git-wo-delete` | `scripts/test_git_wo_delete.py` |
 | `modify_settings.json` | `scripts/test_modify_settings.py` |
