@@ -379,6 +379,22 @@ class Seeds(unittest.TestCase):
                 got = json.loads(run(json.dumps(given)).stdout)
                 self.assertEqual(got["teammateMode"], "auto")
 
+    def test_it_seeds_the_focus_view_and_no_spinner_tips_when_absent(self) -> None:
+        got = json.loads(run("{}").stdout)
+        self.assertEqual(got["viewMode"], "focus")
+        self.assertIs(got["spinnerTipsEnabled"], False)
+
+    def test_it_does_not_override_an_existing_view_or_tips_choice(self) -> None:
+        """The live file keeps a view the user wrote there, and the answer
+        `/config` wrote for "Show tips". A seed written with jq's `//=` reads
+        a live false as absent, so both booleans are checked."""
+        for tips in (True, False):
+            with self.subTest(tips=tips):
+                given = {"viewMode": "default", "spinnerTipsEnabled": tips}
+                got = json.loads(run(json.dumps(given)).stdout)
+                self.assertEqual(got["viewMode"], "default")
+                self.assertIs(got["spinnerTipsEnabled"], tips)
+
 
 class Retires(unittest.TestCase):
     """A live settings.json keeps the handlers an earlier seed wrote. Once
