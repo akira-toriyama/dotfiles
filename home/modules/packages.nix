@@ -379,7 +379,7 @@ in
     # name is an update, not an exclusion (projects t-77bt, t-p9sd). The name
     # is `cc-` and the first 8 characters of the session's id. A FURROW_AS the
     # caller set wins; outside Claude Code nothing is set. A cloud session runs
-    # no wrapper and exports FURROW_AS itself (projects CLAUDE.md).
+    # no wrapper and exports FURROW_AS itself.
     (sourceBuiltCLI {
       name = "furrow";
       prelude = ''
