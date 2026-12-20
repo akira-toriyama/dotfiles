@@ -16,6 +16,7 @@
 `Don't call it:` の側にある同義語は使わない。
 詳細: [docs/reproduction-architecture.md](docs/reproduction-architecture.md) /
 環境の資料: [docs/system-inventory.md](docs/system-inventory.md) /
+Claude Code の agent teams: [docs/agent-teams.md](docs/agent-teams.md) /
 運用: [docs/operations.md](docs/operations.md)
 
 **最終目標**: この機械を捨てても、新しい Mac で `install.sh` の 1 コマンドから同等の環境を再現できる状態を保つ。
