@@ -74,7 +74,7 @@ pull request の bot のコメントと check を読む: `gh pr view <番号> --
 ### 結果を返す
 
 - 見つけたもの、結果、次の teammate に渡すことは、`furrow note <id> -`（本文を stdin から読む）で task の本文に足し、
-  `furrow sync -b <id>` で送る。sync はサンドボックスの外で実行する。結果は、merge の前に書く。
+  `furrow sync` で送る。sync はサンドボックスの外で実行する。結果は、merge の前に書く。
 - projects の worktree の中では、furrow に `FURROW_DIR=<元の checkout>/.furrow` を付ける。worktree の中の `.furrow` は
   board の写しで、furrow は写しへの書き込みを断る。
 - 最後の返答は 1 行にする。lead には、最後の返答が丸ごと届く。review 待ちで返すときは、その 1 行に、review 待ちで

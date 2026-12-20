@@ -187,11 +187,11 @@ directory of the `projects` repo.
 - In a worktree of another repo, furrow found the board with no `FURROW_DIR`, and `furrow note <id> -` wrote
   the body inside the sandbox (measured in a worktree of dotfiles, in a team whose lead started in the
   directory that holds the repos).
-- A plain `furrow sync` did not send that body. It printed `1 body edit(s) left uncommitted`, and
-  `furrow sync -b <id>` sent it. After the same note run outside the sandbox, a plain `furrow sync` sent the
-  body (both measured). furrow records the bodies it wrote in a file inside the board repo's git directory
-  (`internal/app/bodyjournal.go` in furrow), and the sandbox lets a command write the board's `.furrow` but not
-  that `.git` (item 23 of [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json)).
+- A plain `furrow sync`, run outside the sandbox, sends that body. furrow records the bodies it wrote in
+  `.furrow/.local/touched-bodies`, and the sandbox lets a command write the board's `.furrow` (item 23 of
+  [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json)). Measured with furrow v11
+  (da1de584, 2026-12-20) on a copy of the board. The note ran while the copy's `.git` was read-only, which
+  stood in for the sandbox, and the next plain `furrow sync` pushed the body.
 - In a worktree of `projects` itself, `.furrow` is a copy of the board. furrow refuses a write to the copy and
   names the board's path, which goes in `FURROW_DIR` (`worktree-copy` in `furrow --help`).
 
