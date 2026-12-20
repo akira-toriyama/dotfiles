@@ -3,10 +3,8 @@
 # After an edit here or from Ghostty's Open Config, run `chezmoi re-add` to keep it.
 # Reference: ghostty +show-config --default --docs
 
-# The first window after Ghostty starts attaches to tmux's main session, and
-# creates it when there is none; later tabs and windows get a plain shell.
-# The path is absolute because Ghostty started from the Dock has no Nix
-# directory in its PATH (measured 2026-12-17: /usr/bin:/bin:/usr/sbin:/sbin).
-# home-manager links tmux into /etc/profiles/per-user/<user>/bin, and the
-# shell: prefix runs the line through /bin/sh -c, which expands $USER.
-initial-command = shell:/etc/profiles/per-user/$USER/bin/tmux new-session -A -s main
+# No initial-command: every window starts a plain shell, and a tmux session is
+# started by hand. An initial-command that attaches the first window to a tmux
+# session leaves that session on the server when no window shows it (measured
+# 2026-12-20: `tmux ls` listed a session that such an initial-command made on
+# 2026-12-18, with no client attached).
