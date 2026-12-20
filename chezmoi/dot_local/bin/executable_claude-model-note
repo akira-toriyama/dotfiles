@@ -65,7 +65,7 @@ fi
 
 jq -cn --arg default "$default" '
   ( if ($default | test("fable"; "i")) then
-      "This session runs on Fable, and so will new sessions: the default model in ~/.claude/settings.json is \"\($default)\". To change the default, run /model <name>. To switch one session only, press s on a model\u0027s row in /model."
+      "This session runs on Fable, and new sessions default to it: the default model in ~/.claude/settings.json is \"\($default)\". To change the default, run /model <name>. To switch one session only, press s on a model\u0027s row in /model."
     elif $default != "" then
       "This session runs on Fable. The default model in ~/.claude/settings.json is \"\($default)\"."
     else

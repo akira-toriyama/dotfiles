@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "chezmoi" / "dot_local" / "bin" / "executable_claude-model-note"
 
 EVERY_SESSION = (
-    "This session runs on Fable, and so will new sessions: the default model "
+    "This session runs on Fable, and new sessions default to it: the default model "
     'in ~/.claude/settings.json is "{default}". To change the default, run '
     "/model <name>. To switch one session only, press s on a model's row in "
     "/model."

@@ -101,7 +101,7 @@ measured (2.1.351, 2026-12-17).
 | `claude-epic-guard`, on an epic switch or close, or a move into `bin` | asks the human | denies the command |
 | `claude-bash-cwd-guard` | checks the call, as it does for the lead | allows the call unchecked |
 | `claude-context-note` | reports the teammate's own context use | stays silent |
-| `claude-model-note` | reads the teammate's own start. Not measured: whether that input has the `source` `startup` and a `model` | stays silent |
+| `claude-model-note` | shows its line when the teammate's SessionStart input has the `source` `startup` and a Fable `model`. Not measured: whether that input has them | stays silent |
 
 `claude-fanout-cwd-guard` does not read `agent_id`. It denies an Agent call whose prompt holds the path of
 another worktree of the same repo, and starting a teammate is an Agent call. It allows the call when the

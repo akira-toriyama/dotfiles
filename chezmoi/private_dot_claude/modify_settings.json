@@ -72,7 +72,7 @@
 #      value (code.claude.com/docs/en/settings-reference#spinnertipsenabled).
 #  27. SessionStart hook: claude-model-note tells the user when a new session
 #      starts on Fable, and names the live `model` of item 4. `/model <name>`
-#      says that it saved a default only in the session that ran it
+#      reports the saved default in the session that ran it, and in no other
 #      (measured 2026-12-20).
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
