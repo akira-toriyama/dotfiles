@@ -1,8 +1,8 @@
 { ... }:
 
 {
-  # tmux, the multiplexer that Ghostty hosts: Ghostty's first window attaches
-  # to its main session (Ghostty's config.ghostty, which chezmoi owns).
+  # tmux, the multiplexer that Ghostty hosts. A session is started by hand:
+  # Ghostty's config.ghostty, which chezmoi owns, starts none.
   # home-manager writes ~/.config/tmux/tmux.conf.
   programs.tmux = {
     enable = true;
