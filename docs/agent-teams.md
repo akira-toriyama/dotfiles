@@ -129,9 +129,9 @@ Put these steps in the prompt that starts the teammate:
 3. Run `git switch -c wo/<topic>`. Do not rename the branch with `git branch -m`: inside the sandbox it cannot
    write `.git/config` and exits 128 (measured).
 4. After the pull request is merged and before the teammate ends, call `ExitWorktree` with
-   `action: "remove"`. When the worktree has commits, the call needs `discard_changes: true`, which also drops
-   uncommitted files. The worktree and the branch `worktree-<topic>` are deleted, and the local branch
-   `wo/<topic>` stays (measured).
+   `action: "remove"`. When the worktree has commits, the call needs `discard_changes: true` (measured). That
+   flag also drops uncommitted files, according to the tool's own description. The worktree and the branch
+   `worktree-<topic>` are deleted, and the local branch `wo/<topic>` stays (measured).
 
 If the teammate ended without step 4, its worktree stays on disk, locked (measured). Remove it outside the
 sandbox with `git worktree unlock <path>` and then `git worktree remove <path>`
