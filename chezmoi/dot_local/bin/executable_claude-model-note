@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# claude-model-note — Claude Code SessionStart hook: when a new session starts
+# on Fable, show the user one line that says so and names the saved default
+# model.
+#
+# WHY: `/model <name>` saves its choice as the default for new sessions, and
+# says so once, in the session that ran it. On 2026-12-20 a `/model fable`
+# typed at 11:04 left `"model": "fable"` in ~/.claude/settings.json, and 21
+# main sessions started on Fable before the user noticed at 16:03 (counted
+# from the model of each transcript's assistant records). The plan gives
+# Fable half of the weekly allowance (`allowance_percent_of_weekly: 50` in
+# the cached usage of ~/.claude.json, the same day).
+#
+# The session's model is the hook input's `model`. Measured on Claude Code
+# 2.1.353 (2026-12-20): the input of an interactive session started with
+# `--model fable` carries "claude-fable-5-2", and the input of a headless
+# `claude -p --model fable` session has no `model`. Without the field the
+# hook prints nothing: nobody reads the start of a headless session.
+#
+# Only a new session counts: `source` is "startup" (measured in both kinds of
+# session). A resumed, cleared or compacted session keeps the model its user
+# has already seen. An input that carries agent_id is a subagent's, and gets
+# no line either.
+#
+# The saved default is `model` in $HOME/.claude/settings.json, the file that
+# `/model` writes. It only chooses the wording. When the default is Fable
+# too, every new session starts on Fable until `/model` saves another one.
+# When it is not, the session was given its model another way, such as
+# `--model`, which is how a lead starts a teammate (the command lines of 17
+# running teammates, the same day).
+#
+# Output: {"systemMessage": <line>}. The terminal prints it under the banner
+# as `SessionStart:startup says: <line>` (measured, same version and date).
+#
+# Fail-open: no jq / unparseable stdin → print nothing, exit 0. A settings
+# file that cannot be read leaves the default out of the line.
+#
+# Owned by dotfiles (chezmoi → ~/.local/bin/claude-model-note). Wired from
+# ~/.claude/settings.json hooks.SessionStart by modify_settings.json
+# (item 27). Tests: scripts/test_claude_model_note.py (unittest, CI).
+set -u
+
+command -v jq >/dev/null 2>&1 || exit 0
+
+input=$(cat 2>/dev/null) || exit 0
+
+model=$(printf '%s' "$input" | jq -r '
+  select((.agent_id // "") == "" and .source == "startup")
+  | .model | strings | select(test("fable"; "i"))
+' 2>/dev/null) || exit 0
+[ -n "$model" ] || exit 0
+
+default=
+if [ -n "${HOME:-}" ] && [ -r "$HOME/.claude/settings.json" ]; then
+  default=$(jq -r '.model | strings' "$HOME/.claude/settings.json" 2>/dev/null) || default=
+fi
+
+jq -cn --arg default "$default" '
+  ( if ($default | test("fable"; "i")) then
+      "This session runs on Fable, and so will every new session: the saved default model is \"\($default)\". /model <name> saves another default, and pressing s in the /model picker uses a model for this session only."
+    elif $default != "" then
+      "This session runs on Fable. The saved default model is \"\($default)\"."
+    else
+      "This session runs on Fable."
+    end )
+  | {systemMessage: .}
+'
+exit 0

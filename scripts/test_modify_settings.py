@@ -40,6 +40,7 @@ LIST_TABLE_NOTE = "$HOME/.local/bin/claude-list-table-note"
 CONTEXT_NOTE = "$HOME/.local/bin/claude-context-note"
 PIPESTATUS_GUARD = "$HOME/.local/bin/claude-pipestatus-guard"
 PR_STATE_GUARD = "$HOME/.local/bin/claude-pr-state-guard"
+MODEL_NOTE = "$HOME/.local/bin/claude-model-note"
 WO_DELETE_ALLOW = "Bash(git-wo-delete:*)"
 FURROW_STATE_DIR = "~/.local/state/furrow"
 REF_DELETE_ASKS = [
@@ -163,9 +164,27 @@ class NeverLoses(unittest.TestCase):
 
 
 class Seeds(unittest.TestCase):
-    def test_it_adds_the_session_start_hook(self) -> None:
+    def test_it_adds_the_session_start_hooks(self) -> None:
         got = json.loads(run("{}").stdout)
-        self.assertEqual(commands(got, "SessionStart"), [STALE_CHECK])
+        self.assertEqual(commands(got, "SessionStart"), [STALE_CHECK, MODEL_NOTE])
+
+    def test_the_model_note_runs_at_session_start_with_a_short_timeout(self) -> None:
+        got = json.loads(run("{}").stdout)
+        self.assertIn(
+            {"hooks": [{"type": "command", "command": MODEL_NOTE, "timeout": 10}]},
+            got["hooks"]["SessionStart"],
+        )
+
+    def test_the_model_note_joins_a_live_file_that_has_the_stale_check(self) -> None:
+        live = {
+            "hooks": {
+                "SessionStart": [
+                    {"hooks": [{"type": "command", "command": STALE_CHECK}]}
+                ]
+            }
+        }
+        got = json.loads(run(json.dumps(live)).stdout)
+        self.assertEqual(commands(got, "SessionStart"), [STALE_CHECK, MODEL_NOTE])
 
     def test_it_adds_the_fanout_guard_as_a_pretooluse_hook(self) -> None:
         """A hook that can deny. If its registration drops, every other hook
@@ -488,6 +507,7 @@ class Idempotent(unittest.TestCase):
         settings = run(run("{}").stdout).stdout
         got = json.loads(settings)
         self.assertEqual(commands(got, "SessionStart").count(STALE_CHECK), 1)
+        self.assertEqual(commands(got, "SessionStart").count(MODEL_NOTE), 1)
         self.assertEqual(commands(got, "PreToolUse").count(FANOUT_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(BASH_CWD_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(EPIC_GUARD), 1)

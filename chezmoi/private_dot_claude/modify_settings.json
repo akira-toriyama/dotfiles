@@ -7,8 +7,9 @@
 #   2. allow the read-only git calls of the repo-state one-shot (status, log,
 #      worktree list). No mutating git verb is granted here.
 #   4. model "opus[1m]" and effortLevel "xhigh", only if absent (/model and
-#      /effort own the live values). Never pin a versioned model id. ultracode
-#      is session-scoped and cannot be seeded.
+#      /effort own the live values, and `/model <name>` saves its choice
+#      there: item 27). Never pin a versioned model id. ultracode is
+#      session-scoped and cannot be seeded.
 #   8. PreToolUse hook: claude-fanout-cwd-guard denies a fan-out that names
 #      another worktree of the session's repo; a subagent cannot change cwd.
 #   9. PreToolUse hook: claude-vncdo-guard denies vncdo without --timeout or
@@ -69,6 +70,10 @@
 #  26. spinnerTipsEnabled false, only if absent: no tips on the spinner
 #      line. `/config` lists the key as "Show tips" and writes the live
 #      value (code.claude.com/docs/en/settings-reference#spinnertipsenabled).
+#  27. SessionStart hook: claude-model-note tells the user when a new session
+#      starts on Fable, and whether the live `model` of item 4 is Fable too.
+#      Nothing else shows that `/model <name>` changed that value for the
+#      sessions that start after it.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
@@ -99,6 +104,8 @@ cmd_contextnote='$HOME/.local/bin/claude-context-note'
 cmd_pipestatus='$HOME/.local/bin/claude-pipestatus-guard'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
 cmd_prstate='$HOME/.local/bin/claude-pr-state-guard'
+# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
+cmd_modelnote='$HOME/.local/bin/claude-model-note'
 
 input=$(cat)
 [ -n "$input" ] || input='{}'
@@ -116,7 +123,7 @@ if ! command -v jq >/dev/null 2>&1 || ! printf '%s' "$input" | jq -e . >/dev/nul
   exit 0
 fi
 
-out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" --arg boards "$boards" '
+out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" --arg modelnote "$cmd_modelnote" --arg boards "$boards" '
   def hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $cmd);
   def fanout_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $fanout);
   def vnc_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $vnc);
@@ -126,6 +133,7 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
   def contextnote_hook_present: [ (.hooks.PostToolUse // [])[]?.hooks[]?.command ] | any(. == $contextnote);
   def pipestatus_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $pipestatus);
   def prstate_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $prstate);
+  def modelnote_hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $modelnote);
 
   def retired: [ "$HOME/.local/bin/claude-work-report-check"
                , "$HOME/.local/bin/claude-projects-lint-note"
@@ -156,6 +164,12 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
       | (.hooks.SessionStart //= [])
       | (.hooks.SessionStart += [ { hooks: [ { type: "command", command: $cmd } ] } ])
     end )
+  | ( if modelnote_hook_present then .
+      else
+          (.hooks //= {})
+        | (.hooks.SessionStart //= [])
+        | (.hooks.SessionStart += [ { hooks: [ { type: "command", command: $modelnote, timeout: 10 } ] } ])
+      end )
   | ( if fanout_hook_present then .
       else
           (.hooks //= {})
