@@ -204,6 +204,21 @@ the steps of both teammates for the measurements below. Unverified: the same ste
 - `worktree.bgIsolation` in the settings. It applies to background sessions only
   ([docs](https://code.claude.com/docs/en/settings-reference#worktree-bgisolation)).
 
+## Temporary files
+
+`$TMPDIR` is one directory outside the Bash sandbox, under `/var/folders`, and another one inside it,
+`/tmp/claude-501`. Every session of the same user shares both (measured with two sessions on each side). So
+`$TMPDIR/pr-body.md` is the same file for every session, and a file written inside the sandbox is not the file
+that the same name gives outside it.
+
+- `claude-pr-body-guard` denies `gh pr create` and `gh pr edit` when the body is read from such a directory. The
+  header of [the hook](../chezmoi/dot_local/bin/executable_claude-pr-body-guard) names the two pull requests
+  that got another session's body, and what the hook does not catch.
+- A body on stdin (`--body-file -`) needs no file.
+- The scratchpad directory that the system prompt names is the session's own, and its path is the same on both
+  sides of the sandbox (measured). Two sessions started with `claude -p` said that their system prompt names
+  none (measured). Unverified: whether in-process teammates share the lead's scratchpad.
+
 ## Writing to the board from a worktree
 
 A teammate writes what it found and its result into the body of its furrow task. The board is the `.furrow`
@@ -219,6 +234,13 @@ directory of the `projects` repo.
   that `.git` (item 23 of [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json)).
 - In a worktree of `projects` itself, `.furrow` is a copy of the board. furrow refuses a write to the copy and
   names the board's path, which goes in `FURROW_DIR` (`worktree-copy` in `furrow --help`).
+
+## What reaches a teammate at work
+
+A message sent with `SendMessage` to a teammate at work arrives after the teammate's current turn ends
+(measured). The tool's result says so: `If <name> is busy, it will not see this message until its current turn
+ends.` A decision that changed during the turn still reached a teammate through the task body, because the body
+told the teammate to read it again before the step that depended on the decision (measured).
 
 ## What reaches the lead
 

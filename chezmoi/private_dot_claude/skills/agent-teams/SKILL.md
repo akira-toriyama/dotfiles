@@ -23,6 +23,8 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
     頼む。Claude は代わりに答えない。
 - **指示は、task の id と「`agent-teams` の skill を読む」を基本にする。** 足りないことは、指示ではなく task の本文に
   書く。
+- **結論を変えうる決定とユーザーの意向は、起こす前に task の本文に書く。** 作業中の teammate に `SendMessage` で
+  送っても、その turn が終わるまで届かない。途中で変わりうるものは、どの段の前に本文を読み直すかも書いておく。
 - **Agent の `name` は、CLAUDE.md の 1 節と 3 節の形にする。** teammate は、その末尾から自分の役割を読む。
 - 指示に、同じ repo の別の worktree の path を書かない。1 つの repo で起動した lead では、hook の
   `claude-fanout-cwd-guard` が起動を止める。

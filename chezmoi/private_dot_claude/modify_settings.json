@@ -77,6 +77,9 @@
 #      starts on Fable, and names the live `model` of item 4. `/model <name>`
 #      reports the saved default in the session that ran it, and in no other
 #      (measured 2026-12-20).
+#  28. PreToolUse hook: claude-pr-body-guard denies a `gh pr create` or
+#      `gh pr edit` whose --body-file is in a temporary directory that every
+#      session shares; two pull requests got another session's body there.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
@@ -109,6 +112,8 @@ cmd_pipestatus='$HOME/.local/bin/claude-pipestatus-guard'
 cmd_prstate='$HOME/.local/bin/claude-pr-state-guard'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
 cmd_modelnote='$HOME/.local/bin/claude-model-note'
+# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
+cmd_prbody='$HOME/.local/bin/claude-pr-body-guard'
 
 input=$(cat)
 [ -n "$input" ] || input='{}'
@@ -126,7 +131,7 @@ if ! command -v jq >/dev/null 2>&1 || ! printf '%s' "$input" | jq -e . >/dev/nul
   exit 0
 fi
 
-out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" --arg modelnote "$cmd_modelnote" --arg boards "$boards" '
+out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" --arg prbody "$cmd_prbody" --arg modelnote "$cmd_modelnote" --arg boards "$boards" '
   def hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $cmd);
   def fanout_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $fanout);
   def vnc_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $vnc);
@@ -137,6 +142,7 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
   def pipestatus_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $pipestatus);
   def prstate_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $prstate);
   def modelnote_hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $modelnote);
+  def prbody_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $prbody);
 
   def retired: [ "$HOME/.local/bin/claude-work-report-check"
                , "$HOME/.local/bin/claude-projects-lint-note"
@@ -208,6 +214,12 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
           (.hooks //= {})
         | (.hooks.PreToolUse //= [])
         | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $prstate, timeout: 10 } ] } ])
+      end )
+  | ( if prbody_hook_present then .
+      else
+          (.hooks //= {})
+        | (.hooks.PreToolUse //= [])
+        | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $prbody, timeout: 10 } ] } ])
       end )
   | ( if contextnote_hook_present then .
       else
