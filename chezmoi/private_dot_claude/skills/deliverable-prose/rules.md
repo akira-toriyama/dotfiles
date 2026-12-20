@@ -1,70 +1,51 @@
-# Rules for English prose in deliverables
+# 成果物の文章の規則
 
-These rules judge one kind of text: the English a change leaves behind — committed
-Markdown, commit messages, a pull-request description. They do not judge a message from the
-user, a reply to the user, or a task body. The writer reads them before writing that text.
+この規則が判定するのは、変更が後に残す文章だけ: コミットする Markdown と hook の文言、commit メッセージ、
+pull request の本文。英語の文章も、日本語の文章（CLAUDE.md、skills、agents、rules、hook の文言）も含む。
+ユーザーからのメッセージ、ユーザーへの返答、task 本文は判定しない。書き手は、その文章を書く前にこれを読む。
 
-Two facts about the reader decide them. A later Claude Code session maintains the repo.
-That session has the page and nothing of the session that wrote the page (global
-CLAUDE.md, "Development policy"). A person who prefers another language reads the page
-through machine translation (doc-consistency-policy, "The language matrix").
+読み手についての 2 つの事実が、規則を決める。後の Claude Code のセッションが repo を保守する。そのセッションは
+ページを持つが、ページを書いたセッションのものは何も持たない（global CLAUDE.md の「開発の方針」）。英語のページは、
+ほかの言語を好む人が機械翻訳を通して読む（言語の rule、`~/.claude/rules/language.md`）。
 
-## Out of scope
+## 対象外
 
-- Japanese text.
-- Code blocks, command output, identifiers, paths, URLs, generated blocks, and words
-  quoted from someone else.
-- What a machine can find: spelling, a sentence that is too long, a repeated word,
-  Markdown syntax, a dead link, the grammar of a commit subject.
-- Whether a statement is true. Rule 1 covers how a fix treats a fact.
-- Text the change did not touch, except where the change makes it wrong: a fact that is
-  now stated twice, a reference to something the change removed.
-- Whether a term the repo's glossary defines is a coined or a rare word (rules 2 and 10).
+- コードブロック、コマンドの出力、識別子、パス、URL、生成されたブロック、ほかの人の言葉の引用。
+- 機械が見つけられるもの: 綴り、長すぎる文、繰り返した語、Markdown の構文、切れたリンク、commit の subject の文法。
+- 述べていることが正しいかどうか。直しが事実をどう扱うかは、規則 1 が決める。
+- 変更が触れていない文章。ただし、変更のせいで誤りになったところは除く: 2 度述べることになった事実、変更が消した
+  ものへの参照。
+- repo の glossary が定義している用語が、造語や珍しい語かどうか（規則 2 と 10）。
 
-## Rules
+## 規則
 
-1. **No fact is added.** A fix rewords what the text already states. It brings no number,
-   result, cause or name that is not there. When a sentence is weak because a fact is
-   missing, the finding is `needs a fact`, and it names the fact to ask for.
-2. **The page is enough.** The reader was not in the session. A finding: a reference to
-   something the page does not hold (`the fix above`, `as discussed`, `the earlier
-   approach`); a name made up during the work and never defined (`the fast path`,
-   `phase 2`); `this`, `it` or `that` with no noun on the page to point at. For a commit
-   message and a pull-request description, the diff is part of the page.
-3. **A document says what is; a commit says what changed.** A finding: a sentence in a
-   README or in a page under `docs/` that tells the reader how the text or the behaviour
-   used to be. `The hook now reads the transcript` becomes `The hook reads the
-   transcript`. Words such as `now`, `no longer` and `previously` often mark such a
-   sentence; a word alone is not a finding. History belongs in the commit message, in the
-   pull-request description, and in a record whose entries carry dates: a decision table,
-   a ledger, a changelog.
-4. **The point comes first.** "Output shape" in the global CLAUDE.md asks this of a reply.
-   A document, a section, a paragraph and a pull-request description must do the same. A
-   finding: background before the point; a paragraph whose first sentence does not say
-   what the paragraph is for; a closing summary that is the first place the point appears.
-5. **One reading is enough.** A finding when a sentence has to be read twice: a chain of
-   modifiers before its noun (`the per-session transcript-scoped id check`); several
-   claims joined by commas or dashes alone; a parenthesis that can attach to two things; a
-   pronoun with two candidates. The fix is usually two sentences.
-6. **Nothing is said twice.** A finding: the same content again with nothing added — a
-   restatement after `in other words`, a paragraph that reads a table aloud, a summary of
-   the section the reader has just finished.
-7. **A sentence is repaired, not annotated.** When a sentence is wrong or unclear, the
-   change rewrites that sentence. A finding: a `Note:`, a parenthesis or a second
-   explanation that the diff adds beside a sentence to correct it, while the sentence
-   itself stays.
-8. **Every sentence gives the reader something to check or to act on.** A finding: a
-   sentence that only announces the text or comments on it (`This section describes …`,
-   `It is worth noting that …`); a sentence that tells the reader how to feel about a fact
-   (`surprisingly`, `simply`); a sentence that praises the work, or the care taken, in
-   place of saying what was done (`robust`, `carefully`). The quoted words are examples,
-   not a list to match. If the sentence still states a fact without the word, propose it
-   without the word. If nothing is left, propose deleting the sentence. If a fact is what
-   is missing, the finding is `needs a fact`.
-9. **One name for one thing.** A thing keeps the name it was first given: `gate`, then
-   `check`, then `guard` for one script is a finding. So is one name for two things. Where
-   the repo has a glossary, its term is the name.
-10. **Plain words.** A finding: an idiom or a figure of speech where a literal phrase
-    exists (`the pointer dangles` becomes `the pointer names a file that does not exist`);
-    a rare word where a common one says the same; a word coined for the occasion. A term
-    established in software is not a finding: `rebase`, `fixture`, `idempotent`.
+1. **事実を足さない。** 直しは、文章がすでに述べていることを言い換える。そこに無い数・結果・原因・名前を持ち込まない。
+   事実が欠けているために文が弱いときは、指摘を `needs a fact` とし、求める事実を名指す。
+2. **ページだけで足りる。** 読み手は、そのセッションにいなかった。指摘になるもの: ページが持たないものへの参照
+   （`the fix above`、`as discussed`、`the earlier approach`）、作業中に作って定義しなかった名前（`the fast path`、
+   `phase 2`）、ページの中に指す先の名詞が無い `this`・`it`・`that`。commit メッセージと pull request の本文
+   では、diff もページの一部。
+3. **文書は今の姿を、commit は変わったことを書く。** 指摘になるもの: README や `docs/` の下のページで、文章や振る舞いが
+   以前どうだったかを読み手に伝える文。`The hook now reads the transcript` は `The hook reads the transcript` になる。
+   `now`・`no longer`・`previously` のような語が、そうした文の目印になることが多い。ただし、語だけでは指摘にならない。
+   履歴の置き場所は、commit メッセージ、pull request の本文、項目に日付の付いた記録（決定の表、ledger、changelog）。
+4. **要点を先に書く。** global CLAUDE.md の「出力の形」は、返答にこれを求める。文書、節、段落、pull request の本文も
+   同じにする。指摘になるもの: 要点より前にある背景、最初の文が段落の目的を言っていない段落、要点が初めて出てくるのが
+   締めの要約である文章。
+5. **1 回読めば分かる。** 文を 2 度読まないと分からないときは、指摘になる: 名詞の前に連なる修飾語
+   （`the per-session transcript-scoped id check`）、カンマやダッシュだけでつないだ複数の主張、2 つのものに掛かりうる
+   括弧、候補が 2 つある代名詞。直しは、たいてい 2 文に分けること。
+6. **同じことを 2 度言わない。** 指摘になるもの: 何も足さずに同じ中身を繰り返すこと — `in other words` の後の言い直し、
+   表を読み上げる段落、読み手が読み終えたばかりの節の要約。
+7. **文は注釈せずに直す。** 文が誤っているか分かりにくいときは、変更がその文を書き直す。指摘になるもの: 文はそのままで、
+   それを正すために diff が横に足した `Note:`、括弧、2 つ目の説明。
+8. **どの文も、読み手が確かめるか、行動できるものを渡す。** 指摘になるもの: 文章を予告・論評するだけの文
+   （`This section describes …`、`It is worth noting that …`）、事実をどう感じるべきかを読み手に告げる文
+   （`surprisingly`、`simply`）、したことを言わずに、作業やその丁寧さを褒める文（`robust`、`carefully`）。引用した
+   語は例であって、照らし合わせる一覧ではない。その語を除いても文が事実を述べているなら、語を除いた形を提案する。何も
+   残らないなら、文を消すことを提案する。欠けているのが事実なら、指摘は `needs a fact`。
+9. **1 つのものに 1 つの名前。** ものは、最初に付けた名前を保つ: 1 つのスクリプトを `gate`、次に `check`、次に `guard`
+   と呼ぶのは指摘になる。2 つのものに 1 つの名前を付けるのも同じ。repo に glossary があるなら、その用語が名前になる。
+10. **平易な語。** 指摘になるもの: 文字どおりの言い方があるのに使う慣用句や比喩（`the pointer dangles` は
+    `the pointer names a file that does not exist` になる）、同じことを言える一般的な語があるのに使う珍しい語、その場で
+    作った語。ソフトウェアで定着した用語は、指摘にならない: `rebase`、`fixture`、`idempotent`。

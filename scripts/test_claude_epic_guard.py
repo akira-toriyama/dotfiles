@@ -30,6 +30,8 @@ Pinned here:
   7. A close runs scripts/pre-epic-done.sh of each repo of the epic whose clone
      holds one; its exit 1 denies the close, any other exit goes on to the
      dialog.
+  8. A decision outside the sandbox (tool_input.dangerouslyDisableSandbox
+     true) → deny: there the sandbox prompt stands in for the dialog.
 
 furrow is replaced by a stub at the head of PATH: the real one would make the
 results depend on this machine's board config.
@@ -178,11 +180,19 @@ def run(
 
 
 def bash(
-    command: str, *, cwd: str = "/", agent: str | None = None, **kw: object
+    command: str,
+    *,
+    cwd: str = "/",
+    agent: str | None = None,
+    outside: object = None,
+    **kw: object,
 ) -> Result:
+    tool_input: dict[str, object] = {"command": command}
+    if outside is not None:
+        tool_input["dangerouslyDisableSandbox"] = outside
     payload: dict[str, object] = {
         "tool_name": "Bash",
-        "tool_input": {"command": command},
+        "tool_input": tool_input,
         "cwd": cwd,
     }
     if agent is not None:
@@ -262,6 +272,57 @@ class DeniesInASubagent(unittest.TestCase):
     def test_a_subagent_on_a_scratch_board_passes(self) -> None:
         got = bash("furrow epic done e-1", agent="a1b2c3", store=SCRATCH)
         self.assertIsNone(got.decision)
+
+
+class DeniesOutsideTheSandbox(unittest.TestCase):
+    """Outside the sandbox the harness folded the ask into the sandbox prompt,
+    and the human approved an epic switch as a sandbox question (Claude Code
+    2.1.351, 2026-12-17)."""
+
+    def test_every_decision_outside_the_sandbox_is_denied(self) -> None:
+        for command in (
+            "furrow epic activate e-1",
+            "furrow epic deactivate e-1",
+            "furrow epic done e-1",
+            "furrow epic done e-1 --activate e-2",
+            "furrow move t-1 bin",
+        ):
+            with self.subTest(command=command):
+                got = bash(f"furrow sync && {command}", outside=True)
+                self.assertEqual(got.decision, "deny")
+                self.assertIn(command, got.reason)
+                self.assertIn("dangerouslyDisableSandbox", got.reason)
+                self.assertNotIn("furrow sync &&", got.reason)
+
+    def test_inside_the_sandbox_the_human_is_asked(self) -> None:
+        for outside in (False, None, "true", 1):
+            with self.subTest(outside=outside):
+                got = bash("furrow epic activate e-1", outside=outside)
+                self.assertEqual(got.decision, "ask")
+
+    def test_other_calls_outside_the_sandbox_pass(self) -> None:
+        for command in ("furrow sync", "furrow move t-1 done", "git push"):
+            with self.subTest(command=command):
+                self.assertIsNone(bash(command, outside=True).decision)
+
+    def test_a_scratch_board_outside_the_sandbox_passes(self) -> None:
+        got = bash("furrow epic done e-1", outside=True, store=SCRATCH)
+        self.assertIsNone(got.decision)
+
+    def test_a_subagent_gets_the_subagent_reason(self) -> None:
+        got = bash("furrow epic done e-1", agent="a1b2c3", outside=True)
+        self.assertEqual(got.decision, "deny")
+        self.assertIn("parent session", got.reason)
+
+    def test_a_hold_outranks_the_sandbox(self) -> None:
+        got = bash(
+            "furrow epic done e-1",
+            outside=True,
+            epic='{"repos":["akira-toriyama/glyph"]}',
+            hooks={"akira-toriyama/glyph": 1},
+        )
+        self.assertEqual(got.decision, "deny")
+        self.assertIn("hold from akira-toriyama/glyph", got.reason)
 
 
 class AllowsEverythingElse(unittest.TestCase):

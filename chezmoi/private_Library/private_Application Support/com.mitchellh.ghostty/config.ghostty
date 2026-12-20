@@ -1,0 +1,10 @@
+# Ghostty's config. chezmoi owns this file: the dotfiles source is
+# chezmoi/private_Library/private_Application Support/com.mitchellh.ghostty/config.ghostty.
+# After an edit here or from Ghostty's Open Config, run `chezmoi re-add` to keep it.
+# Reference: ghostty +show-config --default --docs
+
+# No initial-command: every window starts a plain shell, and a tmux session is
+# started by hand. An initial-command that attaches the first window to a tmux
+# session leaves that session on the server when no window shows it (measured
+# 2026-12-20: `tmux ls` listed a session that such an initial-command made on
+# 2026-12-18, with no client attached).

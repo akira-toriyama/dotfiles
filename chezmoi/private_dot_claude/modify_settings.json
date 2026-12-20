@@ -2,14 +2,13 @@
 # chezmoi modify_ script for ~/.claude/settings.json: stdin is the live file,
 # stdout replaces it. Ensures only the numbered items below and passes the rest
 # through. A number is a label and is never reused (3: retired by 18; 5, 7,
-# 13: retired by 17; 16: retired by 22).
+# 13: retired by 17; 6: retired by 22; 16: retired by 27).
 #   1. SessionStart hook: git-stale-check.
 #   2. allow the read-only git calls of the repo-state one-shot (status, log,
 #      worktree list). No mutating git verb is granted here.
 #   4. model "opus[1m]" and effortLevel "xhigh", only if absent (/model and
 #      /effort own the live values). Never pin a versioned model id. ultracode
 #      is session-scoped and cannot be seeded.
-#   6. SessionStart hook: claude-quota-note (the weekly stop line).
 #   8. PreToolUse hook: claude-fanout-cwd-guard denies a fan-out that names
 #      another worktree of the session's repo; a subagent cannot change cwd.
 #   9. PreToolUse hook: claude-vncdo-guard denies vncdo without --timeout or
@@ -38,16 +37,49 @@
 #      `gh pr view` that asks for mergeStateStatus, and names the prq call
 #      that answers both. It allows everything where prq is not on PATH.
 #  21. allow `prq`. It only reads: it never merges, re-runs or edits.
-#  22. remove the sandbox write path item 16 seeded, ~/.local/state/furrow,
+#  22. remove the handler of claude-quota-note, retired on 2026-12-16 with
+#      the global CLAUDE.md's weekly stop line it reported on.
+#  23. sandbox.filesystem.allowWrite += each [[board]] path of furrow's user
+#      config (FURROW_CONFIG, else ~/.config/furrow/config.toml; none when it
+#      is unreadable). The sandbox lets a command write only under the
+#      session's start directory (measured 2026-12-17), so a session started
+#      in a code repo ran its furrow writes outside the sandbox, and the
+#      sandbox prompt then stood in for claude-epic-guard's question (item
+#      12). A furrow write touches only that .furrow directory: autocommit is
+#      opt-in, and the board config names no command to run.
+#  24. teammateMode "auto", set on every apply: the user wants agent
+#      teammates in tmux panes held on. Measured inside tmux on Claude Code
+#      2.1.353 (2026-12-20): with "auto" a teammate opened in its own pane,
+#      and with "in-process" it did not. With no key, 2.1.352 opened panes
+#      too (2026-12-18), but the docs name in-process as the default
+#      (code.claude.com/docs/en/settings-reference#teammatemode).
+#      home/modules/default.nix turns agent teams on, for a Claude Code
+#      started from a shell.
+#  25. viewMode "focus", only if absent: every session starts in the focus
+#      view (the last prompt, one line per tool call, the final reply). The
+#      key outranks the choice that `/focus` keeps across sessions
+#      (code.claude.com/docs/en/settings-reference#viewmode), so `/focus`
+#      changes one session, and only an edit of the live key changes them
+#      all. Deleting the live key does not: the next apply seeds it again.
+#      In a terminal the view needs the fullscreen renderer. `/tui` owns
+#      that choice (the live `tui` key), and nothing here seeds it.
+#  26. spinnerTipsEnabled false, only if absent: no tips on the spinner
+#      line. `/config` lists the key as "Show tips" and writes the live
+#      value (code.claude.com/docs/en/settings-reference#spinnertipsenabled).
+#  27. remove the sandbox write path item 16 seeded, ~/.local/state/furrow,
 #      then any sandbox key the removal emptied. furrow v11 writes nothing
 #      there: the session-warn record it was for went with the session guard
-#      (projects t-dqf3, t-p9sd). The rest of sandbox stays the user's.
+#      (projects t-dqf3, t-p9sd). Item 23 runs after it, and creates no
+#      sandbox key when it has no board to add. sandbox.enabled and network
+#      access stay the user's: they would hand GitHub and the SSH agent to
+#      every command.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
 #
 # Idempotent: every merge is a set union, so re-apply never duplicates and the
-# user's own entries survive. Hook commands keep a literal $HOME.
+# user's own entries survive; item 24 alone replaces a live value. Hook
+# commands keep a literal $HOME.
 #
 # Fail-safe: with no jq, unparseable input, or input the transform cannot take,
 # stdin passes through verbatim.
@@ -55,8 +87,6 @@ set -u
 
 # shellcheck disable=SC2016  # $HOME must stay literal — Claude expands it at hook run
 cmd='$HOME/.local/bin/git-stale-check'
-# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
-cmd_quota='$HOME/.local/bin/claude-quota-note'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
 cmd_fanout='$HOME/.local/bin/claude-fanout-cwd-guard'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
@@ -77,14 +107,21 @@ cmd_prstate='$HOME/.local/bin/claude-pr-state-guard'
 input=$(cat)
 [ -n "$input" ] || input='{}'
 
+# Item 23. An absolute path only: a relative one would resolve against the
+# command's directory, not the board's.
+furrow_cfg=${FURROW_CONFIG:-$HOME/.config/furrow/config.toml}
+boards=
+if [ -r "$furrow_cfg" ]; then
+  boards=$(sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*"\(\/[^"]*\)".*/\1/p' "$furrow_cfg")
+fi
+
 if ! command -v jq >/dev/null 2>&1 || ! printf '%s' "$input" | jq -e . >/dev/null 2>&1; then
   printf '%s' "$input"
   exit 0
 fi
 
-out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg quota "$cmd_quota" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" '
+out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" --arg boards "$boards" '
   def hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $cmd);
-  def quota_hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $quota);
   def fanout_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $fanout);
   def vnc_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $vnc);
   def shard_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $shard);
@@ -96,7 +133,8 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg quota "$cmd_quota" --ar
 
   def retired: [ "$HOME/.local/bin/claude-work-report-check"
                , "$HOME/.local/bin/claude-projects-lint-note"
-               , "$HOME/.local/bin/claude-list-table-note" ];
+               , "$HOME/.local/bin/claude-list-table-note"
+               , "$HOME/.local/bin/claude-quota-note" ];
   # Item 3 wrote the rundiff handler as /bin/sh -c "<a line naming the subcommand>".
   def is_rundiff_hook:
     (.args? // []) | (type == "array") and any(.[]; (type == "string") and test("rundiff hook rewrite"));
@@ -122,12 +160,6 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg quota "$cmd_quota" --ar
       | (.hooks.SessionStart //= [])
       | (.hooks.SessionStart += [ { hooks: [ { type: "command", command: $cmd } ] } ])
     end )
-  | ( if quota_hook_present then .
-      else
-          (.hooks //= {})
-        | (.hooks.SessionStart //= [])
-        | (.hooks.SessionStart += [ { hooks: [ { type: "command", command: $quota } ] } ])
-      end )
   | ( if fanout_hook_present then .
       else
           (.hooks //= {})
@@ -194,6 +226,11 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg quota "$cmd_quota" --ar
                           ] - .permissions.ask )
   | (.model //= "opus[1m]")
   | (.effortLevel //= "xhigh")
+  | .teammateMode = "auto"
+  | (.viewMode //= "focus")
+  # `has`, not `//=`, which reads a live false as absent: harmless for this
+  # seed of false, and wrong for the next boolean that is seeded true.
+  | ( if has("spinnerTipsEnabled") then . else .spinnerTipsEnabled = false end )
   | ( if (.sandbox | type) == "object" and (.sandbox.filesystem | type) == "object"
          and (.sandbox.filesystem.allowWrite | type) == "array"
          and any(.sandbox.filesystem.allowWrite[]; . == "~/.local/state/furrow")
@@ -202,6 +239,14 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg quota "$cmd_quota" --ar
          | if (.sandbox.filesystem | length) == 0 then del(.sandbox.filesystem) else . end
          | if (.sandbox | length) == 0 then del(.sandbox) else . end
       else . end )
+  | ( reduce ($boards | split("\n") | .[] | select(. != "")) as $b ([]; if index([$b]) then . else . + [$b] end) ) as $board_paths
+  | ( if ($board_paths | length) == 0 then .
+      else
+          (.sandbox //= {})
+        | (.sandbox.filesystem //= {})
+        | (.sandbox.filesystem.allowWrite //= [])
+        | .sandbox.filesystem.allowWrite += ( $board_paths - .sandbox.filesystem.allowWrite )
+      end )
 ')
 
 # jq fails with nothing on stdout when a value has a shape the transform

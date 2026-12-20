@@ -21,8 +21,8 @@ The caller looks at the script's exit code and changes its behavior accordingly.
 appeared yet) aborts the script partway, dirtying the prompt, making session start noisy, or killing the
 resident. `nounset` only catches typos in variable names, so keep it.
 
-Applies to: `executable_git-stale-check` / `executable_claude-quota-note` /
-`executable_zmk-log-capture.sh` / `executable_claude-fanout-cwd-guard` /
+Applies to: `executable_git-stale-check` / `executable_zmk-log-capture.sh` /
+`executable_claude-fanout-cwd-guard` /
 `executable_claude-board-shard-guard` / `executable_claude-bash-cwd-guard` /
 `executable_claude-epic-guard` / `executable_claude-pipestatus-guard` /
 `executable_claude-context-note` / `executable_imprint-battery-notify` / `modify_settings.json`.
@@ -75,7 +75,6 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 | `executable_claude-epic-guard` | `scripts/test_claude_epic_guard.py` |
 | `executable_claude-pipestatus-guard` | `scripts/test_claude_pipestatus_guard.py` |
 | `executable_claude-pr-state-guard` | `scripts/test_claude_pr_state_guard.py` |
-| `executable_claude-quota-note` | `scripts/test_claude_quota_note.py` |
 | `executable_claude-context-note` | `scripts/test_claude_context_note.py` |
 | `executable_claude-agent-usage` | `scripts/test_claude_agent_usage.py` |
 | `executable_git-wo-delete` | `scripts/test_git_wo_delete.py` |
@@ -86,9 +85,9 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 `scripts/lint`, the last row, is Python and is listed for completeness; it is not a shell script.
 
 The rest have no tests. This is not a defect list but **a list for setting priorities**; the actual
-criterion for adding one follows CLAUDE.md's "mechanization only to prevent recurrence of an already-hit
-failure". The ones above were all added because they met that criterion (a hook dying silently goes unnoticed,
-the permission allowlist gets lost, etc.).
+criterion for adding one follows the global CLAUDE.md rule that a lint, hook, test or rule is added only to
+prevent a failure that has already happened. The ones above were all added because they met that criterion
+(a hook dying silently goes unnoticed, the permission allowlist gets lost, etc.).
 
 No tests: `.githooks/pre-push` / `executable_op-sa` / `executable_zmk-log` /
 `executable_zmk-log-capture.sh` / `executable_imprint-battery-notify` /

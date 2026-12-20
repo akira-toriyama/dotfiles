@@ -1,30 +1,30 @@
 ---
 name: deliverable-prose
-description: Use before writing or rewording English prose that an akira-toriyama repository will commit or publish — a README, a page under docs/, a CLAUDE.md or SKILL.md, a commit message, a pull-request description. Covers where each writing rule lives and the rules no other document holds. Not for Japanese text (conversation, furrow task bodies) and not for code.
+description: akira-toriyama の repo にコミット・公開する文章を書く・書き直す前に使う — 英語の README、docs/ の下のページ、commit メッセージ、pull request の本文と、日本語の CLAUDE.md、skills、agents、rules、hook が Claude に返す文言。それぞれの書き方の規則がどこにあるかと、ほかのどの文書も持たない規則を扱う。会話、furrow の task 本文、コードには使わない。
 ---
 
-# English prose in deliverables
+# 成果物の文章
 
-This skill covers one kind of text: the English a change leaves behind — committed
-Markdown, the commit messages, the pull-request description. The writer reads the rules
-before writing that text.
+この skill が扱うのは、変更が後に残す文章だけ: コミットする Markdown と hook の文言、commit メッセージ、
+pull request の本文。英語のもの（README、docs）も、日本語のもの（CLAUDE.md、skills、agents、rules、hook の文言）
+も含む。書き手は、その文章を書く前に規則を読む。
 
-It changes nothing else. A reply to the user and a furrow task body are not deliverables.
-They stay in the user's language and under the global CLAUDE.md, "Output shape", whether
-this skill is loaded or not. Do not apply rules.md to them, or to what the user writes.
+この skill は、ほかのものは何も変えない。ユーザーへの返答と furrow の task 本文は成果物ではない。それらは、
+この skill を読み込んだかどうかに関わらず、ユーザーの言語のまま、global CLAUDE.md の「出力の形」に従う。
+rules.md を、それらやユーザーが書いたものに当てない。
 
-## Before writing
+## 書く前に
 
-1. Read [rules.md](rules.md). It holds the rules that no other document holds.
-2. Every other rule stays in the document that states it. Read the document that answers
-   your question.
+1. [rules.md](rules.md) を読む。ほかのどの文書も持たない規則がそこにある。
+2. ほかの規則は、それを述べている文書にある。問いに答える文書を読む。
 
-   | Question | Document |
+   | 問い | 文書 |
    |---|---|
-   | Which language, where a fact lives, whether a translation is kept | [doc-consistency-policy.md](https://github.com/akira-toriyama/.github/blob/main/docs/doc-consistency-policy.md) |
-   | The grammar of a commit subject and of a pull-request title; what a claim about behaviour cites | [CONTRIBUTING.md](https://github.com/akira-toriyama/.github/blob/main/CONTRIBUTING.md) and the repo's `glyph.toml` |
-   | Who reads the text; what a README and a code comment hold | global CLAUDE.md, "Development policy" |
-   | The repo's terms | the repo's `docs/glossary.md`, where it has one |
+   | どの言語で書くか、翻訳を残すか | 言語の rule `~/.claude/rules/language.md`（dotfiles の `chezmoi/private_dot_claude/rules/language.md`） |
+   | 事実をどこに置くか | [doc-consistency-policy.md](https://github.com/akira-toriyama/.github/blob/main/docs/doc-consistency-policy.md) |
+   | commit の subject と pull request のタイトルの文法、振る舞いについての主張が何を引くか | [CONTRIBUTING.md](https://github.com/akira-toriyama/.github/blob/main/CONTRIBUTING.md) と repo の `glyph.toml` |
+   | 誰が文章を読むか、README とコードのコメントが何を持つか | global CLAUDE.md の「開発の方針」 |
+   | repo の用語 | repo の `docs/glossary.md`（ある場合） |
 
-3. Before changing an existing document, read the section around the change. A sentence
-   that is right alone can repeat or contradict the one above it.
+3. 既存の文書を変える前に、変更の周りの節を読む。単独では正しい文でも、上の文を繰り返したり、上の文と食い違ったり
+   することがある。

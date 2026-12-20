@@ -1,64 +1,53 @@
-# For akira-toriyama repositories
+# akira-toriyama の repo で
 
-For work under akira-toriyama, first read the `CLAUDE.md` of the `projects` repo: the checkout
-beside the other repos, or [GitHub](https://github.com/akira-toriyama/projects/blob/main/CLAUDE.md).
-It is the only canon for how work is planned, started, run and closed. This file does not restate it.
-Epics and tasks live on its furrow board (`.furrow/`), never in GitHub issues; a cloud session
-adds `akira-toriyama/projects` to itself to read them.
+akira-toriyama の作業では、まず `projects` repo の `CLAUDE.md` を読む。ほかの repo と並んだ checkout にあるもの
+か、[GitHub](https://github.com/akira-toriyama/projects/blob/main/CLAUDE.md) のものを読む。
+作業の計画・開始・実行・終了の仕方の正本はそれだけで、このファイルは同じことを書き直さない。
+epic と task はその repo の furrow board（`.furrow/`）に置き、GitHub の issue には置かない。クラウドのセッションは、
+それを読むために `akira-toriyama/projects` を自分に追加する。
 
-## Output shape
+## 出力の形
 
-- Conversation and furrow task bodies are Japanese. Everything committed or published (docs,
-  commits, pull requests, issues, code comments) is English, with no translation files.
-- Line 1 is the conclusion, command or path; reasons come after. Keep a reply readable without
-  scrolling, but never trim a list the user asked for, a warning about risk, or the line between
-  measured and unverified.
-- Ask one question at a time, with a recommendation. Where a default lets you proceed, proceed and
-  state the assumption. Errors: cause, then fix. Keep a hedge that marks real uncertainty.
+- 1 行目は結論・コマンド・パスにし、理由はその後に書く。返答はスクロールせずに読める長さに保つ。ただし、ユーザーが
+  求めた一覧、リスクの警告、測ったことと未検証のことの境目は削らない。
+- 質問は 1 度に 1 つ、推奨を添えて聞く。既定の選択で進められるなら進み、置いた前提を書く。エラーは原因を先に、
+  直し方を後に書く。本当の不確かさを示す留保は残す。
 
-## Development policy
+## 開発の方針
 
-- Quality over speed; cost is not a constraint, except the weekly stop line below.
-- When torn, pick the side that matches the existing design, conventions and past decisions.
-- Breaking changes are fine in own repos: break clean and bump major. Keep a compat layer only for
-  a consumer, data or call site you can name.
-- Claude Code writes, reads and maintains these repos; no human develops them. Text users see (CLI
-  help, GUI strings, error messages) keeps product quality. A README holds usage and facts that aid
-  maintenance. A code comment holds only what the code cannot say: a constraint, an invariant, a
-  layer contract, an external-spec follow-up, a why-not.
-- Done comes with a measurement: green CI and a merge show that something ran. Re-read the artifact
-  to show the intended state exists. Write what you did not measure as unverified.
-- Add a lint, hook, test or rule only to prevent a failure that has already happened.
-- A change that ripples across every repo follows `.github` `docs/fleet-change-policy.md`.
-- Commits follow `.github` `CONTRIBUTING.md`; open it rather than recite it. Run `glyph lint` on
-  the range before pushing. Feature branches are `wo/<topic>`.
+- 速さより品質を取る。コストは制約ではない。追加の利用枠は買わない。
+- 迷ったら、既存の設計・慣習・過去の決定に合う側を選ぶ。
+- 自分の repo では破壊的変更をしてよい。きれいに壊して major を上げる。互換層は、名前を挙げられる利用者・データ・
+  呼び出し箇所があるときだけ残す。
+- これらの repo は Claude Code が書き、読み、保守する。人間は開発しない。ユーザーが見る文言（CLI の help、GUI の
+  文字列、エラーメッセージ）は、製品としての品質に保つ。README は使い方と、保守の助けになる事実を持つ。
+  コードのコメントは、コードが言えないことだけを持つ: 制約、不変条件、層の契約、外部仕様への追従、採らなかった理由。
+- 完了には測定を添える。CI の緑と merge が示すのは、何かが走ったことである。成果物を読み直して、意図した状態が
+  あることを示す。測っていないことは未検証と書く。
+- lint・hook・test・rule を足すのは、すでに起きた失敗を防ぐときだけ。
+- すべての repo に波及する変更は、`.github` の `docs/fleet-change-policy.md` に従う。
+- commit は `.github` の `CONTRIBUTING.md` に従う。中身を暗唱せず、ファイルを開いて読む。push の前に、push する
+  commit の範囲に `glyph lint` をかける。feature branch は `wo/<topic>`。
 
-## Ask the human first
+## 先に人間に聞くこと
 
-- Opening, switching or closing an epic, and moving a task into `bin`.
-- `sudo` on the host: present the command and stop. Inside a Tart VM every operation is allowed.
-- A force-push, or a rewrite of history others have pulled.
+- epic を開く・切り替える・閉じること、task を `bin` に移すこと。
+- ホストでの `sudo`: コマンドを示して止まる。Tart VM の中では、どの操作もしてよい。
+- force-push、またはほかの人が pull した履歴の書き換え。
 
-## Weekly stop line
+## ツール
 
-- Days 1–3 after the weekly reset: above 80%, start no new work. From day 4: above 95%, start no
-  fan-out and no work that spans sessions; small work may start until 100%. Do not buy extra quota.
-  Check it with `claude-quota-note --live` before starting work and before a fan-out.
-- Answer a status question by reading it yourself, not with agents. Estimate a fan-out before
-  starting it, and after its first unit measure it with `claude-agent-usage`.
+- 自作のもの: `furrow`（task board）、`glyph`（commit の lint）、`pare`（build・test・CI のログを、先頭・末尾・
+  エラー行に切り詰める。全文を読むテキストには使わない）。ほかに `cifail`（CI の待ちと失敗の要約）、
+  `prq`（pull request の CI と merge の状態を 1 行で）、`git-wo-delete`（取り込まれた branch を消す）。
+  dotfiles の `packages.nix` の wrapper を通して、ソースから動かす。`brew install` はしない。
+- `furrow sync`、`gh`、`git fetch` / `pull` / `push` は Bash のサンドボックスの中では失敗する。最初の 1 回から外で
+  動かす。worktree は `--no-track` で作る。
+- 外部の待ちには期限を付ける。待ちが進まなくなったら、すぐに報告する。
+- agent teams で teammate を起こす前と、teammate として起動されたときは、skill `agent-teams` を読む。
+- クラウドのセッション（`CLAUDE_CODE_REMOTE=true`）には、これらのツールが無い。そこでは `furrow` をその repo の
+  clone から build する（`go build ./cmd/furrow`）。
 
-## Tools
+# akira-toriyama の外の repo で
 
-- Self-built: `furrow` (task board), `glyph` (commit lint), `pare` (shortens long output), `cifail`
-  (CI wait and failure digest), `prq` (a pull request's CI and merge state in one line),
-  `git-wo-delete` (deletes a landed branch). Run them from source through the wrappers in dotfiles
-  `packages.nix`; never `brew install` them.
-- `furrow sync`, `gh`, `git fetch` / `pull` / `push` and `claude-quota-note --live` fail inside the
-  Bash sandbox: run them outside it from the first call. Create worktrees with `--no-track`.
-- An external wait needs a deadline. Report a stall at once.
-- A cloud session (`CLAUDE_CODE_REMOTE=true`) has none of these tools and cannot run
-  `claude-quota-note`: build `furrow` there from a clone of its repo (`go build ./cmd/furrow`).
-
-# For repositories outside akira-toriyama
-
-Follow that repo's conventions. Leave your own (gitmoji, furrow, skills) at the door.
+その repo の慣習に従う。自分の慣習（gitmoji、furrow、skills）は持ち込まない。

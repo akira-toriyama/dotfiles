@@ -21,6 +21,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
@@ -58,14 +59,22 @@ def jq_only_path() -> str:
     return os.pathsep.join([str(Path(jq).parent), "/usr/bin", "/bin"])
 
 
-def run(stdin: str) -> subprocess.CompletedProcess[str]:
+def run(
+    stdin: str, *, furrow_config: str = "/nonexistent/furrow/config.toml"
+) -> subprocess.CompletedProcess[str]:
+    """furrow_config defaults to a missing file, so this machine's own furrow
+    config never leaks into the result."""
     return subprocess.run(
         ["bash", str(SCRIPT)],
         input=stdin,
         capture_output=True,
         text=True,
         check=False,
-        env={"PATH": jq_only_path(), "HOME": os.environ.get("HOME", "/tmp")},
+        env={
+            "PATH": jq_only_path(),
+            "HOME": os.environ.get("HOME", "/tmp"),
+            "FURROW_CONFIG": furrow_config,
+        },
     )
 
 
@@ -154,10 +163,9 @@ class NeverLoses(unittest.TestCase):
 
 
 class Seeds(unittest.TestCase):
-    def test_it_adds_both_session_start_hooks(self) -> None:
+    def test_it_adds_the_session_start_hook(self) -> None:
         got = json.loads(run("{}").stdout)
-        self.assertIn(STALE_CHECK, commands(got, "SessionStart"))
-        self.assertIn(QUOTA_NOTE, commands(got, "SessionStart"))
+        self.assertEqual(commands(got, "SessionStart"), [STALE_CHECK])
 
     def test_it_adds_the_fanout_guard_as_a_pretooluse_hook(self) -> None:
         """A hook that can deny. If its registration drops, every other hook
@@ -278,7 +286,9 @@ class Seeds(unittest.TestCase):
     def test_no_sandbox_key_is_seeded(self) -> None:
         """Turning the sandbox on or off is the user's, and so is every host,
         socket, path and excluded command. Item 16 seeded one write path for
-        furrow's session-warn record, which furrow v11 no longer writes."""
+        furrow's session-warn record, which furrow v11 no longer writes. With
+        no furrow config there is no board to add either, so nothing creates
+        the key."""
         self.assertNotIn("sandbox", json.loads(run("{}").stdout))
 
     def test_the_users_own_sandbox_settings_survive(self) -> None:
@@ -291,6 +301,32 @@ class Seeds(unittest.TestCase):
         }
         got = json.loads(run(json.dumps(given)).stdout)["sandbox"]
         self.assertEqual(got, given["sandbox"])
+
+    def test_each_furrow_board_is_writable_in_the_sandbox(self) -> None:
+        """A session started in a code repo could not write the board inside
+        the sandbox, ran claude-epic-guard's calls outside it, and the sandbox
+        prompt stood in for the guard's question (measured 2026-12-17)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "config.toml"
+            cfg.write_text(
+                "# fixture\n"
+                "[[board]]\n"
+                'path        = "/Volumes/w/projects/.furrow"\n'
+                'scopes      = ["/Volumes/w"]\n'
+                "\n"
+                "[[board]]\n"
+                'path = "/Volumes/w/other/.furrow"  # second board\n'
+                "\n"
+                "[[board]]\n"
+                'path = "relative/.furrow"\n'
+            )
+            once = run("{}", furrow_config=str(cfg)).stdout
+            twice = run(once, furrow_config=str(cfg)).stdout
+        self.assertEqual(
+            json.loads(once)["sandbox"]["filesystem"]["allowWrite"],
+            ["/Volumes/w/projects/.furrow", "/Volumes/w/other/.furrow"],
+        )
+        self.assertEqual(json.loads(twice), json.loads(once))
 
     def test_home_stays_literal(self) -> None:
         """hook の command は Claude が実行時に展開する。生成時に展開すると
@@ -316,6 +352,30 @@ class Seeds(unittest.TestCase):
         """版付き ID を焼くと世代交代で stale になる。"""
         self.assertNotRegex(run("{}").stdout, r"claude-(opus|sonnet|haiku|fable)-[0-9]")
 
+    def test_it_holds_teammate_mode_at_auto(self) -> None:
+        """Unlike model and effortLevel, this key is not the live file's to
+        change: the user wants agent teammates in tmux panes on every apply."""
+        for given in ({}, {"teammateMode": "in-process"}):
+            with self.subTest(given=given):
+                got = json.loads(run(json.dumps(given)).stdout)
+                self.assertEqual(got["teammateMode"], "auto")
+
+    def test_it_seeds_the_focus_view_and_no_spinner_tips_when_absent(self) -> None:
+        got = json.loads(run("{}").stdout)
+        self.assertEqual(got["viewMode"], "focus")
+        self.assertIs(got["spinnerTipsEnabled"], False)
+
+    def test_it_does_not_override_an_existing_view_or_tips_choice(self) -> None:
+        """The live file keeps a view the user wrote there, and the answer
+        `/config` wrote for "Show tips". A seed written with jq's `//=` reads
+        a live false as absent, so both booleans are checked."""
+        for tips in (True, False):
+            with self.subTest(tips=tips):
+                given = {"viewMode": "default", "spinnerTipsEnabled": tips}
+                got = json.loads(run(json.dumps(given)).stdout)
+                self.assertEqual(got["viewMode"], "default")
+                self.assertIs(got["spinnerTipsEnabled"], tips)
+
 
 class Retires(unittest.TestCase):
     """A live settings.json keeps the handlers an earlier seed wrote. Once
@@ -329,7 +389,8 @@ class Retires(unittest.TestCase):
                     {"hooks": [{"type": "command", "command": LIST_TABLE_NOTE}]}
                 ],
                 "SessionStart": [
-                    {"hooks": [{"type": "command", "command": PJLINT_NOTE}]}
+                    {"hooks": [{"type": "command", "command": PJLINT_NOTE}]},
+                    {"hooks": [{"type": "command", "command": QUOTA_NOTE}]},
                 ],
             }
         }
@@ -337,6 +398,7 @@ class Retires(unittest.TestCase):
         self.assertNotIn("Stop", got["hooks"])
         self.assertNotIn("UserPromptSubmit", got["hooks"])
         self.assertNotIn(PJLINT_NOTE, commands(got, "SessionStart"))
+        self.assertNotIn(QUOTA_NOTE, commands(got, "SessionStart"))
         self.assertIn(STALE_CHECK, commands(got, "SessionStart"))
 
     def test_a_handler_beside_a_retired_one_survives(self) -> None:
@@ -410,6 +472,22 @@ class Retires(unittest.TestCase):
         given = {"sandbox": {"filesystem": {"allowWrite": [FURROW_STATE_DIR]}}}
         self.assertNotIn("sandbox", json.loads(run(json.dumps(given)).stdout))
 
+    def test_a_board_is_added_after_the_furrow_state_dir_is_removed(self) -> None:
+        """The live shape after items 16 and 23: the removal must not take the
+        board with it, nor the board's seed bring the state dir back."""
+        board = "/Volumes/w/projects/.furrow"
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "config.toml"
+            cfg.write_text(f'[[board]]\npath = "{board}"\n')
+            for live in ([FURROW_STATE_DIR], [FURROW_STATE_DIR, board]):
+                with self.subTest(live=live):
+                    given = {"sandbox": {"filesystem": {"allowWrite": live}}}
+                    p = run(json.dumps(given), furrow_config=str(cfg))
+                    self.assertEqual(
+                        json.loads(p.stdout)["sandbox"],
+                        {"filesystem": {"allowWrite": [board]}},
+                    )
+
     def test_an_empty_sandbox_key_of_the_users_is_left_alone(self) -> None:
         given: dict[str, Any] = {"sandbox": {"filesystem": {"allowWrite": []}}}
         got = json.loads(run(json.dumps(given)).stdout)
@@ -430,7 +508,6 @@ class Idempotent(unittest.TestCase):
         settings = run(run("{}").stdout).stdout
         got = json.loads(settings)
         self.assertEqual(commands(got, "SessionStart").count(STALE_CHECK), 1)
-        self.assertEqual(commands(got, "SessionStart").count(QUOTA_NOTE), 1)
         self.assertEqual(commands(got, "PreToolUse").count(FANOUT_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(BASH_CWD_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(EPIC_GUARD), 1)

@@ -1,0 +1,103 @@
+---
+name: agent-teams
+description: akira-toriyama の repo で、Claude Code の agent teams の teammate を起こす前（lead）と、teammate として起動されたときに使う — lead を起動する場所、teammate への指示の書き方、review 役の起こし方、実装役と review 役の手順、自分の worktree への入り方と片付け、結果の返し方。名前を付けない subagent と Workflow には使わない。
+---
+
+# agent teams
+
+lead と teammate の手順。誰が何をするかの規則は、projects の
+[CLAUDE.md](https://github.com/akira-toriyama/projects/blob/main/CLAUDE.md) にある。手順の理由になる事実、測った版、
+出典は、dotfiles の [docs/agent-teams.md](https://github.com/akira-toriyama/dotfiles/blob/main/docs/agent-teams.md) に
+ある。
+
+## lead: teammate を起こす前に
+
+- 次の 2 つを確かめる。どちらかが違えば teammate を起こさず、正しい場所の tmux の中で lead を起動し直すよう人間に頼む。
+  - **tmux の中にいる**（`$TMUX` が空でない）。外だと teammate は in-process になり、自分の worktree に入れない。
+  - **起動した場所が epic に合っている。** 1 つの repo で済む epic は、その repo の checkout。複数の repo を直す epic は、
+    `/Volumes/workspace/github.com/akira-toriyama/`。
+- **指示は、task の id と「`agent-teams` の skill を読む」を基本にする。** 足りないことは、指示ではなく task の本文に
+  書く。
+- **Agent の `name` は、CLAUDE.md の 1 節と 3 節の形にする。** teammate は、その末尾から自分の役割を読む。
+- 指示に、同じ repo の別の worktree の path を書かない。1 つの repo で起動した lead では、hook の
+  `claude-fanout-cwd-guard` が起動を止める。
+- Agent の呼び出しに `isolation` を付けない。teammate ではなく subagent になる。
+
+## lead: teammate が review 待ちで返してきたら
+
+CLAUDE.md の 4 節に従って、同じ task の次の review 役を起こすか、人間に返す。review 役への指示は、実装役への指示と
+同じ形にする。pull request の URL と引き継ぐことは、返してきた teammate が task の本文に書いている。
+
+## teammate
+
+task の進め方は、projects の [CLAUDE.md](https://github.com/akira-toriyama/projects/blob/main/CLAUDE.md) の 3 節と
+4 節に従う。
+
+**役割は、自分の名前の末尾で決まる**: `-impl` は実装役、`-review` と `-review2` は review 役、`-plan` は計画役。名前に
+役割が無ければ、lead の指示に従う。計画役と、測るだけ・調べるだけの teammate は、worktree が要らないので、
+「結果を返す」に進む。
+
+### ファイルを書き換える前に、自分の worktree に入る
+
+1. docs の [Before a teammate calls `EnterWorktree`](https://github.com/akira-toriyama/dotfiles/blob/main/docs/agent-teams.md#before-a-teammate-calls-enterworktree)
+   のコマンドで、自分が pane の teammate であることを確かめる。**in-process なら `EnterWorktree` を呼ばず**（lead まで
+   worktree に移る）、何も書き換えずに、最後の返答で lead に返す。
+2. 起動した場所が対象の repo でなければ、`cd` で移り、移れたことを `git rev-parse --show-toplevel` で確かめる。元の場所に
+   戻されていたら、1 と同じく lead に返す。
+3. `git fetch origin` を、サンドボックスの外で実行する。
+4. `EnterWorktree` を呼ぶ。実装役は `name: <topic>`。review 役は、`<topic>` の後に自分の名前の末尾を付ける:
+   `name: <topic>-review`。`<topic>` は、pull request の branch `wo/<topic>` から取る
+   （`gh pr view <URL> --json headRefName,headRefOid`）。
+5. branch に移る。`git branch -m` での改名は、サンドボックスの中で失敗する。
+   - 実装役: `git switch -c wo/<topic>` で作る。
+   - review 役: `git switch wo/<topic>` で、前の teammate が残した branch に移る。`git rev-parse HEAD` が 4 の
+     `headRefOid` と違えば、何も書き換えずに lead に返す。
+6. 2 で別の repo に移ったなら、worktree の中の `CLAUDE.md` を読む。`cd` しただけでは読み込まれない。
+
+### review 役: review して、印を付ける
+
+1. task の本文から、pull request の URL と、前の teammate が書いた引き継ぎを読む。上の手順で worktree に入る。
+2. pull request の bot のコメントと check を読む（次の節のコマンド）。
+3. `gh pr diff <番号>` と、変わったファイルを読む。task の本文の done の条件と照らして review する。
+4. bot のコメントが示すコマンドで、review の印を付ける。直すところがあれば、印を付けた後に commit して push する。
+5. `cifail wait --pr <番号>` で 1 回待ち、次の節に進む。
+
+### pull request の CI を待った後
+
+pull request の bot のコメントと check を読む: `gh pr view <番号> --comments` と `prq <番号>`。`prq` は、exit code だけで
+なく `non_blocking` も読む。review を求める check とそのコメントの形は、`.github` の
+[docs/review-gate.md](https://github.com/akira-toriyama/.github/blob/main/docs/review-gate.md) にある。
+
+- **review を求めていない**: 「結果を返す」のとおり結果を書き、merge して、「merge の後に片付ける」に進む。
+- **review を求めている**: CLAUDE.md の 4 節に従って lead に返す。その前に、「merge の前に lead に返す」で片付ける。
+
+### 結果を返す
+
+- 見つけたもの、結果、次の teammate に渡すことは、`furrow note <id> -`（本文を stdin から読む）で task の本文に足し、
+  `furrow sync -b <id>` で送る。sync はサンドボックスの外で実行する。結果は、merge の前に書く。
+- projects の worktree の中では、furrow に `FURROW_DIR=<元の checkout>/.furrow` を付ける。worktree の中の `.furrow` は
+  board の写しで、furrow は写しへの書き込みを断る。
+- 最後の返答は 1 行にする。lead には、最後の返答が丸ごと届く。review 待ちで返すときは、その 1 行に、review 待ちで
+  あることと pull request の URL を書く。
+- `SendMessage` は、人間に聞くことが出たときだけ使う。最後の返答と両方で報告すると、同じ報告が 2 回届く。
+
+### merge の前に lead に返す
+
+worktree は、作った teammate が消す。branch は残り、次の review 役がそれに移る。
+
+1. `git status` で、未コミットのファイルが無いことを確かめる。残っていると 3 で消える。
+2. `git fetch origin` の後、`git rev-parse HEAD` と `git rev-parse origin/wo/<topic>` が同じことを確かめる。違えば push
+   する。
+3. `ExitWorktree` を `action: "remove"`、`discard_changes: true` で呼ぶ。
+4. task の本文に、pull request の URL と、次の review 役に渡すことを書く（「結果を返す」）。
+
+### merge の後に片付ける
+
+1. `git fetch origin` の後、自分の変更が `origin/main` に入ったことを、ファイルの中身で確かめる。
+2. `git status` で、未コミットのファイルが無いことを確かめる。残っていると 3 で消える。
+3. `ExitWorktree` を `action: "remove"`、`discard_changes: true` で呼ぶ。
+4. 残った branch を、サンドボックスの外で消す。手元は `git branch -D wo/<topic>`、GitHub に残っていれば
+   `git-wo-delete wo/<topic>`。
+
+merge の前に終わって残った worktree は、docs の
+[`EnterWorktree` and `ExitWorktree`](https://github.com/akira-toriyama/dotfiles/blob/main/docs/agent-teams.md#enterworktree-and-exitworktree) の方法で消す。

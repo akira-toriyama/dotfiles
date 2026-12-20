@@ -1,136 +1,139 @@
-# Working instructions for Claude (for this repository)
+# Claude への作業指示（この repo 用）
 
-dotfiles for a personal macOS environment (aarch64-darwin / user: `tommy`).
-Stack: **nix-darwin + home-manager + chezmoi + 1Password**.
+個人の macOS 環境の dotfiles（aarch64-darwin / user: `tommy`）。
+技術スタック: **nix-darwin + home-manager + chezmoi + 1Password**。
 
-## Vocabulary
+## 用語
 
-The canonical vocabulary used in this repository follows [`docs/glossary.md`](docs/glossary.md)
-— ownership layers (`nix-darwin` / `home-manager` / `chezmoi` / `1Password`),
-chezmoi prefixes (`executable_` / `private_` / `modify_` / `create_` / `encrypted_` /
-`run_once_` / `run_onchange_`), build / apply commands (`darwin-rebuild build/switch` /
-`chezmoi diff/apply/re-add`), distribution (`install.sh` / `aarch64-darwin`),
-operations (`main` / `feature branch` / `pre-push hook`), and so on. Do not use the
-synonyms on the `Don't call it:` side.
-Details: [docs/reproduction-architecture.md](docs/reproduction-architecture.md) /
-environment materials: [docs/system-inventory.md](docs/system-inventory.md) /
-operations: [docs/operations.md](docs/operations.md)
+この repo の正式な用語は [`docs/glossary.md`](docs/glossary.md) に従う。対象は、たとえば次のもの:
 
-**The ultimate goal**: keep the state where, even if this machine is discarded, a new Mac reproduces an equivalent environment with the one command `install.sh`.
+- 所有の層（`nix-darwin` / `home-manager` / `chezmoi` / `1Password`）
+- chezmoi の prefix（`executable_` / `private_` / `modify_` / `create_` / `encrypted_` / `run_once_` / `run_onchange_`）
+- build / apply のコマンド（`darwin-rebuild build/switch` / `chezmoi diff/apply/re-add`）
+- 配布（`install.sh` / `aarch64-darwin`）
+- 運用（`main` / `feature branch` / `pre-push hook`）
 
-## Architecture (ownership split — the absolute iron rules)
+`Don't call it:` の側にある同義語は使わない。
+詳細: [docs/reproduction-architecture.md](docs/reproduction-architecture.md) /
+環境の資料: [docs/system-inventory.md](docs/system-inventory.md) /
+Claude Code の agent teams: [docs/agent-teams.md](docs/agent-teams.md) /
+運用: [docs/operations.md](docs/operations.md)
 
-| Area | Owner | Location |
+**最終目標**: この機械を捨てても、新しい Mac で `install.sh` の 1 コマンドから同等の環境を再現できる状態を保つ。
+
+## 構成（所有の分担 — 絶対の鉄則）
+
+| 領域 | 所有者 | 場所 |
 |---|---|---|
-| Packages (whatever is in nixpkgs) | **home-manager** | `home/modules/packages.nix` |
-| GUI / cask / custom tap / mas | **nix-darwin homebrew** | `system/modules/homebrew.nix` |
-| macOS defaults | **nix-darwin** | `system/modules/defaults.nix` |
-| Program configs that have a DSL (zsh etc.) | **home-manager** `programs.*` | `home/modules/*.nix` |
-| Hand-edited raw dotfiles / binary assets | **chezmoi** | `chezmoi/dot_*` |
-| Secrets (SSH keys / PATs etc.) | **chezmoi + 1Password `op`** | `chezmoi/private_*.tmpl` |
-| Claude instructions / skills / agents / hooks | **chezmoi** | `chezmoi/private_dot_claude/` + `chezmoi/dot_local/bin/` |
+| パッケージ（nixpkgs にあるもの） | **home-manager** | `home/modules/packages.nix` |
+| GUI / cask / 独自の tap / mas | **nix-darwin homebrew** | `system/modules/homebrew.nix` |
+| macOS の defaults | **nix-darwin** | `system/modules/defaults.nix` |
+| DSL を持つプログラムの設定（zsh など） | **home-manager** `programs.*` | `home/modules/*.nix` |
+| 手で編集する生の dotfiles / バイナリの素材 | **chezmoi** | `chezmoi/dot_*` |
+| secret（SSH の鍵 / PAT など） | **chezmoi + 1Password `op`** | `chezmoi/private_*.tmpl` |
+| Claude への指示 / skills / agents / hooks | **chezmoi** | `chezmoi/private_dot_claude/` + `chezmoi/dot_local/bin/` |
 
-**One file, one owner.** Nix and chezmoi must never both manage the same file (the main cause of accidents).
+**1 つのファイルに所有者は 1 つ。** Nix と chezmoi が同じファイルを両方で管理してはならない（事故の主な原因）。
 
-## Install-target decision flow
+## 入れ先を決める流れ
 
 ```mermaid
 flowchart TD
-    Start([Want to add something]) --> Q1{What kind?}
-    Q1 -->|GUI app| Q2{cask route}
-    Q1 -->|CLI tool| Q3{Available in<br/>nixpkgs?}
-    Q1 -->|Runtime<br/>node/python/deno etc.| M[programs.mise.globalConfig.tools]
-    Q2 -->|Ordinary cask| C1[homebrew.casks]
-    Q2 -->|Via a custom tap| C2[homebrew.taps + casks]
-    Q2 -->|MAS only| C3[homebrew.masApps]
-    Q3 -->|Yes & general-purpose CLI| N1[home.packages]
-    Q3 -->|macOS-only / nixpkgs is stale| C4[homebrew.brews]
+    Start([何かを足したい]) --> Q1{種類は?}
+    Q1 -->|GUI アプリ| Q2{cask の経路}
+    Q1 -->|CLI ツール| Q3{nixpkgs に<br/>あるか?}
+    Q1 -->|ランタイム<br/>node/python/deno など| M[programs.mise.globalConfig.tools]
+    Q2 -->|普通の cask| C1[homebrew.casks]
+    Q2 -->|独自の tap 経由| C2[homebrew.taps + casks]
+    Q2 -->|MAS のみ| C3[homebrew.masApps]
+    Q3 -->|ある & 汎用の CLI| N1[home.packages]
+    Q3 -->|macOS 専用 / nixpkgs が古い| C4[homebrew.brews]
 ```
 
-**Principle: when in doubt, Nix** (reproducibility / Linux compatibility / hash pin). Do not force into Nix what needs GUI and macOS integration (SSH agent / Spotlight / pkg-installer etc.).
+**原則: 迷ったら Nix**（再現性 / Linux との互換 / hash の固定）。GUI や macOS との統合が要るもの（SSH agent / Spotlight / pkg-installer など）を、Nix に無理に入れない。
 
-Gray-zone examples:
+判断が分かれる例:
 
-| Target | Choice | Why |
+| 対象 | 選択 | 理由 |
 |---|---|---|
-| `_1password-cli` (op) | Nix | CLI, in nixpkgs, the prerequisite of the `onepasswordRead` template |
-| `1password` GUI | Brew cask | `.app`; SSH agent / op CLI integration rides on the cask |
-| `font-*-nerd-font` | Brew cask | the cask edition places fonts in `~/Library/Fonts`, so Spotlight / other apps can see them |
-| `docker` CLI | Nix | via colima; only the CLI is needed |
-| `mise` itself | home-manager `programs.mise` | `enable = true` auto-wires as far as zsh init |
+| `_1password-cli` (op) | Nix | CLI で nixpkgs にあり、`onepasswordRead` テンプレートの前提 |
+| `1password` GUI | Brew cask | `.app`。SSH agent / op CLI との連携は cask に乗る |
+| `font-*-nerd-font` | Brew cask | cask 版はフォントを `~/Library/Fonts` に置くので、Spotlight やほかのアプリから見える |
+| `docker` CLI | Nix | colima 経由。要るのは CLI だけ |
+| `mise` 本体 | home-manager `programs.mise` | `enable = true` で zsh の初期化まで自動で配線される |
 
-## Layout conventions
+## 配置の決まり
 
-- `.chezmoiroot = chezmoi` — the repository root is the Nix flake; dotfile sources live under `chezmoi/`.
-- Repository-operations files (`README.md` `install.sh` `docs/` `.github/` `CLAUDE.md` etc.) are **outside** `chezmoi/` and therefore not applied to `$HOME`.
-- Scripts under `chezmoi/` reproduce +x with the `executable_` prefix (**enforced by CI**).
-- As the exception, `run_*` / `modify_*` and anything under `.chezmoiscripts/` are executed by chezmoi itself, so they need no prefix.
-- **Script language: Python by default** — 3.13, stdlib only, `unittest`, placed in `scripts/`. Shell is for the places where mise's Python 3.13 cannot be guaranteed: `install.sh`, chezmoi `run_*` scripts, hooks under `chezmoi/dot_local/bin/`, `.githooks/`, launchd scripts under `system/modules/scripts/`, and Nix-embedded wrappers. That list is a floor, not a habit — **when in doubt, Python**. Once shell is chosen, its `set` line follows [docs/scripts-inventory.md](docs/scripts-inventory.md).
+- `.chezmoiroot = chezmoi` — repo の root は Nix flake で、dotfile のソースは `chezmoi/` の下に置く。
+- repo の運用のファイル（`README.md` `install.sh` `docs/` `.github/` `CLAUDE.md` など）は `chezmoi/` の**外**にあるので、`$HOME` には適用されない。
+- `chezmoi/` の下のスクリプトは、`executable_` prefix で +x を再現する（**CI が強制する**）。
+- 例外として、`run_*` / `modify_*` と `.chezmoiscripts/` の下のものは chezmoi 自身が実行するので、prefix は要らない。
+- **スクリプトの言語は Python が既定** — 3.13、stdlib のみ、`unittest`、`scripts/` に置く。shell を使うのは、mise の Python 3.13 を保証できない場所だけ: `install.sh`、chezmoi の `run_*` スクリプト、`chezmoi/dot_local/bin/` の下の hook、`.githooks/`、`system/modules/scripts/` の下の launchd スクリプト、Nix に埋め込む wrapper。この一覧は Python を保証できない場所の下限であって、習慣で shell を選ぶ理由ではない — **迷ったら Python**。shell を選んだら、その `set` の行は [docs/scripts-inventory.md](docs/scripts-inventory.md) に従う。
 
 ## GitHub / CI
 
-- **`main` is the only permanent branch** (`rebuild` was absorbed and deleted on 2026-05-27; CI is also a single run against main). Cut a short-lived feature branch for work, and **squash-merge it into `main` through a PR** (no direct push).
-- **Flow**: `git checkout -b wo/<topic>` → commit in logical units → `git push -u origin <branch>` → `gh pr create` → CI green → `gh pr merge --squash` (`--auto` is fine). Worked examples are in [docs/operations.md](docs/operations.md).
-- **Commit messages are gitmoji-driven** (`<:gitmoji:>[(<scope>)]<sigil> <subject>`; the sigil carries the version signal and the gitmoji decides nothing, and the Conventional `<type>` words are retired). The canonical source of the convention is .github's [CONTRIBUTING.md](https://github.com/akira-toriyama/.github/blob/main/CONTRIBUTING.md) ([docs/commit-convention.md](docs/commit-convention.md) is the fleet-distributed pointer; the machine check = `glyph lint`). **Before pushing: `glyph lint --range origin/main..HEAD`** (history still carries commits in the retired format, so do not take `git log` as a model).
-- **CI jobs ([.github/workflows/ci.yml](.github/workflows/ci.yml), triggered on push and PR)**:
-  - `nix flake check --no-build` — Nix type/eval checks (Linux runner)
-  - `lint` — `scripts/lint` in one shot (ruff / mypy --strict / shfmt / shellcheck / actionlint / typos / lychee --offline / gitleaks / `.tmpl` gets shellcheck after rendering / existence of the paths inside code spans). **The same command runs locally**: `nix develop .#lint --command scripts/lint`
-  - `script test` — the unittests of `scripts/`
-  - Convention check — enforces the `executable_` prefix on shebang scripts under `chezmoi/` (exceptions: `run_*` / `modify_*` / `.chezmoiscripts/`)
-  - `chezmoi templates render` — `execute-template` verification of every `.tmpl`
-- **Confirm CI green before merging.** On failure, fix with a **new commit** (rule 4 of "Absolute rules when working" is the canonical source for whether `--amend` / `--force` push / history rewriting are allowed).
-- **On push, the pre-push hook ([.githooks/pre-push](.githooks/pre-push)) runs `chezmoi verify` for a push that touches chezmoi/ and warns on drift but does not stop the push (warn-only, since 2026-07-03, for Claude-led operation).** When you notice drift, bring live back in line with `chezmoi apply`. The permanent gates are carried by CI (darwin build/switch smoke + chezmoi apply + templates render) and main's branch protection. Details → [docs/operations.md §5.11](docs/operations.md).
+- **`main` が唯一の恒久の branch**（`rebuild` は 2026-05-27 に吸収して削除した。CI も main に対する 1 本の実行）。作業には短命の feature branch を切り、**PR を通して `main` に squash-merge する**（直接 push はしない）。
+- **流れ**: `git checkout -b wo/<topic>` → 論理的な単位で commit → `git push -u origin <branch>` → `gh pr create` → CI 緑 → `gh pr merge --squash`（`--auto` でよい）。実例は [docs/operations.md](docs/operations.md) にある。
+- **commit メッセージは gitmoji 駆動**（`<:gitmoji:>[(<scope>)]<sigil> <subject>`。版の信号を運ぶのは sigil で、gitmoji は何も決めない。Conventional の `<type>` の語は廃止した）。規約の正本は .github の [CONTRIBUTING.md](https://github.com/akira-toriyama/.github/blob/main/CONTRIBUTING.md)（[docs/commit-convention.md](docs/commit-convention.md) は fleet が配る案内で、機械の検査は `glyph lint`）。**push の前に: `glyph lint --range origin/main..HEAD`**（履歴には廃止した形式の commit がまだ残っているので、`git log` を手本にしない）。
+- **CI の job（[.github/workflows/ci.yml](.github/workflows/ci.yml)、push と PR で起動）**:
+  - `nix flake check --no-build` — Nix の型 / eval の検査（Linux runner）
+  - `lint` — `scripts/lint` を 1 回で（ruff / mypy --strict / shfmt / shellcheck / actionlint / typos / lychee --offline / gitleaks / `.tmpl` は render した後に shellcheck / code span の中のパスの存在）。**同じコマンドが手元でも動く**: `nix develop .#lint --command scripts/lint`
+  - `script test` — `scripts/` の unittest
+  - 規約の検査 — `chezmoi/` の下の shebang 付きスクリプトに、`executable_` prefix を強制する（例外: `run_*` / `modify_*` / `.chezmoiscripts/`）
+  - `chezmoi templates render` — すべての `.tmpl` を `execute-template` で検証する
+- **merge の前に CI の緑を確かめる。** 失敗したら、**新しい commit** で直す（`--amend` / `--force` push / 履歴の書き換えが許されるかの正本は、「作業の絶対ルール」の 4）。
+- **push のとき、pre-push hook（[.githooks/pre-push](.githooks/pre-push)）は chezmoi/ に触れる push に `chezmoi verify` をかけ、drift を警告するが push は止めない（警告のみ。2026-07-03 から、Claude が主導する運用のため）。** drift に気づいたら、`chezmoi apply` で live を合わせ直す。恒久の関門は CI（darwin の build/switch の smoke + chezmoi apply + templates render）と、main の branch protection が担う。詳細 → [docs/operations.md §5.11](docs/operations.md)。
 
-## Secret handling (YOU MUST)
+## secret の扱い（必ず守る）
 
-- **YOU MUST NOT** print / log / echo secret values (API tokens / keys / passwords / PATs etc.), nor turn them into literals in **commit messages / command strings / templates**.
-- Always handle a secret **by reference**: `$(op read "op://Vault/Item/field")` / `$(gh auth token)` / `$ENV_VAR`.
-- When a chezmoi template handles a secret, use `onepasswordRead "op://..."` and assume `op signin` has already been done.
-- **Do not write a secret into `home.file.*.text`** (`/nix/store` is world-readable).
-- A secret file placed in chezmoi requires the `private_` prefix (mode 600) or the `encrypted_` prefix (age/gpg).
+- secret の値（API token / 鍵 / パスワード / PAT など）を print / log / echo すること、**commit メッセージ / コマンドの文字列 / テンプレート**にリテラルとして書くことは、**絶対にしてはならない**。
+- secret は必ず**参照で**扱う: `$(op read "op://Vault/Item/field")` / `$(gh auth token)` / `$ENV_VAR`。
+- chezmoi のテンプレートで secret を扱うときは `onepasswordRead "op://..."` を使い、`op signin` は済んでいる前提とする。
+- **`home.file.*.text` に secret を書かない**（`/nix/store` は誰でも読める）。
+- chezmoi に置く secret のファイルには、`private_` prefix（mode 600）か `encrypted_` prefix（age/gpg）が要る。
 
-## Absolute rules when working
+## 作業の絶対ルール
 
-1. **Always pass the verification gates**:
-   - After editing chezmoi → confirm source ⇔ live agreement with `chezmoi diff` before committing
-   - After editing Nix → switch only after `nix flake check` plus `darwin-rebuild build` (non-destructive) pass
-2. **`switch` needs a sudo password entry, so present the command and have the user run it**.
-3. **Do not reintroduce a generation pipeline.** Express configuration as static files.
-4. **Avoid destructive git operations**: `--force` push / history rewriting / `--amend` (onto a pushed commit) are forbidden without the user's explicit instruction.
-5. **This repo is Claude-led (since 2026-07-03)**: ordinary git / gh / chezmoi / PR operations (branch creation, commit, push, PR open/merge, `chezmoi diff/apply`) may be executed without asking the user each time. The rules above hold the exceptions: ① `darwin-rebuild switch` (sudo) — present the command and have the user run it, per rule 2 ② destructive git — only on the user's explicit instruction, per rule 4 ③ the verification gates (rule 1) are "passed yourself", not "asked about".
+1. **検証の関門は必ず通す**:
+   - chezmoi を編集したら → commit の前に、`chezmoi diff` で source ⇔ live の一致を確かめる
+   - Nix を編集したら → `nix flake check` と `darwin-rebuild build`（非破壊）が通るまで switch しない
+2. **`switch` は sudo のパスワード入力が要るので、コマンドを示してユーザーに実行してもらう**。
+3. **生成のパイプラインを再導入しない。** 設定は静的なファイルで表す。
+4. **破壊的な git 操作を避ける**: `--force` push / 履歴の書き換え / （push 済みの commit への）`--amend` は、ユーザーの明示の指示なしには禁止。
+5. **この repo は Claude 主導（2026-07-03 から）**: 普通の git / gh / chezmoi / PR の操作（branch の作成、commit、push、PR の open/merge、`chezmoi diff/apply`）は、毎回ユーザーに聞かずに実行してよい。例外は上のルールにある: ① `darwin-rebuild switch`（sudo）— ルール 2 のとおり、コマンドを示してユーザーに実行してもらう ② 破壊的な git — ルール 4 のとおり、ユーザーの明示の指示があるときだけ ③ 検証の関門（ルール 1）は「聞く」ものではなく「自分で通す」もの。
 
-## Known pitfalls (do not attempt a "fix" without reading)
+## 既知の落とし穴（読まずに「直そう」としない）
 
-- `sudo darwin-rebuild` does not carry PATH over, so spell the full path: **`sudo /run/current-system/sw/bin/darwin-rebuild ...`**.
-- **`nix.enable = false`** to avoid double management with Determinate Nix (already set for the host nix). Do not touch `/etc/nix/nix.custom.conf`.
-- The parent shell right after a switch inherits `__NIX_DARWIN_SET_ENVIRONMENT_DONE=1` and shows a false positive that looks like a PATH anomaly. **Verify in a new terminal or with `env -i HOME=$HOME /bin/zsh -l -c '...'`**.
-- `homebrew.onActivation.cleanup = "none"` stays as is. Moving to `"zap"` comes only after the rest of Phase 4 is all declarative, with the user's confirmation.
-- `homebrew.masApps` is unused (zero MAS apps in use). Even when declared, flake.nix's `bootstrapBrewOverride` (`lib.mkForce { }`, which keeps switch from failing in bootstrap/CI/VM where the App Store is not signed in) makes live always empty — "declared but it does not get installed" is not a defect. Details → section 3 of [docs/operations.md](docs/operations.md).
-- `system.defaults` **cannot write ByHost domains (`-currentHost`)**. Display arrangement and some Finder details have no way other than `defaults -currentHost write` in activationScripts.
-- defaults of macOS apps **protected by TCC/sandbox** (Mail / Safari / Calendar etc.) are silently not applied even when switch succeeds. The AI must not chase them by adding "fixes".
-- chezmoi run scripts default to **`run_onchange_`** (idempotent). Use `run_once_` only for genuinely one-time bootstrap.
-- The chord config path (`dot_config/chord/private_config.toml`) is pointed at from **4 places**: the `.tmpl`'s `{{ include }}`, the `paths:` of `verify-chord-*.yml`, and `gen-chord-doc.py`. Update them together on a rename (PR #123 stepped on a stale reference). Letting the config syntax run ahead of released chord breaks `verify-chord-validate.yml` (strict validation with the tap's chord). The `.tmpl` itself is read-only, with no side effects on other repos. Details → [docs/operations.md §5.7](docs/operations.md).
-- Do not write an AI/user-shared file that should stay editable (e.g. `~/.claude/settings.json`) directly into home.file (the Nix store is immutable, so the AI can no longer edit it). **The real mechanism is a chezmoi `modify_` script** — [`chezmoi/private_dot_claude/modify_settings.json`](chezmoi/private_dot_claude/modify_settings.json) receives live on stdin, guarantees only the keys it must, and passes the rest through. `mkOutOfStoreSymlink` is used in **not one place** in this repo (measured), so do not write anything that presumes it.
+- `sudo darwin-rebuild` は PATH を引き継がないので、フルパスで書く: **`sudo /run/current-system/sw/bin/darwin-rebuild ...`**。
+- Determinate Nix との二重管理を避けるため、**`nix.enable = false`**（host の nix 用に設定済み）。`/etc/nix/nix.custom.conf` には触らない。
+- switch した直後の親の shell は `__NIX_DARWIN_SET_ENVIRONMENT_DONE=1` を引き継ぎ、PATH の異常に見える偽陽性を出す。**新しい terminal か、`env -i HOME=$HOME /bin/zsh -l -c '...'` で確かめる**。
+- `homebrew.onActivation.cleanup = "none"` はそのままにする。`"zap"` に移すのは、Phase 4 の残りがすべて宣言的になった後で、ユーザーの確認を得てから。
+- `homebrew.masApps` は使っていない（使っている MAS アプリは 0）。宣言しても、flake.nix の `bootstrapBrewOverride`（`lib.mkForce { }`。App Store にサインインしていない bootstrap/CI/VM で switch が失敗しないようにするもの）が live を常に空にする — 「宣言したのに入らない」は不具合ではない。詳細 → [docs/operations.md](docs/operations.md) の 3 節。
+- `system.defaults` は **ByHost の domain（`-currentHost`）を書けない**。ディスプレイの配置と Finder の一部の細部は、activationScripts の中の `defaults -currentHost write` 以外に手が無い。
+- **TCC/sandbox で守られた** macOS アプリ（Mail / Safari / Calendar など）の defaults は、switch が成功しても黙って適用されない。AI は「直し」を足して追いかけてはならない。
+- chezmoi の run スクリプトは **`run_onchange_`**（冪等）を既定にする。`run_once_` は、本当に 1 回きりの bootstrap にだけ使う。
+- chord の設定のパス（`dot_config/chord/private_config.toml`）は **4 か所**から指されている: `.tmpl` の `{{ include }}`、`verify-chord-*.yml` の `paths:`、`gen-chord-doc.py`。名前を変えるときは一緒に直す（PR #123 が古い参照を踏んだ）。設定の構文を release 済みの chord より先に進めると、`verify-chord-validate.yml`（tap の chord による厳密な検証）が壊れる。`.tmpl` 自体は読み取り専用で、ほかの repo への副作用は無い。詳細 → [docs/operations.md §5.7](docs/operations.md)。
+- AI とユーザーが共有し、編集できるままにしたいファイル（例: `~/.claude/settings.json`）を、home.file に直接書かない（Nix store は immutable なので、AI が編集できなくなる）。**本当の仕組みは chezmoi の `modify_` スクリプト** — [`chezmoi/private_dot_claude/modify_settings.json`](chezmoi/private_dot_claude/modify_settings.json) は live を stdin で受け取り、必要なキーだけを保証し、残りはそのまま通す。`mkOutOfStoreSymlink` はこの repo では **1 か所も**使っていない（測定済み）ので、それを前提にしたものを書かない。
 
-## Frequently used commands (the ones Claude cannot guess)
+## よく使うコマンド（Claude が推測できないもの）
 
 ```sh
-# Nix side (system/packages)
-nix flake check --no-build                                                       # eval only
-nix run nix-darwin#darwin-rebuild -- build --flake .#default --impure            # non-destructive build
-sudo /run/current-system/sw/bin/darwin-rebuild switch --flake .#default --impure # actually takes effect
-sudo /run/current-system/sw/bin/darwin-rebuild --rollback                        # back one generation
+# Nix 側（system/packages）
+nix flake check --no-build                                                       # eval のみ
+nix run nix-darwin#darwin-rebuild -- build --flake .#default --impure            # 非破壊の build
+sudo /run/current-system/sw/bin/darwin-rebuild switch --flake .#default --impure # 実際に反映する
+sudo /run/current-system/sw/bin/darwin-rebuild --rollback                        # 1 世代戻す
 
-# chezmoi side (hand-edited dotfiles)
-chezmoi diff                                                                     # source ⇔ live (always before apply)
-chezmoi --source ./chezmoi execute-template < <file.tmpl>                        # execute-template verification (same as CI)
+# chezmoi 側（手で編集する dotfiles）
+chezmoi diff                                                                     # source ⇔ live（apply の前に必ず）
+chezmoi --source ./chezmoi execute-template < <file.tmpl>                        # execute-template の検証（CI と同じ）
 chezmoi apply -v
-chezmoi add <path>                                                               # bring a live file in (under chezmoi/)
+chezmoi add <path>                                                               # live のファイルを取り込む（chezmoi/ の下へ）
 
-# 1Password (secret injection assumes op signin is done)
+# 1Password（secret の注入は op signin が済んでいる前提）
 op read "op://Vault/Item/field"
 ```
 
-## Roadmap board
+## ロードマップの board
 
-Tasks live on the furrow board in [`akira-toriyama/projects`](https://github.com/akira-toriyama/projects) (`furrow ls -r dotfiles`).
+task は [`akira-toriyama/projects`](https://github.com/akira-toriyama/projects) の furrow board にある（`furrow ls -r dotfiles`）。

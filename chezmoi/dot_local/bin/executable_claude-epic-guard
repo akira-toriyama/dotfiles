@@ -23,6 +23,16 @@
 # claude-board-shard-guard (2026-08-19). The deny reason sends the request back
 # to the parent session, which is the one that can apply to the human.
 #
+# A call that runs outside the sandbox (tool_input.dangerouslyDisableSandbox)
+# gets a DENY too. There the harness folds this guard's ask into the sandbox
+# prompt, and the human approves it as a sandbox question: measured on Claude
+# Code 2.1.351 (2026-12-17), `furrow sync && furrow epic activate e-hxdp`
+# outside the sandbox drew one prompt whose approval was recorded as
+# sandboxOverride, while `furrow epic done e-hxdp` inside it was recorded as
+# hook:PreToolUse. The deny reason asks for the same command inside the
+# sandbox, on its own; the board is writable there because dotfiles adds each
+# board to sandbox.filesystem.allowWrite (modify_settings.json, item 23).
+
 # Before it asks about a close, a repo of the epic may hold the close back: a
 # clone that holds scripts/pre-epic-done.sh runs it with the epic id, and its
 # exit 1 DENIES the close with the script's output as the reason, so the
@@ -975,6 +985,7 @@ EOF
 [ -n "$keep" ] || exit 0
 
 agent=$(printf '%s' "$input" | jq -r '.agent_id // empty | strings' 2>/dev/null)
+outside=$(printf '%s' "$input" | jq -r 'if .tool_input.dangerouslyDisableSandbox == true then "yes" else "" end' 2>/dev/null)
 
 # The epic id of a close: the first word after `done` that is not a flag or
 # the value of --activate / --note. Quotes around it are dropped.
@@ -1073,7 +1084,7 @@ fi
 
 # One line per command, each named as the one decision it is: a close that
 # opens an epic is one decision of the human's, and its line names both halves.
-printf '%s' "$plan" | jq --arg agent "$agent" --argjson keep "[$keep]" '
+printf '%s' "$plan" | jq --arg agent "$agent" --arg outside "$outside" --argjson keep "[$keep]" '
   [.ops[$keep[]]] as $ops
   | if $agent != "" then {
     hookSpecificOutput: {
@@ -1088,6 +1099,17 @@ printf '%s' "$plan" | jq --arg agent "$agent" --argjson keep "[$keep]" '
         + "session with the ids and the reason; the parent applies to the human "
         + "(projects CLAUDE.md, section 2). If this call does not run that command at all, the guard "
         + "misread it: report that to the parent as well.")
+    }
+  } elif $outside != "" then {
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: ("sandbox の外では実行できません: " + ($ops | map(.op) | join(" / ")) + "\n"
+        + "sandbox の外で実行すると、この操作の確認が sandbox の外で実行する許可の確認とまとめられ、"
+        + "人間には epic の判断だと伝わりません。"
+        + "同じコマンドを dangerouslyDisableSandbox を付けずに、ほかのコマンドとつながずに単独で実行し直してください。"
+        + "furrow sync が要るなら、前後の別の呼び出しで実行します。board は sandbox の中から書けます。"
+        + "sandbox の中で board への書き込みが拒否されたら、別の手段で同じ書き込みをせず、そのことを人間に伝えてください。")
     }
   } else {
     hookSpecificOutput: {

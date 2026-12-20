@@ -60,6 +60,9 @@
       # 常用 GUI（ユーザー選択）
       "appcleaner"          # アンインストーラ
       "azookey"             # 日本語 IME（google-japanese-ime の置き換え先）
+      # Terminal, the outer host for tmux. Picked over Alacritty, which shows no
+      # desktop notification from Claude Code and has open macOS IME issues.
+      "ghostty"
       "google-chrome"       # ブラウザ
       "the-unarchiver"      # 解凍
       "visual-studio-code"  # エディタ（主力。zed は統合して drop）
