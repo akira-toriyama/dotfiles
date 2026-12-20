@@ -19,15 +19,15 @@ A teammate runs in one of two ways. A **pane teammate** is its own process in it
 > directory, so the call moves the lead into the worktree too, together with the subagents of the other
 > teammates (measured). Only a pane teammate moves alone (measured).
 
-A teammate checks which kind it is with this command, run outside the Bash sandbox, which refuses `ps`
-(measured):
+A teammate checks which kind it is with this command, run outside the Bash sandbox:
 
 ```sh
-ps -o args= -p $PPID | grep -c -- '--agent-id '
+args=$(ps -o args= -p $PPID) && printf '%s\n' "$args" | grep -c -- '--agent-id '
 ```
 
 `1` means a pane teammate: Claude Code starts its process with `--agent-id` (measured). `0` means the process
-is not a teammate's own. Print only the count, because the arguments also hold a `--lead-verify-key` value.
+is not a teammate's own. Inside the sandbox, which refuses `ps`, the command prints an error and no count
+(measured). Print only the count, because the arguments also hold a `--lead-verify-key` value.
 `$TMUX` does not answer the question: an in-process teammate has the environment of the lead's process.
 
 ## Where it is configured
@@ -89,7 +89,9 @@ measured (2.1.351, 2026-12-17).
 | `claude-context-note` | reports the teammate's own context use | stays silent |
 
 `claude-fanout-cwd-guard` does not read `agent_id`. It denies an Agent call whose prompt holds the path of
-another worktree of the same repo, and starting a teammate is an Agent call.
+another worktree of the same repo, and starting a teammate is an Agent call. It allows the call when the
+session's directory is not in a git repo, as for a lead started above several repos (both measured by running
+the hook).
 
 ## The directory the lead starts in
 
@@ -141,8 +143,9 @@ work.
   (measured, [docs](https://code.claude.com/docs/en/sub-agents#subagent-names)).
 - `isolation: "worktree"` on an Agent call. With or without a `name`, the call starts a subagent in a worktree
   of its own, not a teammate (measured with a `name`,
-  [docs](https://code.claude.com/docs/en/agent-teams#how-claude-starts-agent-teams)). With a lead
-  outside tmux, it still gives an agent a worktree of its own.
+  [docs](https://code.claude.com/docs/en/agent-teams#how-claude-starts-agent-teams)). A lead
+  whose teammates run in-process can start such a subagent too (measured,
+  [docs](https://code.claude.com/docs/en/worktrees#isolate-subagents-with-worktrees)).
 - `worktree.bgIsolation` in the settings. It applies to background sessions only
   ([docs](https://code.claude.com/docs/en/settings-reference#worktree-bgisolation)).
 
