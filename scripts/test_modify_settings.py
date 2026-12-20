@@ -110,7 +110,7 @@ class FailSafe(unittest.TestCase):
         self,
     ) -> None:
         """jq cannot append to a hook event that is not an array, nor index a
-        hooks or permissions that is not an object. The transform used to fail
+        hooks, permissions or env that is not an object. The transform used to fail
         with nothing on stdout, and apply would have written that empty output
         over settings.json, allowlist and all (measured 2026-11-27)."""
         shapes: list[dict[str, Any]] = [
@@ -121,6 +121,8 @@ class FailSafe(unittest.TestCase):
             {"permissions": {"allow": "Bash(rg:*)"}},
             {"permissions": {"ask": "Bash(rg:*)"}},
             {"permissions": []},
+            {"env": []},
+            {"env": "x"},
         ]
         for shape in shapes:
             with self.subTest(shape=shape):
@@ -411,6 +413,20 @@ class Seeds(unittest.TestCase):
     def test_no_concrete_model_id_is_seeded(self) -> None:
         """版付き ID を焼くと世代交代で stale になる。"""
         self.assertNotRegex(run("{}").stdout, r"claude-(opus|sonnet|haiku|fable)-[0-9]")
+
+    def test_it_seeds_the_model_of_a_teammate_or_subagent_given_none(self) -> None:
+        for given in ({}, {"env": {"DEBUG": "1"}}):
+            with self.subTest(given=given):
+                got = json.loads(run(json.dumps(given)).stdout)
+                self.assertEqual(
+                    got["env"],
+                    {**given.get("env", {}), "CLAUDE_CODE_SUBAGENT_MODEL": "opus"},
+                )
+
+    def test_it_does_not_override_an_existing_subagent_model(self) -> None:
+        given = {"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "sonnet", "DEBUG": "1"}}
+        got = json.loads(run(json.dumps(given)).stdout)
+        self.assertEqual(got["env"], given["env"])
 
     def test_it_holds_teammate_mode_at_auto(self) -> None:
         """Unlike model and effortLevel, this key is not the live file's to

@@ -80,6 +80,15 @@
 #  29. PreToolUse hook: claude-pr-body-guard denies a `gh pr create` or
 #      `gh pr edit` whose --body-file is in a temporary directory that every
 #      session shares; two pull requests got another session's body there.
+#  30. env.CLAUDE_CODE_SUBAGENT_MODEL "opus", only if absent: a teammate or
+#      subagent that is given no model runs on Opus, not on its parent's
+#      model. A `model` on the Agent call or in the agent's definition takes
+#      precedence, and the variable does not reach the built-in Explore and
+#      Plan, nor a fork (measurements: docs/agent-teams.md, "The model of a
+#      subagent"). The settings env, not the shell's: it reaches a session
+#      however it was started, and replaces a value exported in the shell
+#      (code.claude.com/docs/en/env-vars). Only if absent, so a value that a
+#      person writes in the live file survives.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
@@ -251,6 +260,8 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
                           ] - .permissions.ask )
   | (.model //= "opus[1m]")
   | (.effortLevel //= "xhigh")
+  | (.env //= {})
+  | (.env.CLAUDE_CODE_SUBAGENT_MODEL //= "opus")
   | .teammateMode = "auto"
   | (.viewMode //= "focus")
   # `has`, not `//=`, which reads a live false as absent: harmless for this
