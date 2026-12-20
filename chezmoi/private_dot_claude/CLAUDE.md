@@ -44,6 +44,7 @@ epic と task はその repo の furrow board（`.furrow/`）に置き、GitHub 
 - `furrow sync`、`gh`、`git fetch` / `pull` / `push` は Bash のサンドボックスの中では失敗する。最初の 1 回から外で
   動かす。worktree は `--no-track` で作る。
 - 外部の待ちには期限を付ける。待ちが進まなくなったら、すぐに報告する。
+- agent teams で teammate を起こす前と、teammate として起動されたときは、skill `agent-teams` を読む。
 - クラウドのセッション（`CLAUDE_CODE_REMOTE=true`）には、これらのツールが無い。そこでは `furrow` をその repo の
   clone から build する（`go build ./cmd/furrow`）。
 
