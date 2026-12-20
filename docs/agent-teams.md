@@ -154,3 +154,51 @@ worktree, and the lead stays where it is
   (measured, [docs](https://code.claude.com/docs/en/agent-teams#how-claude-starts-agent-teams)).
 - `worktree.bgIsolation` in the settings. It applies to background sessions only
   ([docs](https://code.claude.com/docs/en/settings-reference#worktree-bgisolation)).
+
+## What reaches the lead
+
+When a teammate finishes its turn, the lead gets an idle notification that holds the teammate's whole last
+reply (measured, [docs](https://code.claude.com/docs/en/agent-teams#context-and-communication)). Two sentences
+in the prompt that starts the teammate keep the lead's context small:
+
+- **State the form of the last reply.** A teammate told to reply in one line of a given form produced a
+  notification of 900 characters, and one told to report in about ten lines produced 2,176. About 800 of those
+  are text that Claude Code adds to every notification (measured). Naming what to leave out did not work: two
+  teammates told not to give their counts both gave them (measured on 2.1.351, 2026-12-17).
+- **Ask for the report in the last reply only.** A teammate that also sends it with `SendMessage` delivers the
+  same report twice (measured). Keep `SendMessage` for a question that the human has to answer.
+
+## How a team ends
+
+A lead that exits stops its teammates, and a lead that is killed leaves them running. `/exit` in a lead that
+has a teammate asks first, with three choices: `Exit and stop tasks`, `Move to background and exit` and
+`Stay`. The table was measured with one idle teammate.
+
+| What happens to the lead | Lead inside tmux | Lead outside tmux, `teammateMode` at `tmux` |
+|---|---|---|
+| `/exit`, then `Exit and stop tasks` | the teammate's process and pane are gone | the teammate and its tmux server are gone |
+| `/exit`, then `Move to background and exit` | the lead goes on as a background session; the teammate's process and pane are gone | unverified |
+| Its tmux client detaches, or the client's terminal is closed | both go on, and still exchange messages after a new attach | does not apply |
+| Its pane or terminal window is closed | the teammate's process and pane are gone | the teammate and its tmux server are gone |
+| It is killed with `SIGKILL` | the teammate runs on until its pane is closed | the teammate and its tmux server run on |
+
+Unverified: `/exit` while a teammate is working, and with two or more teammates.
+
+### The separate tmux server
+
+A lead outside tmux whose `teammateMode` is `tmux` opens the panes on a tmux server of its own, named
+`claude-swarm-<pid>` after the lead's process id. The command that attaches to it is printed above the lead's
+prompt (measured). This repo sets another value, so this happens only in a session started with a different
+one, such as with `--teammate-mode tmux`.
+
+After the lead was killed, find out whether its server is still running, and end it:
+
+```sh
+tmux -L claude-swarm-<pid> ls
+tmux -L claude-swarm-<pid> kill-session -t claude-swarm
+```
+
+The second command ended both the server and the teammate (measured). Do not judge by the socket file in
+`/private/tmp/tmux-501/`: it stays after the server has ended (measured). Before ending a server, check that
+the lead with that process id has exited
+([docs](https://code.claude.com/docs/en/agent-teams#orphaned-tmux-sessions)).
