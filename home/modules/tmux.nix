@@ -29,6 +29,10 @@
       set -g allow-passthrough on
       set -s extended-keys on
       set -as terminal-features 'xterm*:extkeys'
+
+      # A session is named after its furrow epic, id and title, and tmux cuts
+      # the name in the status bar at 10 columns by default.
+      set -g status-left-length 60
     '';
   };
 }
