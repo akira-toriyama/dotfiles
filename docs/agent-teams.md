@@ -114,10 +114,10 @@ panes of the two leads it reported 1m (measured). The reason for that difference
 Not measured: source 2, the model of an in-process teammate, and the cases that the docs page lists as
 overriding these sources, such as `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, which turns off sources 1 and 2.
 
-### A subagent's model
+### The model of a subagent
 
-`CLAUDE_CODE_SUBAGENT_MODEL` is also the default model of a subagent. Claude Code picks a subagent's model
-from the first of these that applies ([docs](https://code.claude.com/docs/en/sub-agents#choose-a-model)):
+`CLAUDE_CODE_SUBAGENT_MODEL` is also the default model of a subagent. Claude Code picks the model of a
+subagent from the first of these that applies ([docs](https://code.claude.com/docs/en/sub-agents#choose-a-model)):
 
 1. the `model` of the Agent call
 2. the `model` of the agent definition
@@ -125,8 +125,8 @@ from the first of these that applies ([docs](https://code.claude.com/docs/en/sub
 4. the model of the session that starts the subagent, called the parent below
 
 The variable does not change the built-in Explore and Plan (same docs page). Each cell below is the model
-that the subagent's transcript shows (measured). The parents were started with `claude -p`, and the variable
-was in the `env` of a settings file passed with `--settings`:
+that the transcript of the subagent shows (measured). The parents were started with `claude -p`, and the
+variable was in the `env` of a settings file passed with `--settings`:
 
 | Subagent | `model` of the Agent call | Parent on Sonnet, variable unset | Parent on Sonnet, variable `opus` | Parent on Fable, variable `opus` |
 |---|---|---|---|---|
