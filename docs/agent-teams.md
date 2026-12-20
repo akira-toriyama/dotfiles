@@ -73,14 +73,14 @@ A teammate can start subagents (measured) but not teammates
 Claude Code picks a teammate's model from the first of these that applies
 ([docs](https://code.claude.com/docs/en/agent-teams#specify-teammates-and-models)):
 
-1. the model that the lead names for that teammate
+1. the model that the spawn prompt names for that teammate
 2. the `model` of the agent definition that the teammate starts from
 3. the environment variable `CLAUDE_CODE_SUBAGENT_MODEL`
 4. the lead's model
 
 The lead names a model with the `model` of the Agent call (measured; the docs page does not name the
 parameter). Each row is one pane teammate, and the last column is the `--model` on its command line
-(measured):
+(measured). Each teammate's transcript shows replies from the model that its `--model` names (measured):
 
 | Lead started with | `CLAUDE_CODE_SUBAGENT_MODEL` | `model` of the Agent call | Teammate's `--model` |
 |---|---|---|---|
@@ -94,9 +94,11 @@ parameter). Each row is one pane teammate, and the last column is the `--model` 
 A lead on Fable that passes no `model` starts every teammate on Fable: the 13 running teammates of one
 such lead all had `--model fable` (measured). The plan gives Fable half of the weekly allowance
 (`allowance_percent_of_weekly: 50` in the cached usage of `~/.claude.json`, read on 2026-12-20). The skill
-therefore has the lead pass `model` on every Agent call that starts a teammate.
+therefore has the lead pass `model` on every Agent call that starts a teammate. The lead itself runs on
+Opus because the human decided that on 2026-12-20.
 
-Not measured: source 2, and the model of an in-process teammate.
+Not measured: source 2, the model of an in-process teammate, and the cases that the docs page lists as
+overriding these sources, such as `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, which turns off sources 1 and 2.
 
 ### A teammate's name, and the human
 
