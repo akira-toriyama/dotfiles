@@ -31,7 +31,7 @@
 #   - `gh pr merge`, `gh pr comment`, `gh issue` and `gh release`.
 # Known false positives: a heredoc line that itself starts with such a call, and
 # a --body-file later on the line of the call that is not its own (one named in
-# the title, or the flag of furrow, `gh issue` or `gh release`).
+# the title, or the flag of furrow, `gh issue` or another `gh pr` command).
 # For a refusal that is wrong, the command text carries
 # CLAUDE_ALLOW_SHARED_BODY_FILE=1 (as a literal marker: a hook never sees the
 # variables of the call).
