@@ -67,6 +67,19 @@ A teammate can start subagents (measured) but not teammates
 ([docs](https://code.claude.com/docs/en/agent-teams#limitations)). The hook input of such a subagent has the
 `session_id` of the teammate that started it, and an `agent_id` (measured).
 
+### A teammate's name, and the human
+
+- The `name` of the Agent call reaches the teammate. The system prompt of a pane teammate held the line
+  `Name: t-v0v8-impl` under `Your Identity` (measured). The end of the name is the teammate's role, by the
+  naming rule in section 3 of projects'
+  [CLAUDE.md](https://github.com/akira-toriyama/projects/blob/main/CLAUDE.md). Unverified: whether an
+  in-process teammate is given its name the same way.
+- The human can type into a teammate's own session: in the pane of a pane teammate, or, for an in-process
+  teammate, after selecting it in the lead's agent panel
+  ([docs](https://code.claude.com/docs/en/agent-teams#talk-to-teammates-directly)). Unverified: that path on
+  this machine, and where a question that a teammate asks with `AskUserQuestion` appears. The planning
+  teammate of section 1 of projects' CLAUDE.md depends on both.
+
 ### Permission prompts
 
 - In Manual mode, a pane teammate that asked to run a command outside the sandbox stopped at
@@ -137,6 +150,23 @@ work.
   `git worktree unlock <path>` and then `git worktree remove <path>`, outside the sandbox
   ([docs](https://code.claude.com/docs/en/worktrees#clean-up-worktrees)).
 
+### Handing a branch to a second teammate
+
+A pull request that needs a review passes from the teammate that wrote it to one that reviews it. Each of the
+two works in a worktree that it made, and the branch `wo/<topic>` is what passes between them. One session did
+the steps of both teammates for the measurements below. Unverified: the same steps with two teammates.
+
+- Git refuses to check out a branch that another worktree holds. While the first worktree was on disk,
+  `git worktree add <path> wo/<topic>` exited 128 with `'wo/<topic>' is already used by worktree at <path>`
+  (measured). So the first teammate removes its worktree before it returns to the lead.
+- `ExitWorktree` with `action: "remove"` and `discard_changes: true`, called after the push and before the
+  merge, deleted the worktree and the branch `worktree-<topic>`. The branch `wo/<topic>` stayed, at the pushed
+  commit (measured).
+- In a worktree made after that with `EnterWorktree` and `name: <topic>-review`, `git switch wo/<topic>` exited
+  0 inside the sandbox (measured).
+- Unverified: a second teammate that enters the first one's worktree with `EnterWorktree` and a `path`. The
+  tool's own description says that `ExitWorktree` does not remove a worktree entered this way.
+
 ### Settings that do not give a teammate a worktree
 
 - `isolation: worktree` in an agent definition. The teammate runs in the lead's checkout, whichever kind it is
@@ -148,6 +178,22 @@ work.
   [docs](https://code.claude.com/docs/en/worktrees#isolate-subagents-with-worktrees)).
 - `worktree.bgIsolation` in the settings. It applies to background sessions only
   ([docs](https://code.claude.com/docs/en/settings-reference#worktree-bgisolation)).
+
+## Writing to the board from a worktree
+
+A teammate writes what it found and its result into the body of its furrow task. The board is the `.furrow`
+directory of the `projects` repo.
+
+- In a worktree of another repo, furrow found the board with no `FURROW_DIR`, and `furrow note <id> -` wrote
+  the body inside the sandbox (measured in a worktree of dotfiles, in a team whose lead started in the
+  directory that holds the repos).
+- A plain `furrow sync` did not send that body. It printed `1 body edit(s) left uncommitted`, and
+  `furrow sync -b <id>` sent it. After the same note run outside the sandbox, a plain `furrow sync` sent the
+  body (both measured). furrow records the bodies it wrote in a file inside the board repo's git directory
+  (`internal/app/bodyjournal.go` in furrow), and the sandbox lets a command write the board's `.furrow` but not
+  that `.git` (item 23 of [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json)).
+- In a worktree of `projects` itself, `.furrow` is a copy of the board. furrow refuses a write to the copy and
+  names the board's path, which goes in `FURROW_DIR` (`worktree-copy` in `furrow --help`).
 
 ## What reaches the lead
 

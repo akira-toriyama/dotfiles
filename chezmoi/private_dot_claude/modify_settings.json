@@ -58,6 +58,17 @@
 #      (code.claude.com/docs/en/settings-reference#teammatemode).
 #      home/modules/default.nix turns agent teams on, for a Claude Code
 #      started from a shell.
+#  25. viewMode "focus", only if absent: every session starts in the focus
+#      view (the last prompt, one line per tool call, the final reply). The
+#      key outranks the choice that `/focus` keeps across sessions
+#      (code.claude.com/docs/en/settings-reference#viewmode), so `/focus`
+#      changes one session, and only an edit of the live key changes them
+#      all. Deleting the live key does not: the next apply seeds it again.
+#      In a terminal the view needs the fullscreen renderer. `/tui` owns
+#      that choice (the live `tui` key), and nothing here seeds it.
+#  26. spinnerTipsEnabled false, only if absent: no tips on the spinner
+#      line. `/config` lists the key as "Show tips" and writes the live
+#      value (code.claude.com/docs/en/settings-reference#spinnertipsenabled).
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
@@ -212,6 +223,10 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
   | (.model //= "opus[1m]")
   | (.effortLevel //= "xhigh")
   | .teammateMode = "auto"
+  | (.viewMode //= "focus")
+  # `has`, not `//=`, which reads a live false as absent: harmless for this
+  # seed of false, and wrong for the next boolean that is seeded true.
+  | ( if has("spinnerTipsEnabled") then . else .spinnerTipsEnabled = false end )
   | (.sandbox //= {})
   | (.sandbox.filesystem //= {})
   | (.sandbox.filesystem.allowWrite //= [])
