@@ -3,13 +3,14 @@
 What is pinned:
   1. the trigger: a new session (source "startup") whose input names a Fable
      model gets one line; another model, or an input with no model, gets none
-  2. the wording: the line names the saved default model of
-     ~/.claude/settings.json, and says that every new session starts on Fable
-     when that default is Fable too
+  2. the wording: the line names the default model of
+     ~/.claude/settings.json, and says that new sessions start on Fable when
+     that default is Fable too
   3. what does not count: a resumed, cleared or compacted session, and a
      subagent's input (agent_id)
   4. fail-open: no jq, empty or invalid stdin → no output, exit 0; a settings
-     file that is missing or unparseable leaves the default out of the line
+     file that is missing or unparseable leaves the default out of the line;
+     no HOME in the environment is not an error
 
 PATH holds jq and the system directories only. HOME is a temporary directory,
 so the settings file is the fixture's.
@@ -30,11 +31,15 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "chezmoi" / "dot_local" / "bin" / "executable_claude-model-note"
 
 EVERY_SESSION = (
-    "This session runs on Fable, and so will every new session: the saved "
-    'default model is "{default}". /model <name> saves another default, and '
-    "pressing s in the /model picker uses a model for this session only."
+    "This session runs on Fable, and so will new sessions: the default model "
+    'in ~/.claude/settings.json is "{default}". To change the default, run '
+    "/model <name>. To switch one session only, press s on a model's row in "
+    "/model."
 )
-THIS_SESSION = 'This session runs on Fable. The saved default model is "{default}".'
+THIS_SESSION = (
+    "This session runs on Fable. The default model in ~/.claude/settings.json "
+    'is "{default}".'
+)
 NO_DEFAULT = "This session runs on Fable."
 ABSENT: Any = object()
 
@@ -74,15 +79,18 @@ class Hook(unittest.TestCase):
         return json.dumps(fields)
 
     def run_hook(
-        self, stdin: str | None = None, *, path: str | None = None
+        self, stdin: str | None = None, *, path: str | None = None, home: bool = True
     ) -> subprocess.CompletedProcess[str]:
+        env = {"PATH": path or self.path}
+        if home:
+            env["HOME"] = str(self.home)
         return subprocess.run(
             ["/bin/bash", str(SCRIPT)],
             input=self.payload() if stdin is None else stdin,
             capture_output=True,
             encoding="utf-8",
             check=False,
-            env={"PATH": path or self.path, "HOME": str(self.home)},
+            env=env,
         )
 
     def assertSays(self, p: subprocess.CompletedProcess[str], line: str) -> None:
@@ -125,7 +133,7 @@ class Trigger(Hook):
 
 class Wording(Hook):
     def test_a_fable_default_says_every_new_session_starts_on_fable(self) -> None:
-        for default in ("fable", "claude-fable-5-2"):
+        for default in ("fable", "Fable", "claude-fable-5-2"):
             with self.subTest(default=default):
                 self.save({"model": default})
                 self.assertSays(self.run_hook(), EVERY_SESSION.format(default=default))
@@ -163,6 +171,16 @@ class FailOpen(Hook):
         for stdin in ("", "not json", '{"model": "fab', "[]", "3", "{}"):
             with self.subTest(stdin=stdin):
                 self.assertSilent(self.run_hook(stdin))
+
+    def test_no_home_in_the_environment_still_prints_a_line(self) -> None:
+        """bash may give HOME a value of its own, so the default that the line
+        names is not pinned here: only that the hook neither fails nor writes
+        to stderr."""
+        self.save({"model": "opus[1m]"})
+        p = self.run_hook(home=False)
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        line = json.loads(p.stdout)["systemMessage"]
+        self.assertTrue(line.startswith(NO_DEFAULT[:-1]), line)
 
     def test_a_default_that_cannot_be_read_is_left_out(self) -> None:
         self.assertSays(self.run_hook(), NO_DEFAULT)

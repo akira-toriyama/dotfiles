@@ -8,8 +8,8 @@
 #      worktree list). No mutating git verb is granted here.
 #   4. model "opus[1m]" and effortLevel "xhigh", only if absent (/model and
 #      /effort own the live values, and `/model <name>` saves its choice
-#      there: item 27). Never pin a versioned model id. ultracode is
-#      session-scoped and cannot be seeded.
+#      there, which item 27 reports). Never pin a versioned model id.
+#      ultracode is session-scoped and cannot be seeded.
 #   8. PreToolUse hook: claude-fanout-cwd-guard denies a fan-out that names
 #      another worktree of the session's repo; a subagent cannot change cwd.
 #   9. PreToolUse hook: claude-vncdo-guard denies vncdo without --timeout or
@@ -71,9 +71,9 @@
 #      line. `/config` lists the key as "Show tips" and writes the live
 #      value (code.claude.com/docs/en/settings-reference#spinnertipsenabled).
 #  27. SessionStart hook: claude-model-note tells the user when a new session
-#      starts on Fable, and whether the live `model` of item 4 is Fable too.
-#      Nothing else shows that `/model <name>` changed that value for the
-#      sessions that start after it.
+#      starts on Fable, and names the live `model` of item 4. `/model <name>`
+#      says that it saved a default only in the session that ran it
+#      (measured 2026-12-20).
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
