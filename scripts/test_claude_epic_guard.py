@@ -618,9 +618,9 @@ class ACloseThatOpensAnEpicNamesBoth(unittest.TestCase):
     another in one call (furrow#584, projects t-q11z), so its line in the dialog
     names both halves of the decision. Measured with furrow v10.3.0-17-g7d40427
     on a scratch board (2026-12-11), with --reason where v11 has --note, and
-    again with furrow v11 (5fb6de8 and ee510e4, 2026-12-16): each spelling
-    asked about here as both closed the epic and switched, and each one named
-    as a close alone switched nothing."""
+    again with furrow v11 (da1de584) on a copy of the board (2026-12-20): each
+    spelling asked about here as both closed the epic and switched, and each
+    one named as a close alone switched nothing."""
 
     def assert_named(self, command: str, want: str) -> None:
         got = bash(command)
@@ -1552,7 +1552,7 @@ class AllowsEveryOtherLane(unittest.TestCase):
 
     def test_a_lane_spelled_the_way_furrow_v11_refuses(self) -> None:
         """furrow v10 took these; v11 exits 2 on each and writes nothing
-        (measured 2026-12-16 with furrow v11 5fb6de8 and ee510e4 on a scratch
+        (measured 2026-12-20 with furrow v11 da1de584 on a copy of the
         board)."""
         for command in (
             "furrow set t-1 -s bin",

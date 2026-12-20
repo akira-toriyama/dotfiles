@@ -80,9 +80,9 @@
 # --activate a value that is not empty: in front of the verb or after it, the
 # last one winning, never after `--`, nor as the value of --note. Measured
 # with furrow v10.3.0-17-g7d40427 on a scratch board (2026-12-11), when the
-# flag was --reason, and again with furrow v11 (5fb6de8 and ee510e4,
-# 2026-12-16): each of those spellings closed and switched, and the ones left
-# a close alone switched nothing.
+# flag was --reason, and again with furrow v11 (da1de584) on a copy of the
+# board (2026-12-20): each of those spellings closed and switched, and the
+# ones left a close alone switched nothing.
 #
 # A move into bin is looked for the same way, as `furrow move`, `furrow set` or
 # `furrow add` behind the same run of words. The flags in front of the verb and
@@ -101,8 +101,8 @@
 # previews passes: a value flag left without its value, a selection with -q
 # that lacks --yes or comes with task ids, --yes with task ids, a move or a
 # set with no task, an add with no title and neither --stdin nor --batch.
-# Measured with furrow v11 (5fb6de8 and ee510e4) on a scratch board
-# (2026-12-16): --lane=bin, --lane='bin', '--lane' bin, `move -- <id> bin`,
+# Measured with furrow v11 (da1de584) on a copy of the board
+# (2026-12-20): --lane=bin, --lane='bin', '--lane' bin, `move -- <id> bin`,
 # `move <id> bin --note why`, `move <id> --note why bin` and `furrow
 # --lane=bin set <id>` move into bin, the last --lane wins, `move bin` exits
 # 2, a selection without --yes or with --yes=false writes nothing, --yes with
