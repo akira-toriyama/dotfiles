@@ -127,6 +127,29 @@ in, and `cd` moves the shell only within the session's working directories:
   permission rule turns that prompt off
   ([docs](https://code.claude.com/docs/en/worktrees#ask-claude-to-create-a-worktree)).
 
+### Trust in the target repos
+
+Claude Code asks the human to trust each repo separately. Trust in the directory that holds the repos does not
+cover the repos in it (measured,
+[docs](https://code.claude.com/docs/en/permissions#project-allow-rules-and-workspace-trust)).
+
+- A pane teammate that called `EnterWorktree` in a repo not yet trusted got the question in its own pane and
+  stopped there. Nothing about it appeared on the lead's screen or in the lead's conversation, and the teammate
+  waited 1 hour 20 minutes, until the human answered (measured).
+- A lead started in one repo gets the question at its own start, so its teammates in that repo do not (measured).
+- The auto mode classifier refused a Claude session that tried to answer the question for the human (measured).
+
+This command prints `true` for a trusted repo and `false` for any other. It runs inside the sandbox:
+
+```sh
+jq -r --arg p "<absolute path of the checkout>" '.projects[$p].hasTrustDialogAccepted // false' ~/.claude.json
+```
+
+Pass the root of the main checkout, with no `/` at the end. Claude Code keeps the trust under
+[the root of the repo](https://code.claude.com/docs/en/permissions#what-runs-before-you-trust-a-folder), and a worktree
+uses [the main checkout's](https://code.claude.com/docs/en/permissions#project-allow-rules-and-workspace-trust). For the
+path of a worktree, or with a `/` at the end, the command printed `false` for a trusted repo (measured).
+
 ## A teammate's own worktree
 
 Teammates share the lead's checkout until each one moves, so two that write files can overwrite each other's

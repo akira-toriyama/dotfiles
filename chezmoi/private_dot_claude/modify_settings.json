@@ -20,8 +20,11 @@
 #  12. PreToolUse hook: claude-epic-guard asks before an epic switch or close,
 #      or a move into bin; denies it in a subagent. Timeout 30 s: furrow may
 #      rebuild through the nix wrapper.
-#  14. allow `git-wo-delete`, ask on every `git push` spelling that deletes a
-#      ref. Never add an allow rule on a push deletion: an ask outranks an
+#  14. allow `git-wo-delete`, ask on a `git push` that deletes a ref in a
+#      spelling one of the five ask rules matches. Seven measured spellings
+#      match none, `git push origin +:b` and a trailing `--delete` among them
+#      (projects t-pv2a lists them). They stay uncovered: none has cost a
+#      branch. Never add an allow rule on a push deletion: an ask outranks an
 #      allow and a pattern cannot negate. `:**` is intended; `:*` matches
 #      nothing. Measured: the allow answers before the auto mode classifier.
 #  15. PostToolUse hook: claude-context-note.

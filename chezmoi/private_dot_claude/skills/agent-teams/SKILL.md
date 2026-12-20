@@ -12,10 +12,15 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
 
 ## lead: teammate を起こす前に
 
-- 次の 2 つを確かめる。どちらかが違えば teammate を起こさず、正しい場所の tmux の中で lead を起動し直すよう人間に頼む。
+- 次の 3 つを確かめる。1 つでも違えば teammate を起こさない。初めの 2 つのどちらかが違うときは、正しい場所の tmux の
+  中で lead を起動し直すよう人間に頼む。
   - **tmux の中にいる**（`$TMUX` が空でない）。外だと teammate は in-process になり、自分の worktree に入れない。
   - **起動した場所が epic に合っている。** 1 つの repo で済む epic は、その repo の checkout。複数の repo を直す epic は、
     `/Volumes/workspace/github.com/akira-toriyama/`。
+  - **複数の repo を直す epic なら、対象の repo がすべて信頼済みである。** docs の
+    [Trust in the target repos](https://github.com/akira-toriyama/dotfiles/blob/main/docs/agent-teams.md#trust-in-the-target-repos)
+    のコマンドで確かめる。まだの repo があれば、その repo で一度 Claude Code を開いて信頼の確認に答えるよう、人間に
+    頼む。Claude は代わりに答えない。
 - **指示は、task の id と「`agent-teams` の skill を読む」を基本にする。** 足りないことは、指示ではなく task の本文に
   書く。
 - **Agent の `name` は、CLAUDE.md の 1 節と 3 節の形にする。** teammate は、その末尾から自分の役割を読む。
