@@ -36,7 +36,7 @@ is not a teammate's own. Inside the sandbox, which refuses `ps`, the command pri
 |---|---|
 | Agent teams are on for a Claude Code started from a shell | `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` in [`home/modules/default.nix`](../home/modules/default.nix) |
 | Teammates open in panes | `teammateMode`, item 24 of [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json) |
-| A teammate or subagent that is given no model runs on Opus, except the subagents that [The model of a subagent](#the-model-of-a-subagent) lists | `CLAUDE_CODE_SUBAGENT_MODEL` in the `env` of `~/.claude/settings.json`, item 30 of [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json) |
+| A teammate or subagent that is given no model runs on Opus, except Explore, Plan and a fork ([The model of a subagent](#the-model-of-a-subagent)) | `CLAUDE_CODE_SUBAGENT_MODEL` in the `env` of `~/.claude/settings.json`, item 30 of [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json) |
 | tmux, its prefix key and the lines Claude Code asks for | [`home/modules/tmux.nix`](../home/modules/tmux.nix) |
 
 The comments at those places give the reason for each value. To turn agent teams off, delete the line of
@@ -87,8 +87,8 @@ of the weekly allowance (`allowance_percent_of_weekly: 50` in the cached usage o
 a teammate on Fable. The lead itself runs on Opus because the human decided that on 2026-12-20.
 
 The settings `env` reaches a session however it was started, and in most sessions its value replaces one
-exported in the shell ([docs](https://code.claude.com/docs/en/env-vars#precedence)). A session on a cheaper
-model therefore also starts such a teammate or subagent on Opus. Item 30 keeps a value that the live file
+exported in the shell ([docs](https://code.claude.com/docs/en/env-vars)). A lead on a cheaper model
+therefore also starts a teammate that is given no model on Opus. Item 30 keeps a value that the live file
 already has. To turn the default off, write `inherit` there: the docs describe that value as the same as
 leaving the variable unset ([docs](https://code.claude.com/docs/en/env-vars), not measured).
 
@@ -148,7 +148,7 @@ with `claude -p`, and the variable was in the `env` of the settings passed with 
 Under a parent on Fable, Claude Code itself moves Explore to Opus
 ([docs](https://code.claude.com/docs/en/sub-agents#built-in-subagents)). Plan, and an agent whose definition
 says `inherit`, stay on Fable there (measured). A fork was not measured there, and the docs give it the
-parent's model. Claude can start a fork on its own
+parent's model, so it stays on Fable too. Claude can start a fork on its own
 ([docs](https://code.claude.com/docs/en/sub-agents#fork-the-current-conversation)).
 
 `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` would apply the variable to Plan too, but it also ignores the `model`
@@ -157,7 +157,7 @@ of the Agent call and of the agent definition
 teammate, or the agent `fable-architect`, on Fable, so the settings leave it unset.
 
 Not measured: a fork under a parent on Fable, the context window of a subagent, and the model of a subagent
-that a teammate starts. Also not measured: the model of a workflow agent, which the docs put under the
+that a teammate starts. Also not measured: the model of a workflow agent, which by the docs follows the
 variable too ([docs](https://code.claude.com/docs/en/env-vars)).
 
 ### A teammate's name, and the human
