@@ -150,8 +150,10 @@ class PrBodyGuardTest(unittest.TestCase):
         self.assert_allowed("gh pr create --draft --body-file - <<'EOF'\nbody\nEOF")
         self.assert_allowed(f"gh pr edit 5 --body-file {SCRATCHPAD}/pr-body.md")
         self.assert_allowed(f'gh pr edit 5 -F "{SCRATCHPAD}/pr-body.md"')
+        self.assert_allowed(f'gh pr edit 5 --body-file "{SCRATCHPAD}"/pr-body.md')
         self.assert_allowed(
-            'f=$(mktemp) && printf body > "$f" && gh pr edit 5 --body-file "$f"'
+            'f=$(mktemp "$TMPDIR/pr-body.XXXXXX") && printf body > "$f" && '
+            'gh pr edit 5 --body-file "$f"'
         )
 
     def test_allow_a_path_outside_the_shared_directories(self) -> None:

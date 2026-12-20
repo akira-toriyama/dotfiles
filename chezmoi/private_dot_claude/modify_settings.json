@@ -77,7 +77,7 @@
 #      starts on Fable, and names the live `model` of item 4. `/model <name>`
 #      reports the saved default in the session that ran it, and in no other
 #      (measured 2026-12-20).
-#  28. PreToolUse hook: claude-pr-body-guard denies a `gh pr create` or
+#  29. PreToolUse hook: claude-pr-body-guard denies a `gh pr create` or
 #      `gh pr edit` whose --body-file is in a temporary directory that every
 #      session shares; two pull requests got another session's body there.
 #
