@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""furrow-epic-table — the furrow boxes as one markdown table.
+"""furrow-epic-table — the furrow epics as one markdown table.
 
-WHY: `furrow epic ls` gives a box's progress as done/total only, so the
+WHY: `furrow epic ls` gives an epic's progress as finished/total only, so the
 members still open cannot be told apart from the ones parked in icebox —
 e-8qyd at 42/43 left open whether its last task was work to pick up or
-icebox (projects t-7fw4). One `furrow ls -s icebox` read supplies that
+icebox (projects t-7fw4). One `furrow ls --lane icebox` read supplies that
 column.
 
-Usage: furrow-epic-table [-r <owner/repo>]
-  -r picks the boxes: it goes to `furrow epic ls` verbatim (a short name
-  works, '' is the whole board); without it furrow applies its own scope, as
-  on any bare read. The icebox read is always `-r ''`, because 進捗 counts a
-  box's members over the whole board: scoped like the boxes, it lost the
+Usage: furrow-epic-table [-r <owner/repo>]... [--all-repos]
+  -r and --all-repos pick the epics: they go to `furrow epic ls` verbatim (a
+  short name works); without them furrow applies its own scope, as on any
+  bare read. The icebox read is always `--all-repos`, because 進捗 counts an
+  epic's members over the whole board: scoped like the epics, it lost the
   members filed under another repo (e-hn53 read 5/6 with icebox 0 under
   -r akira-toriyama/glyph while its sixth member sat in icebox).
 
-Output: a GitHub markdown table, one row per box in `furrow epic ls` order:
-▶ (the active box), id, 進捗 (done/total), icebox (the box's members in the
-icebox lane), タイトル (+（常設） on a standing box). A `|` in a title is
+Output: a GitHub markdown table, one row per epic in `furrow epic ls` order:
+▶ (the active epic), id, 進捗 (finished/total), icebox (the epic's members in
+the icebox lane), タイトル (+（常設） on a standing epic). A `|` in a title is
 escaped so the row keeps its columns.
 
 Exit: 0 with the table; 1 when furrow is missing, fails, or prints JSON of
@@ -81,7 +81,7 @@ def table(epics: list[Any], icebox: list[Any]) -> str:
     parked = Counter(t.get("epic") for t in icebox)
     lines = [row(["", "id", "進捗", "icebox", "タイトル"]), "|---|---|---|---|---|"]
     for e in epics:
-        progress = f"{e['progress']['done']}/{e['progress']['total']}"
+        progress = f"{e['progress']['finished']}/{e['progress']['total']}"
         title = e["title"] + ("（常設）" if e.get("standing") else "")
         mark = "▶" if e.get("active") else ""
         lines.append(row([mark, e["id"], progress, str(parked[e["id"]]), title]))
@@ -91,21 +91,28 @@ def table(epics: list[Any], icebox: list[Any]) -> str:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog=PROG,
-        description="Print the furrow boxes as a markdown table: "
-        "id, 進捗 (done/total), icebox members, title.",
+        description="Print the furrow epics as a markdown table: "
+        "id, 進捗 (finished/total), icebox members, title.",
     )
     ap.add_argument(
         "-r",
         dest="repos",
         action="append",
         metavar="<owner/repo>",
-        help="passed to `furrow epic ls` verbatim ('' = the whole board)",
+        help="passed to `furrow epic ls` verbatim",
+    )
+    ap.add_argument(
+        "--all-repos",
+        action="store_true",
+        help="passed to `furrow epic ls`: the epics of the whole board",
     )
     args = ap.parse_args(argv)
     scope = [a for r in args.repos or [] for a in ("-r", r)]
+    if args.all_repos:
+        scope.append("--all-repos")
     try:
         epics = furrow_rows(["epic", "ls", "--json", *scope])
-        icebox = furrow_rows(["ls", "-s", "icebox", "--json", "-r", ""])
+        icebox = furrow_rows(["ls", "--lane", "icebox", "--json", "--all-repos"])
         out = table(epics, icebox)
     except FurrowFailed as err:
         print(f"{PROG}: {err}", file=sys.stderr)

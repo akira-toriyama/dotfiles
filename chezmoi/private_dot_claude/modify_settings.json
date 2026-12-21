@@ -2,7 +2,7 @@
 # chezmoi modify_ script for ~/.claude/settings.json: stdin is the live file,
 # stdout replaces it. Ensures only the numbered items below and passes the rest
 # through. A number is a label and is never reused (3: retired by 18; 5, 7,
-# 13: retired by 17; 6: retired by 22).
+# 13: retired by 17; 6: retired by 22; 16: retired by 28).
 #   1. SessionStart hook: git-stale-check.
 #   2. allow the read-only git calls of the repo-state one-shot (status, log,
 #      worktree list). No mutating git verb is granted here.
@@ -29,9 +29,6 @@
 #      allow and a pattern cannot negate. `:**` is intended; `:*` matches
 #      nothing. Measured: the allow answers before the auto mode classifier.
 #  15. PostToolUse hook: claude-context-note.
-#  16. sandbox.filesystem.allowWrite += ~/.local/state/furrow (furrow's
-#      session-warn record). sandbox.enabled and network access stay the
-#      user's: they would hand GitHub and the SSH agent to every command.
 #  17. remove the handlers of three retired hooks (claude-work-report-check,
 #      claude-projects-lint-note, claude-list-table-note), then any group or
 #      event the removal emptied.
@@ -77,6 +74,13 @@
 #      starts on Fable, and names the live `model` of item 4. `/model <name>`
 #      reports the saved default in the session that ran it, and in no other
 #      (measured 2026-12-20).
+#  28. remove the sandbox write path item 16 seeded, ~/.local/state/furrow,
+#      then any sandbox key the removal emptied. furrow v11 writes nothing
+#      there: the session-warn record it was for went with the session guard
+#      (projects t-dqf3, t-p9sd). Item 23 runs after it, and creates no
+#      sandbox key when it has no board to add. sandbox.enabled and network
+#      access stay the user's: they would hand GitHub and the SSH agent to
+#      every command.
 #  29. PreToolUse hook: claude-pr-body-guard denies a `gh pr create` or
 #      `gh pr edit` whose --body-file is in a temporary directory that every
 #      session shares; two pull requests got another session's body there.
@@ -267,11 +271,22 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
   # `has`, not `//=`, which reads a live false as absent: harmless for this
   # seed of false, and wrong for the next boolean that is seeded true.
   | ( if has("spinnerTipsEnabled") then . else .spinnerTipsEnabled = false end )
-  | (.sandbox //= {})
-  | (.sandbox.filesystem //= {})
-  | (.sandbox.filesystem.allowWrite //= [])
-  | .sandbox.filesystem.allowWrite += ( [ "~/.local/state/furrow" ] - .sandbox.filesystem.allowWrite )
-  | .sandbox.filesystem.allowWrite += ( reduce ($boards | split("\n") | .[] | select(. != "")) as $b ([]; if index([$b]) then . else . + [$b] end) - .sandbox.filesystem.allowWrite )
+  | ( if (.sandbox | type) == "object" and (.sandbox.filesystem | type) == "object"
+         and (.sandbox.filesystem.allowWrite | type) == "array"
+         and any(.sandbox.filesystem.allowWrite[]; . == "~/.local/state/furrow")
+      then .sandbox.filesystem.allowWrite |= map(select(. != "~/.local/state/furrow"))
+         | if (.sandbox.filesystem.allowWrite | length) == 0 then del(.sandbox.filesystem.allowWrite) else . end
+         | if (.sandbox.filesystem | length) == 0 then del(.sandbox.filesystem) else . end
+         | if (.sandbox | length) == 0 then del(.sandbox) else . end
+      else . end )
+  | ( reduce ($boards | split("\n") | .[] | select(. != "")) as $b ([]; if index([$b]) then . else . + [$b] end) ) as $board_paths
+  | ( if ($board_paths | length) == 0 then .
+      else
+          (.sandbox //= {})
+        | (.sandbox.filesystem //= {})
+        | (.sandbox.filesystem.allowWrite //= [])
+        | .sandbox.filesystem.allowWrite += ( $board_paths - .sandbox.filesystem.allowWrite )
+      end )
 ')
 
 # jq fails with nothing on stdout when a value has a shape the transform

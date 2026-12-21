@@ -23,11 +23,9 @@
   #                            label="auto" の「dir 名ズレ」問題は構造的に解消）。
   #                            導出に失敗したら add は draft（repos=[]）＋警告。
   #                            "" = 全件 / "owner/repo" = 固定 scope も書ける。
-  #                            ※ 旧 `label = "auto"` は予約 tombstone（警告・無視）。
-  #                              board の `label` キーは今や literal な add-time タグ専用。
   #   [[board]].auto_filter … true=ls/next/revisit を scope repo で自動フィルタ（既定
   #                            true・明示）。false=ボード全部を表示しつつ add は repo を
-  #                            union。`-r ''` で全件、明示 `-r` は scope を上書き。
+  #                            union。`--all-repos` で全件、明示 `-r` は scope を上書き。
   #                            furrow v2 で scope banner は廃止＝フィルタは静か（stdout は純データ）。
   #
   # 優先順位（furrow の discovery）: FURROW_DIR > local `.furrow/`
@@ -42,12 +40,5 @@
     scopes      = ["/Volumes/workspace/github.com/akira-toriyama"]
     repo        = "auto"
     auto_filter = true
-
-    # furrow serializes board writes itself since furrow#595, so the session
-    # write guard is off. furrow v11 deletes the guard and the [session]
-    # section (projects t-dqf3): delete these lines when this machine moves
-    # to v11.
-    [session]
-    guard = "off"
   '';
 }

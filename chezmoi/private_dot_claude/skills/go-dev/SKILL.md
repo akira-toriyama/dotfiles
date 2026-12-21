@@ -17,7 +17,7 @@ description: Go の CLI/ツール（furrow・cifail・pare の系統）を書く
   - `sort.SliceStable` を `slices.SortFunc` にしない（**`slices.SortStableFunc` だけ**）。furrow の `due.go` でこれをすると、build・vet・gofmt・全 11 package のテスト・golden の 3 系統が緑のまま、`brief --json` の overdue の順が壊れた＝本当のリスクは「壊れても誰も気づかない」こと。踏んだ 2 か所は、furrow t-kvzj / ridge t-5tsh で、各 repo にテストを足して塞いである。
   - `strings.Cut`/`bytes.Cut` に置き換えたら、**`!found` の分岐を残す**（`Index` の -1 の判定を落とすと、区切りが無いときに空文字を正常な値として扱う）。
   - **`t.Context()` を `t.Cleanup` の中で使わない**（理由と回避策は「テスト」の節が正本）。
-- **下限（floor）が上がるまで、新しい API は使えない**: 判定は go.mod の **`go` 行**だけ（`toolchain` 行は関係ない＝実測）。どの repo がどちらかは写さず、`grep -h '^go ' */go.mod` で見る（このファイルは、一覧を写して古くした実績を後の節に持っている）。2026-08-31 の時点で 1.24 に留まっているのは fixture の ridge-test だけで、これは「go directive はサポートの続いている minor」に反するので、下限を上げる対象。
+- **下限（floor）が上がるまで、新しい API は使えない**: 判定は go.mod の **`go` 行**だけ（`toolchain` 行は関係ない＝実測）。どの repo がどちらかは写さず、`grep -h '^go ' */go.mod` で見る（このファイルは、一覧を写して古くした実績を後の節に持っている）。
 - **機械の側は `gopls modernize`**（公式の x/tools。型の解析で動くので索引より安全だが、既存のコードしか直せない。v0.23.0 の analyzer は 23 本）:
 
   ```sh

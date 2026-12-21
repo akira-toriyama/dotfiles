@@ -12,7 +12,8 @@ board の**コピー**にも一致し、コピーは本物より桁違いに多�
 当たり、**非対話のサブエージェントには ask に答える相手が居ないので停止した**。
 
 ここで固定するのは:
-  1. 設定された board の shard（tasks / epics / repos / meta.json）→ ask
+  1. 設定された board の shard（tasks / epics / meta.json）→ ask。
+     furrow v11 は repos/ を持たない
   2. 設定外の .furrow/（temp・cache・他人の checkout）→ allow
   3. `.furrow/` を含まない frozen-board fixture → allow（furrow の test 資産）
   4. Bash は対象外 → allow（実測の事故は全部 Bash 経路だが、正しい直し方の
@@ -77,17 +78,22 @@ def decision(proc: subprocess.CompletedProcess[str]) -> str | None:
 
 
 class AsksOnTheConfiguredBoard(unittest.TestCase):
-    def test_task_epic_repo_meta_all_ask(self) -> None:
+    def test_task_epic_meta_all_ask(self) -> None:
         for rel in (
             "tasks/t-mzzp.json",
             "epics/e-3vvm.json",
-            "repos/akira-toriyama-dotfiles.json",
             "meta.json",
         ):
             with self.subTest(rel=rel):
                 proc = call("Edit", f"{BOARD}/{rel}")
                 self.assertEqual(proc.returncode, 0)
                 self.assertEqual(decision(proc), "ask")
+
+    def test_a_repos_shard_is_no_longer_furrows(self) -> None:
+        """furrow v11 dropped .furrow/repos/: `furrow upgrade` deletes the
+        shards, and one left behind is removed with git rm."""
+        path = f"{BOARD}/repos/akira-toriyama-dotfiles.json"
+        self.assertIsNone(decision(call("Write", path)))
 
     def test_every_configured_board_counts_not_just_the_first(self) -> None:
         proc = call("Write", f"{OTHER_BOARD}/tasks/t-x.json")

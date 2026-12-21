@@ -1,13 +1,13 @@
 """Fixture tests for furrow-epic-table.
 
 What is pinned:
-  1. the table: header, one row per box in furrow's order, ▶ on the active
-     box, done/total, the icebox members counted per box (an unfiled icebox
-     task — furrow omits its `epic` key — counts nowhere), （常設） on a
-     standing box, `|` in a title escaped
-  2. -r reaches `furrow epic ls` verbatim, '' included, and no -r means no
-     scope; the icebox read is the whole board (`-r ''`) whatever -r says,
-     because 進捗 counts a box's members there
+  1. the table: header, one row per epic in furrow's order, ▶ on the active
+     epic, finished/total, the icebox members counted per epic (an unfiled
+     icebox task — furrow omits its `epic` key — counts nowhere), （常設） on
+     a standing epic, `|` in a title escaped
+  2. -r and --all-repos reach `furrow epic ls` verbatim, and neither means no
+     scope; the icebox read is the whole board (`--all-repos`) whatever they
+     say, because 進捗 counts an epic's members there
   3. a failing furrow read → exit 1, no table, furrow's stderr passed on;
      furrow missing → exit 1 with a message, not a traceback
 
@@ -48,28 +48,28 @@ EPICS = [
         "title": "新 Mac 再現",
         "active": True,
         "standing": False,
-        "progress": {"done": 3, "total": 5},
+        "progress": {"finished": 3, "total": 5},
     },
     {
         "id": "e-aa02",
         "title": "a | b",
         "active": False,
         "standing": False,
-        "progress": {"done": 0, "total": 2},
+        "progress": {"finished": 0, "total": 2},
     },
     {
         "id": "e-mm03",
         "title": "requests",
         "active": False,
         "standing": True,
-        "progress": {"done": 42, "total": 43},
+        "progress": {"finished": 42, "total": 43},
     },
 ]
 ICEBOX = [
-    {"id": "t-0001", "epic": "e-zz01", "status": "icebox"},
-    {"id": "t-0002", "epic": "e-mm03", "status": "icebox"},
-    {"id": "t-0003", "status": "icebox"},
-    {"id": "t-0004", "epic": "e-zz01", "status": "icebox"},
+    {"id": "t-0001", "epic": "e-zz01", "lane": "icebox"},
+    {"id": "t-0002", "epic": "e-mm03", "lane": "icebox"},
+    {"id": "t-0003", "lane": "icebox"},
+    {"id": "t-0004", "epic": "e-zz01", "lane": "icebox"},
 ]
 TABLE = """\
 | | id | 進捗 | icebox | タイトル |
@@ -123,15 +123,19 @@ class Table(StubbedFurrow):
 
 
 class Scope(StubbedFurrow):
-    def test_r_picks_the_boxes_and_the_icebox_read_is_board_wide(self) -> None:
-        board_wide_icebox = "[ls][-s][icebox][--json][-r][]"
+    def test_r_picks_the_epics_and_the_icebox_read_is_board_wide(self) -> None:
+        board_wide_icebox = "[ls][--lane][icebox][--json][--all-repos]"
         cases = {
             (): ["[epic][ls][--json]", board_wide_icebox],
             ("-r", "akira-toriyama/dotfiles"): [
                 "[epic][ls][--json][-r][akira-toriyama/dotfiles]",
                 board_wide_icebox,
             ],
-            ("-r", ""): ["[epic][ls][--json][-r][]", board_wide_icebox],
+            ("--all-repos",): ["[epic][ls][--json][--all-repos]", board_wide_icebox],
+            ("-r", "glyph", "-r", "pare"): [
+                "[epic][ls][--json][-r][glyph][-r][pare]",
+                board_wide_icebox,
+            ],
         }
         for args, want in cases.items():
             with self.subTest(args=args):
