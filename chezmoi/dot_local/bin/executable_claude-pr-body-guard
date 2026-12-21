@@ -13,7 +13,7 @@
 #     and the first one then edited its pull request from that file.
 #   - dotfiles#506: a session wrote $TMPDIR/pr-body.md inside the sandbox and
 #     ran `gh pr create` outside it, where the name was dotfiles#504's file.
-# A body ends with the SetStatus-task footer, so each time the board also
+# A body ends with the SetLane-task footer, so each time the board also
 # recorded the pull request in the task of dotfiles#504.
 #
 # A name that holds the task id is refused too. It would keep two tasks apart,
