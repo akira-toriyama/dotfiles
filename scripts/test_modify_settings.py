@@ -41,6 +41,7 @@ CONTEXT_NOTE = "$HOME/.local/bin/claude-context-note"
 PIPESTATUS_GUARD = "$HOME/.local/bin/claude-pipestatus-guard"
 PR_STATE_GUARD = "$HOME/.local/bin/claude-pr-state-guard"
 MODEL_NOTE = "$HOME/.local/bin/claude-model-note"
+PR_BODY_GUARD = "$HOME/.local/bin/claude-pr-body-guard"
 WO_DELETE_ALLOW = "Bash(git-wo-delete:*)"
 FURROW_STATE_DIR = "~/.local/state/furrow"
 REF_DELETE_ASKS = [
@@ -109,7 +110,7 @@ class FailSafe(unittest.TestCase):
         self,
     ) -> None:
         """jq cannot append to a hook event that is not an array, nor index a
-        hooks or permissions that is not an object. The transform used to fail
+        hooks, permissions or env that is not an object. The transform used to fail
         with nothing on stdout, and apply would have written that empty output
         over settings.json, allowlist and all (measured 2026-11-27)."""
         shapes: list[dict[str, Any]] = [
@@ -120,6 +121,8 @@ class FailSafe(unittest.TestCase):
             {"permissions": {"allow": "Bash(rg:*)"}},
             {"permissions": {"ask": "Bash(rg:*)"}},
             {"permissions": []},
+            {"env": []},
+            {"env": "x"},
         ]
         for shape in shapes:
             with self.subTest(shape=shape):
@@ -278,6 +281,27 @@ class Seeds(unittest.TestCase):
         self.assertEqual(entries[0]["matcher"], "Bash")
         self.assertIn("Bash(prq:*)", got["permissions"]["allow"])
 
+    def test_it_adds_the_pr_body_guard_on_bash_with_a_short_timeout(self) -> None:
+        """A deny hook whose silent removal nothing else would reveal. It reads
+        its payload and nothing else, so 10 s is headroom."""
+        got = json.loads(run("{}").stdout)
+        entries = [
+            e
+            for e in got["hooks"]["PreToolUse"]
+            if any(h.get("command") == PR_BODY_GUARD for h in e.get("hooks", []))
+        ]
+        self.assertEqual(
+            entries,
+            [
+                {
+                    "matcher": "Bash",
+                    "hooks": [
+                        {"type": "command", "command": PR_BODY_GUARD, "timeout": 10}
+                    ],
+                }
+            ],
+        )
+
     def test_it_adds_the_context_note_on_every_tool_call(self) -> None:
         """The only PostToolUse hook. No matcher, so every tool call measures
         the context; the hook itself is silent in a subagent."""
@@ -370,6 +394,20 @@ class Seeds(unittest.TestCase):
     def test_no_concrete_model_id_is_seeded(self) -> None:
         """版付き ID を焼くと世代交代で stale になる。"""
         self.assertNotRegex(run("{}").stdout, r"claude-(opus|sonnet|haiku|fable)-[0-9]")
+
+    def test_it_seeds_the_model_of_a_teammate_or_subagent_given_none(self) -> None:
+        for given in ({}, {"env": {"DEBUG": "1"}}):
+            with self.subTest(given=given):
+                got = json.loads(run(json.dumps(given)).stdout)
+                self.assertEqual(
+                    got["env"],
+                    {**given.get("env", {}), "CLAUDE_CODE_SUBAGENT_MODEL": "opus"},
+                )
+
+    def test_it_does_not_override_an_existing_subagent_model(self) -> None:
+        given = {"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "sonnet", "DEBUG": "1"}}
+        got = json.loads(run(json.dumps(given)).stdout)
+        self.assertEqual(got["env"], given["env"])
 
     def test_it_holds_teammate_mode_at_auto(self) -> None:
         """Unlike model and effortLevel, this key is not the live file's to

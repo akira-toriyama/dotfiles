@@ -12,7 +12,7 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
 
 ## lead: teammate を起こす前に
 
-- 次の 3 つを確かめる。1 つでも違えば teammate を起こさない。初めの 2 つのどちらかが違うときは、正しい場所の tmux の
+- 次の 4 つを確かめる。1 つでも違えば teammate を起こさない。初めの 2 つのどちらかが違うときは、正しい場所の tmux の
   中で lead を起動し直すよう人間に頼む。
   - **tmux の中にいる**（`$TMUX` が空でない）。外だと teammate は in-process になり、自分の worktree に入れない。
   - **起動した場所が epic に合っている。** 1 つの repo で済む epic は、その repo の checkout。複数の repo を直す epic は、
@@ -21,9 +21,14 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
     [Trust in the target repos](https://github.com/akira-toriyama/dotfiles/blob/main/docs/agent-teams.md#trust-in-the-target-repos)
     のコマンドで確かめる。まだの repo があれば、その repo で一度 Claude Code を開いて信頼の確認に答えるよう、人間に
     頼む。Claude は代わりに答えない。
+  - **自分が Opus で動いている。** 違えば、Opus に切り替えるよう人間に頼む。
 - **指示は、task の id と「`agent-teams` の skill を読む」を基本にする。** 足りないことは、指示ではなく task の本文に
   書く。
+- **結論を変えうる決定とユーザーの意向は、起こす前に task の本文に書く。** 作業中の teammate に `SendMessage` で
+  送っても、その turn が終わるまで届かない。途中で変わりうるものは、どの段の前に本文を読み直すかも書いておく。
 - **Agent の `name` は、CLAUDE.md の 1 節と 3 節の形にする。** teammate は、その末尾から自分の役割を読む。
+- **Agent の `model` は、task が agent `fable-architect` の description の条件に当たるときだけ付ける。** 値は
+  `fable`。付けなければ、teammate は Opus で動く。
 - 指示に、同じ repo の別の worktree の path を書かない。1 つの repo で起動した lead では、hook の
   `claude-fanout-cwd-guard` が起動を止める。
 - Agent の呼び出しに `isolation` を付けない。teammate ではなく subagent になる。
