@@ -3,7 +3,67 @@
 let
   proseLint = import ../packages/prose-lint.nix { inherit pkgs; };
 
-  # sourceBuiltCLI: 自作 Go CLI を「呼ぶたびに source から最新ビルド」する wrapper。
+  # goBuild: the default `build`, for a Go CLI with its main in ./cmd/<name>.
+  goBuild = name: ''
+    if command -v go >/dev/null 2>&1; then gobuild=go; gotc=local; else gobuild=${pkgs.go}/bin/go; gotc=auto; fi
+    tree="$(mktemp -d "$cache/src.XXXXXX")"
+    # EXIT fires when this subshell ends, after a build or a failure.
+    trap 'rm -rf "$tree"' EXIT
+    srcgit archive --format=tar "$rev" | tar -x -C "$tree"
+    # The archive carries no .git, so runtime/debug's VCS stamp is empty and
+    # `<tool> version` said only "<tool> dev" — the one identity a drill log
+    # or bug report needs is exactly what this wrapper already holds (furrow
+    # t-2nwt). Stamp it the way each repo's build.sh does, by -X on
+    # <module>/internal/version: Version = `git describe` of the built ref (a
+    # release tag, or tag-distance-sha past it; never --dirty, an archived
+    # commit cannot be), Commit = the ref's sha, Date = its commit time. All
+    # six tools share that package; a -X naming a symbol the tool lacks is
+    # dropped by the linker without error (measured 2026-10-13).
+    gob() { env -u GOROOT GOTOOLCHAIN="$gotc" "$gobuild" "$@"; }
+    version="$(srcgit describe --tags --match 'v[0-9]*' --always "$rev")"
+    committed="$(srcgit show -s --format=%cI "$rev")"
+    ( cd "$tree" \
+      && pkg="$(gob list -m)/internal/version" \
+      && gob build -ldflags "-X $pkg.Version=$version -X $pkg.Commit=$rev -X $pkg.Date=$committed" -o "$bin.tmp.$$" ./cmd/${name} \
+      && mv -f "$bin.tmp.$$" "$bin" && printf '%s\n' "$rev" > "$bin.rev" ) >&2
+  '';
+
+  # swiftBuild: `build` for the CLI of a Swift app (projects t-1xec, 2026-12-22). The
+  # wrapper runs the bare executable, as a client of the running app; the app itself is
+  # still started as a signed .app bundle by the repo's run.sh or by Homebrew, because
+  # macOS ties the Accessibility permission to that signature.
+  # A Swift release build from nothing takes minutes (facet 137 s; one merge on top of the
+  # last build 56 s), so $tree and its .build stay in the cache and the next build is
+  # incremental. read-tree, with an index of its own, rewrites
+  # only the files that differ between the two commits; `git archive | tar` would give
+  # every file a new mtime, and SwiftPM would compile them all again.
+  # The lock covers $tree, which every call shares. A call that finds it taken runs the
+  # previous build (the warning after the build says so) instead of queueing behind
+  # a compile; with no previous build it waits.
+  # swift is the Mac's own, from PATH; CommandLineTools suffices.
+  swiftBuild = name: ''
+    exec 9> "$cache/lock"
+    if [ -x "$bin" ]; then
+      /usr/bin/lockf -s -t 0 9 || { echo "another ${name} call is building ''${rev:0:12} now" >&2; exit 75; }
+    else
+      /usr/bin/lockf -s 9
+    fi
+    # The call that held the lock may have built this commit.
+    if [ -x "$bin" ] && [ "$(cat "$bin.rev" 2>/dev/null || true)" = "$rev" ]; then exit 0; fi
+    # SwiftPM runs git for the dependencies, so the caller's repository binding goes too.
+    unset "''${repo_env[@]}"
+    tree="$cache/src"
+    mkdir -p "$tree"
+    # Left behind by a killed call; the lock says nobody holds it now.
+    rm -f "$tree/.index.lock"
+    GIT_INDEX_FILE="$tree/.index" git -C "$src" --work-tree="$tree" read-tree --reset -u "$rev"
+    ( cd "$tree" \
+      && swift build -c release --product ${name} 9>&- \
+      && cp .build/release/${name} "$bin.tmp.$$" \
+      && mv -f "$bin.tmp.$$" "$bin" && printf '%s\n' "$rev" > "$bin.rev" ) >&2
+  '';
+
+  # sourceBuiltCLI: 自作 CLI を「呼ぶたびに source から最新ビルド」する wrapper。
   # brew/go install のスナップショットは stale 化するので、clone の `main` が動いたら
   # そのコミットを `git archive` で取り出して build（~/.cache へ）し、exec する。
   # 作業ツリー（HEAD）は見ない — 理由は本文のコメント。
@@ -31,13 +91,31 @@ let
   # The body's one pipe is `git archive | tar`; under pipefail a failed archive
   # stops the build instead of handing tar an empty stream.
   #
-  # prelude: shell run first, before either exec, for what one tool alone needs.
-  sourceBuiltCLI = { name, prelude ? "" }: pkgs.writeShellApplication {
+  # prelude: shell run first, before any exec, for what one tool alone needs.
+  # build: shell that builds commit $rev of $src into "$bin" and "$bin.rev" (goBuild,
+  # swiftBuild below). It runs in a subshell with errexit on; exiting non-zero means
+  # "not built".
+  sourceBuiltCLI = { name, prelude ? "", build ? goBuild name }: pkgs.writeShellApplication {
     inherit name;
     text = prelude + ''
       src=/Volumes/workspace/github.com/akira-toriyama/${name}
       cache="''${XDG_CACHE_HOME:-$HOME/.cache}/${name}"
       bin="$cache/${name}"
+      # Nothing moved since the last build: decide it from git's own ref files, with
+      # shell builtins and no process. Asking git (below) takes three processes, and chord
+      # runs `facet view --open tree` on a hotkey before a Space switch, so the time
+      # until the exec is visible. A loose ref file outranks packed-refs, as in git.
+      # Anything unexpected (no build yet, no such file, another commit) falls through to git.
+      if [ -x "$bin" ] && [ -f "$bin.rev" ]; then
+        built="$(< "$bin.rev")"
+        loose="$src/.git/refs/remotes/origin/main"
+        packed="$src/.git/packed-refs"
+        if [ -f "$loose" ]; then
+          if [ "$(< "$loose")" = "$built" ]; then exec "$bin" "$@"; fi
+        elif [ -n "$built" ] && [ -f "$packed" ] && [[ "$(< "$packed")"$'\n' == *"$built refs/remotes/origin/main"$'\n'* ]]; then
+          exec "$bin" "$@"
+        fi
+      fi
       # clone が無い機械（別 Mac・bootstrap 前・/Volumes/workspace 未マウント）でも
       # wrapper は PATH に居てしまう。素通しすると下の (cd "$src") が失敗し errexit が
       # 生の `cd: ... No such file or directory` のまま非 0 を返す。これは
@@ -89,27 +167,7 @@ let
         (
           set -e
           mkdir -p "$cache"
-          if command -v go >/dev/null 2>&1; then gobuild=go; gotc=local; else gobuild=${pkgs.go}/bin/go; gotc=auto; fi
-          tree="$(mktemp -d "$cache/src.XXXXXX")"
-          # EXIT fires when this subshell ends, after a build or a failure.
-          trap 'rm -rf "$tree"' EXIT
-          srcgit archive --format=tar "$rev" | tar -x -C "$tree"
-          # The archive carries no .git, so runtime/debug's VCS stamp is empty and
-          # `<tool> version` said only "<tool> dev" — the one identity a drill log
-          # or bug report needs is exactly what this wrapper already holds (furrow
-          # t-2nwt). Stamp it the way each repo's build.sh does, by -X on
-          # <module>/internal/version: Version = `git describe` of the built ref (a
-          # release tag, or tag-distance-sha past it; never --dirty, an archived
-          # commit cannot be), Commit = the ref's sha, Date = its commit time. All
-          # six tools share that package; a -X naming a symbol the tool lacks is
-          # dropped by the linker without error (measured 2026-10-13).
-          gob() { env -u GOROOT GOTOOLCHAIN="$gotc" "$gobuild" "$@"; }
-          version="$(srcgit describe --tags --match 'v[0-9]*' --always "$rev")"
-          committed="$(srcgit show -s --format=%cI "$rev")"
-          ( cd "$tree" \
-            && pkg="$(gob list -m)/internal/version" \
-            && gob build -ldflags "-X $pkg.Version=$version -X $pkg.Commit=$rev -X $pkg.Date=$committed" -o "$bin.tmp.$$" ./cmd/${name} \
-            && mv -f "$bin.tmp.$$" "$bin" && printf '%s\n' "$rev" > "$bin.rev" ) >&2
+          ${build}
         )
         status=$?
         set -e
@@ -427,51 +485,22 @@ in
     # clone 欠落時に何が起きるかはこの wrapper の責任で、下の分岐が引き受ける。
     (sourceBuiltCLI { name = "glyph"; })
 
-    # facet: source-build wrapper for the facet CLI client (the same binary the
-    # Facet.app server ships; `facet view --open tree` etc. talk DNC to the running
-    # app). Swift, not Go, so it does not ride sourceBuiltCLI:
-    # ・execs IN-PLACE from $src/.build/release — never copies the bare binary
-    #   to a cache: SwiftPM resource bundles (sill_ThemeKit.bundle …) must sit
-    #   next to the executable or the first badge glyph fatalErrors (the t-d4hp
-    #   failure class). run.sh builds the same config, so the two stay in step.
-    # ・find -newer keeps the no-change path at ~ms — chord fires `facet view
-    #   --open tree --loading` on a hotkey BEFORE a Space switch, so wrapper latency
-    #   is user-visible; swift only runs when Sources/Package.* changed. The
-    #   -newer reference is a wrapper-owned stamp, NOT the binary: SwiftPM
-    #   leaves the product's mtime untouched on a no-op build (unlike
-    #   `go build`), so comparing against the binary re-fires forever
-    #   (measured: every call paid a ~0.5s `swift build` no-op). The stamp is
-    #   touched only after a successful build — a failed build retries.
-    # ・swift comes from PATH (CommandLineTools suffices for `swift build`;
-    #   no Xcode needed, and macOS Swift toolchains are not nix-packaged).
-    # ・stdout stays the CLI's own (build noise → stderr): `facet query` emits
-    #   JSON that callers pipe to jq.
-    # ・clone missing → exit 127, same contract as sourceBuiltCLI; there is no
-    #   previous-build fallback because nothing is cached outside the clone.
-    (writeShellApplication {
-      name = "facet";
-      text = ''
-        src=/Volumes/workspace/github.com/akira-toriyama/facet
-        bin="$src/.build/release/facet"
-        stamp="$src/.build/facet-wrapper-stamp"
-        if [ ! -d "$src" ]; then
-          echo "✘ facet の clone が無い ($src)。ghq-get-mine を先に実行（/Volumes/workspace 未マウントなら先にマウント）" >&2
-          exit 127
-        fi
-        if [ ! -x "$bin" ] || [ ! -f "$stamp" ] || [ -n "$(find "$src/Sources" "$src/Package.swift" "$src/Package.resolved" -newer "$stamp" 2>/dev/null | head -1)" ]; then
-          ( cd "$src" && swift build -c release ) >&2
-          touch "$stamp"
-        fi
-        exec "$bin" "$@"
-      '';
-    })
+    # The Swift apps' CLIs: clients of the running app (`facet view --open tree`,
+    # `chord config --validate`), and glance, which is only a CLI. The policy and what
+    # each repo's install script does beside these wrappers:
+    # https://github.com/akira-toriyama/.github/blob/main/docs/app-cli-on-path.md
+    (sourceBuiltCLI { name = "facet"; build = swiftBuild "facet"; })
+    (sourceBuiltCLI { name = "wand"; build = swiftBuild "wand"; })
+    (sourceBuiltCLI { name = "perch"; build = swiftBuild "perch"; })
+    (sourceBuiltCLI { name = "chord"; build = swiftBuild "chord"; })
+    (sourceBuiltCLI { name = "glance"; build = swiftBuild "glance"; })
 
     # sprite-sender: the Mac side of the Prospector Dongle's daily sprite swap
-    # (zmk-vfx-beacon tools/sprite-sender; canon t-mxb7). Swift, so not
-    # sourceBuiltCLI, and unlike facet it never runs the checkout's working
-    # tree: the LaunchAgent (system/modules/sprite-sender.nix) calls this
-    # wrapper every morning, and a session's feature branch must not become
-    # that run (the sourceBuiltCLI rule). It archives origin/main's tools/ into
+    # (zmk-vfx-beacon tools/sprite-sender; canon t-mxb7). Not sourceBuiltCLI,
+    # because what runs is a signed .app bundle and not a bare executable. The
+    # rule is the same: never the checkout's working tree, because the
+    # LaunchAgent (system/modules/sprite-sender.nix) calls this wrapper every
+    # morning, and a session's feature branch must not become that run. It archives origin/main's tools/ into
     # ~/.cache/sprite-sender as the clone last fetched it (the wrapper never
     # fetches: a merge reaches the morning run once the clone has fetched
     # it), where package.sh builds and signs

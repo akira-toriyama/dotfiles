@@ -384,8 +384,8 @@ chezmoi management, and **the app side only reads it** (dotfiles never launches 
 ## Home-built CLIs that help Claude Code
 
 All of them are made by akira-toriyama and land on PATH through `sourceBuiltCLI` in
-[`home/modules/packages.nix`](../home/modules/packages.nix) (a wrapper that incrementally
-builds the clone on every call). **Do not install the brew versions** (`/opt/homebrew/bin` comes
+[`home/modules/packages.nix`](../home/modules/packages.nix) (a wrapper that builds the clone's
+`origin/main` whenever it has moved since the last call). **Do not install the brew versions** (`/opt/homebrew/bin` comes
 before the nix profile, so it shadows the wrapper). The canonical source for when to use them is
 the section of the global CLAUDE.md on tools — here it is only the definition of the names.
 
