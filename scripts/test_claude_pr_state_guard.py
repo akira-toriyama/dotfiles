@@ -37,11 +37,17 @@ class PrStateGuardTest(unittest.TestCase):
             raise unittest.SkipTest("jq not on PATH")
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        fake = Path(self.tmp.name) / "prq"
+        # A bin that holds jq alone: jq's own directory can hold the real prq too.
+        jq_bin = Path(self.tmp.name) / "jq-bin"
+        jq_bin.mkdir()
+        (jq_bin / "jq").symlink_to(jq)
+        prq_bin = Path(self.tmp.name) / "prq-bin"
+        prq_bin.mkdir()
+        fake = prq_bin / "prq"
         fake.write_text("#!/bin/sh\nexit 0\n")
         fake.chmod(0o755)
-        self.base_path = os.pathsep.join([str(Path(jq).parent), "/usr/bin", "/bin"])
-        self.path_with_prq = os.pathsep.join([self.tmp.name, self.base_path])
+        self.base_path = os.pathsep.join([str(jq_bin), "/usr/bin", "/bin"])
+        self.path_with_prq = os.pathsep.join([str(prq_bin), self.base_path])
 
     def run_guard(
         self, stdin: str, *, prq: bool = True
