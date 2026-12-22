@@ -360,7 +360,7 @@ chezmoi management, and **the app side only reads it** (dotfiles never launches 
 | Name | What it does | config |
 |---|---|---|
 | `halo` | Draws the frame (border ring) of the active window | [`chezmoi/dot_config/halo/config.toml`](../chezmoi/dot_config/halo/config.toml) — unknown keys fall back to defaults, so a typo does not break it |
-| `facet` | Desktop effects (focus ring / pets, etc.). The `#:schema` line makes taplo completion work | [`chezmoi/dot_config/facet/config.toml`](../chezmoi/dot_config/facet/config.toml) — the schema sidecar comes from `facet --emit-schema` |
+| `facet` | Desktop effects (focus ring / pets, etc.). The `#:schema` line makes taplo completion work | [`chezmoi/dot_config/facet/config.toml`](../chezmoi/dot_config/facet/config.toml) — the schema sidecar comes from `facet config --emit-schema` |
 | `wand` | Panel / card UI. It has no GUI settings, so the config is the only canonical source | [`chezmoi/dot_config/wand/config.toml`](../chezmoi/dot_config/wand/config.toml) |
 
 - **Don't call it:** WM スタック (the old borders/rift/focusfx have been dropped and are a different thing)、
