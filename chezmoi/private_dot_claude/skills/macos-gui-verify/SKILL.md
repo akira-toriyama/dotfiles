@@ -16,9 +16,9 @@ family の外のアプリか、その場限りの手元での 1 回だけの確�
 [capsule](https://github.com/akira-toriyama/capsule)
 （local: `/Volumes/workspace/github.com/akira-toriyama/capsule`）。
 
-- **rack は完成済み（2026-08-04 に実測）**: wand / facet / sill-prism / chord /
-  halo / perch の 6 つの profile のすべてが、`make verify` に PASS している。「profile がまだ無い
-  から手で」は、family には成り立たない。関門はアプリの形で決まる。SwiftUI・
+- **family のアプリは、どれも profile を持つ。** profile の名前と、それぞれが何を確かめるかは、
+  capsule の README の [Status の表](https://github.com/akira-toriyama/capsule#status) にある。
+  「profile がまだ無いから手で」は、family には成り立たない。関門はアプリの形で決まる。SwiftUI・
   AppKit の control = AX の label / 独自の描画 + 本物の NSWindow = AX の幾何 /
   AX を読むアプリ = 自前の reader を関門に / headless の daemon = 制御の経路 +
   ログ（正典 = capsule の `docs/design.md` §The gate taxonomy）。
