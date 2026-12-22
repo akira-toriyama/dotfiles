@@ -255,7 +255,7 @@ From [the section of CLAUDE.md on secret handling](../CLAUDE.md#secret-の扱い
 
 [.github/workflows/ci.yml](../.github/workflows/ci.yml) plus the chord-specific verify-* workflows:
 
-`ci.yml` has 11 jobs. **If a job is missing from the table, ci.yml is authoritative** (this table is an explanatory copy).
+`ci.yml` has 12 jobs. **If a job is missing from the table, ci.yml is authoritative** (this table is an explanatory copy).
 
 | Job | What it does | runner |
 |---|---|---|
@@ -265,6 +265,7 @@ From [the section of CLAUDE.md on secret handling](../CLAUDE.md#secret-の扱い
 | `script test` | The unittests in `scripts/` | ubuntu-latest |
 | `chezmoi templates render` | execute-template verification of every `.tmpl` (with the latest version from get.chezmoi.io) | ubuntu-latest |
 | `docs link check (external URLs)` | lychee including external URLs. **nightly / manual only**, outside `ci-gate`'s needs | ubuntu-latest |
+| `chord config / validate` | Calls verify-chord-validate.yml (below), because a chord release or a change to the tap's formula does not start that workflow. **nightly / manual only**, outside `ci-gate`'s needs | macos-26 |
 | `detect flake-affecting changes` | Decides whether the PR touched flake/nix/ci.yml and emits whether the two jobs below may run | ubuntu-latest |
 | `darwin-rebuild build (macOS)` | A real build (cask downloads included; non-destructive) | macos-latest |
 | `darwin-rebuild switch smoke (macOS)` | A real switch + PATH/cask verification + `chezmoi apply` (side effects are fine on an ephemeral runner) | macos-latest |
@@ -275,7 +276,7 @@ The separate chord-specific workflows:
 
 | Job | What it does | runner |
 |---|---|---|
-| `validate` (verify-chord-validate.yml) | chord config strict validation | macos-15 (Swift 6 toolchain required) |
+| `validate` (verify-chord-validate.yml) | chord config strict validation with the tap's released chord | macos-26 (the tap's formula requires macOS 26) |
 | `verify` (verify-chord-doc.yml) | chord doc sync verification | ubuntu-latest |
 
 ### 5.6.1 Running lint on this machine / when gitleaks goes red
@@ -310,7 +311,7 @@ also comes from `home.packages`, so forgetting to add it to the devShell still g
 
 `chezmoi/run_onchange_*` is the mechanism **"re-run when the hash of the rendered body changes"**. The `.tmpl` suffix is optional (only when it is needed). Current state:
 
-- `run_onchange_after_chord-validate.sh.tmpl` — validates with `chord --validate --strict` when the chord config changes. It embeds the hash of the **external** chord config via `{{ include "..." | sha256sum }}`, so **`.tmpl` is required**.
+- `run_onchange_after_chord-validate.sh.tmpl` — validates with `chord config --validate` when the chord config changes. It embeds the hash of the **external** chord config via `{{ include "..." | sha256sum }}`, so **`.tmpl` is required**.
 - `run_onchange_install-vscode-extensions.sh` — runs `code --install-extension` when the extension list changes. The extension list is written straight into the right-hand side of `for ext in ...` in the script body → the re-run decision uses the body hash, so **`.tmpl` is unnecessary** (made plain in PR #108).
 
 Use `.tmpl` + `{{ include "..." | sha256sum }}` only when you want a change in an external file's content to be the re-run trigger. If a declaration inside the script body is enough, plain `.sh` is fine.
@@ -319,7 +320,7 @@ For a new one, **`run_onchange_` is the default** (idempotent), not `run_once_`.
 
 #### House rule: the blast radius when moving `.tmpl` / the chord config
 
-- **The `.tmpl` itself is read-only**: `run_onchange_after_chord-validate.sh.tmpl` only reads the chord config with `include` and runs `chord --validate`, so **it does not write to another repo and produces no side effects**. `verify-chord-validate.yml` also narrows its apply target to `~/.config/chord`. There is no need to worry that "editing the `.tmpl` breaks another repo".
+- **The `.tmpl` itself is read-only**: `run_onchange_after_chord-validate.sh.tmpl` only reads the chord config with `include` and runs `chord config --validate`, so **it does not write to another repo and produces no side effects**. `verify-chord-validate.yml` also narrows its apply target to `~/.config/chord`. There is no need to worry that "editing the `.tmpl` breaks another repo".
 - **Four places point at the same chord config path**, so fix a rename/move in all of them at once (after the `.tmpl` was dropped in PR #108, PR #123 actually hit a stale reference):
   1. `{{ include "dot_config/chord/private_config.toml" | sha256sum }}` in `chezmoi/run_onchange_after_chord-validate.sh.tmpl`
   2. the `paths:` filter in `.github/workflows/verify-chord-validate.yml`
@@ -364,41 +365,41 @@ ghq-get-mine                                                   # bulk-clone one'
 | a cask fails in CI | typo in the cask name / discontinued / macOS requirement mismatch → check with `brew info --cask <name>` |
 | `system.defaults` does not reach an app | TCC/sandbox-protected areas (Mail/Safari/Calendar, etc.) are not applied even when switch succeeds; do not chase it |
 
-### 5.10 Swapping the chord daemon for a local build (keeping AX)
+### 5.10 Running a local build of chord
 
-The procedure for "running a local build in place of the brew install" during the transition where a PR has shipped in chord itself but the tap formula is still old. Re-signing with the chord-dev self-signed identity carries the existing AX (Accessibility) grant over.
+Use this when a chord change is on chord's `main` but not in the tap's release yet. It installs the build as
+`/Applications/Chord.app` and starts it from the LaunchAgent `com.chord.chord`.
 
 ```sh
-# 1. Release-build the latest chord (main, including the PR)
-cd "$(ghq root)/github.com/akira-toriyama/chord"
-git switch main && git pull
-swift build -c release
+# 1. Export origin/main. The clone is shared with other sessions, so leave its branch and files alone.
+CHORD_REPO="$(ghq root)/github.com/akira-toriyama/chord"
+BUILD="$(mktemp -d)"
+git -C "$CHORD_REPO" fetch origin
+git -C "$CHORD_REPO" archive origin/main | tar -x -C "$BUILD"
+cd "$BUILD"
 
-# 2. Stop the daemon
-brew services stop chord
-sleep 1
+# 2. Build and sign Chord.app, then replace the installed one and restart the daemon
+./setup-signing-cert.sh
+./scripts/install-launchagent.sh
 
-# 3. Swap the binary inside the brew-installed Chord.app
-#    `/opt/homebrew/opt/chord` is a symlink to the current version (e.g. ../Cellar/chord/0.5.0),
-#    so there is no need to embed the version number.
-CHORD_APP="$(brew --prefix chord)/Chord.app"
-NEW="$(ghq root)/github.com/akira-toriyama/chord/.build/release/chord"
-cp "$CHORD_APP/Contents/MacOS/chord" "$CHORD_APP/Contents/MacOS/chord.bak"
-cp "$NEW" "$CHORD_APP/Contents/MacOS/chord"
-
-# 4. Re-sign with chord-dev (TCC recognizes it as the same identity → AX preserved)
-codesign --force --sign chord-dev "$CHORD_APP"
-
-# 5. Restart the daemon and check
-brew services start chord
-sleep 2
-chord --doctor
-# bindings: N loaded, ... 0 dropped (the expected value)
+# 3. Check the running daemon: "version" is the build's, "ax_granted" is true
+/Applications/Chord.app/Contents/MacOS/chord query --status
 ```
 
-To revert: `cp "$CHORD_APP/Contents/MacOS/chord.bak" "$CHORD_APP/Contents/MacOS/chord" && codesign --force --sign chord-dev "$CHORD_APP" && brew services restart chord`
+- **Run `setup-signing-cert.sh` first.** It makes `install-launchagent.sh` sign the build with the `chord-dev` identity, and
+  macOS ties the Accessibility grant to that identity. Without it, the build is signed ad-hoc, the grant is lost, and
+  the daemon exits with 1 until you grant it again.
+- `setup-signing-cert.sh` needs the login password when `codesign` cannot use the `chord-dev` key yet. It then has to
+  run in a terminal, and stops with exit 1 anywhere else.
+- **`install-launchagent.sh` stops with exit 2 when the tap's chord is installed too**, because two daemons would compete
+  for the event tap. Its message gives the commands that remove the tap's chord.
+- To go back to the tap's release: if `readlink "$(which chord)"` prints a path in `/Applications/Chord.app`, delete that
+  link. Then run `./scripts/uninstall-launchagent.sh --purge` in an export made as in step 1, and follow
+  [Install in chord's README](https://github.com/akira-toriyama/chord#install).
 
-Once a proper tap release is out, `brew upgrade chord && chord --resign` returns to the normal operation.
+Measured on 2026-12-22 in a Tart VM (macOS 26.5, chord 5.0.0), except what a new build does to an existing grant: the VM
+had none. Two different builds signed with `chord-dev` had the same designated requirement, and an ad-hoc build had one that
+names its own hash.
 
 ### 5.11 The pre-push hook (warn-only notice for a forgotten apply)
 
@@ -539,7 +540,7 @@ settings by hand.
 
 ## Completed large migrations
 
-- **The chord `[input-aliases]` feature + the migration to logical names** — the `[input-aliases]` feature has shipped in chord itself ([PR #4](https://github.com/akira-toriyama/chord/pull/4) as the first version in v0.5.0, and [PR #7](https://github.com/akira-toriyama/chord/pull/7) as v0.6.0 with `$prefix` required + the `[aliases]` → `[action-aliases]` rename + schema v2 → v3). `chezmoi/dot_config/chord/private_config.toml` has migrated to `[action-aliases]` + `[input-aliases]` + `$prefix` references (`input = "$ULTRA_LL - c"`). The hardcoded dict in `scripts/gen-chord-doc.py` has been deleted (chord resolves aliases itself). To swap the daemon, use `brew upgrade chord && chord --resign` or see the local build procedure in 5.10.
+- **The chord `[input-aliases]` feature + the migration to logical names** — the `[input-aliases]` feature has shipped in chord itself ([PR #4](https://github.com/akira-toriyama/chord/pull/4) as the first version in v0.5.0, and [PR #7](https://github.com/akira-toriyama/chord/pull/7) as v0.6.0 with `$prefix` required + the `[aliases]` → `[action-aliases]` rename + schema v2 → v3). `chezmoi/dot_config/chord/private_config.toml` has migrated to `[action-aliases]` + `[input-aliases]` + `$prefix` references (`input = "$ULTRA_LL - c"`). The hardcoded dict in `scripts/gen-chord-doc.py` has been deleted (chord resolves aliases itself). To swap the daemon, use `brew upgrade chord && chord daemon --resign` or see the local build procedure in 5.10.
 
 ## References
 

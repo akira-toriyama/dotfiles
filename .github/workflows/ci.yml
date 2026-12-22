@@ -97,6 +97,15 @@ jobs:
       - name: scripts/lint external --ci
         run: nix develop .#lint --command scripts/lint external --ci
 
+  # Validates the chord config with the tap's released chord. Outside ci-gate's needs,
+  # inside notify-red-main's. The tap's formula began to require macOS 26 on 2026-12-07
+  # while verify-chord-validate.yml still ran on macos-15. Nothing under its `paths:`
+  # changed, so the failure stayed unseen until a manual run on 2026-12-22.
+  chord-validate:
+    name: chord config
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    uses: $/.github/workflows/verify-chord-validate.yml
+
   # 規約チェック: chezmoi 配下のスクリプトは executable_ 接頭辞を持つこと。
   # 例外: run_* / modify_* / .chezmoiscripts/ 配下 (chezmoi 自身が実行するもので、
   # $HOME にはスクリプトとして展開されない)。modify_ は「生成結果を target に書く」
@@ -450,6 +459,7 @@ jobs:
       # ci-gate には**入れない**（PR を止めない）が、ここには入れる。
       # PR/push では skipped で、skipped は failure ではないので誤発火しない。
       - docs-link-check-external
+      - chord-validate
       - convention-executable-prefix
       - script-test
       - chezmoi-templates
