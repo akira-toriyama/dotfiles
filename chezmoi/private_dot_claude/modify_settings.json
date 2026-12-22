@@ -99,7 +99,8 @@
 #      (82 KB) took 2.0 s, almost all of it textlint (2026-12-22).
 #  32. remoteControlAtStartup true, only if absent: every interactive session
 #      connects to Remote Control when it starts, without `/remote-control`.
-#      Claude Code ignores a true in project and local settings
+#      Claude Code ignores a true in project and local settings, and honors
+#      a false there
 #      (code.claude.com/docs/en/remote-control#enable-remote-control-for-all-sessions).
 #      `/config` lists the key as "Enable Remote Control for all sessions".
 #      Its "off" stays off; its "default" clears the key, and the next apply
