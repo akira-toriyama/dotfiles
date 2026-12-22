@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# claude-context-note — Claude Code PostToolUse hook: once the main loop's
-# context passes 20% of the window, add a note asking Claude to consider
-# handing the work over; again at every further 5%.
+# claude-context-note — Claude Code PostToolUse hook: when the context of this
+# conversation crosses a line, add a note asking Claude to write what only the
+# conversation holds into the body of its epic or task. A pane teammate has the
+# line `teammate_at`; a lead, or a session without a team, has `lead_at`.
 #
-# WHY: the user typed that request by hand in 26 of 156 sessions
-# (2026-11-27 to 2026-12-11), at a median context of 243k tokens. Claude is
-# not told its own context use, so a rule in prose cannot fire when the
-# context reaches a given size (projects t-tybh). The hook measures and the
-# note carries the instruction; the global CLAUDE.md holds no rule for it
-# (user decision 2026-12-11).
+# Why the two lines differ, and what a compaction does to each role:
+# docs/agent-teams.md, "Context window and compaction". The lines are token
+# counts, not shares of a window, because no hook input tells where
+# auto-compaction runs: `context_window.context_window_size` is the model's
+# window, and the auto-compact window can be smaller
+# (https://code.claude.com/docs/en/hooks#common-input-fields). `compact_at`
+# holds that point as a constant. When it goes out of date, the figures in the
+# note are wrong and the lines still hold.
 #
 # The measure is the usage of the newest main-loop assistant record in the
 # hook input's transcript_path: input_tokens + cache_read_input_tokens +
@@ -17,25 +20,27 @@
 # synthetic record (an API error, a usage-limit message) carries 0 (107 of
 # 107 in this machine's transcripts, 2026-12-11). Only the last 2 MiB are read,
 # because the hook runs after every tool call. The transcript format is not a
-# public interface: when it changes, the hook prints nothing and the user is
-# back to typing the request.
+# public interface: when it changes, the hook prints nothing.
 #
-# The window size is in neither the hook input, the transcript nor the
-# settings files (measured 2026-12-11, Claude Code 2.1.325), so it is the
-# constant `limit`. Headless runs reported a contextWindow of 1,000,000 for
-# opus, opus[1m], fable and sonnet. When the window grows, change `limit`
-# only: the 20% line and the 5% steps are fractions of it.
+# The role comes from the same record: `agentName` is on every reply of a pane
+# teammate and on none of a lead or of a session without a team (342 and 105
+# transcripts, 2026-12-18 to 2026-12-22). The hook input cannot tell them
+# apart: a pane teammate's has an agent_type only when the Agent call named a
+# subagent_type (measured on Claude Code 2.1.355), and 344 of 492 calls that
+# started a teammate named none.
 #
-# Silent in a subagent: its hook input carries agent_id, and its
-# transcript_path names the main session's transcript (both measured
-# 2026-12-11), so without the check a subagent would get the main loop's note.
+# Silent in a subagent and in an in-process teammate: their hook input carries
+# agent_id, and its transcript_path names the main session's transcript
+# (measured 2026-12-11), so without the check they would get the main loop's
+# note.
 #
-# One note per stage per session. A stage is the percentage rounded down to a
-# multiple of 5; a note fires when this run creates the stage's marker,
-# $HOME/.cache/claude-context-note/<session_id>.<stage>. The create is
-# exclusive (set -C), so parallel tool calls fire one note between them.
-# Firing also creates the markers of the lower stages: a context that drops
-# (a compaction) stays silent until it passes its highest stage again.
+# One note per crossing. A note fires when this run creates the marker
+# $HOME/.cache/claude-context-note/<session_id>.over. The create is exclusive
+# (set -C), so parallel tool calls fire one note between them. A context back
+# under the line renames the marker to <session_id>.again, so the next crossing
+# fires too, and a teammate then gets the text that calls the task too large.
+# A drop under a line stands for a compaction: 104 of the 105 drops below 200k
+# in this machine's transcripts followed one (2026-12-22).
 # Markers older than 7 days are deleted when a note fires.
 #
 # Output: {"hookSpecificOutput":{"hookEventName":"PostToolUse",
@@ -51,9 +56,12 @@
 # (step 15). Tests: scripts/test_claude_context_note.py (unittest, CI).
 set -u
 
-limit=1000000
-first=20
-step=5
+lead_at=200000
+teammate_at=300000
+# "On `auto` at 400K, compaction runs at about 367K tokens"
+# (https://code.claude.com/docs/en/model-config#compaction-near-400k-on-a-1m-model,
+# read 2026-12-22 on Claude Code 2.1.355).
+compact_at=367000
 
 command -v jq >/dev/null 2>&1 || exit 0
 [ -n "${HOME:-}" ] || exit 0
@@ -71,34 +79,50 @@ fields=$(printf '%s' "$input" | jq -r '
 IFS=$'\t' read -r sid transcript <<<"$fields"
 [ -f "$transcript" ] && [ -r "$transcript" ] || exit 0
 
-tokens=$(tail -c 2097152 "$transcript" 2>/dev/null | jq -nR '
+newest=$(tail -c 2097152 "$transcript" 2>/dev/null | jq -nrR '
   [ inputs | fromjson? | objects
     | select(.type == "assistant" and .isSidechain != true)
+    | (if (.agentName // "") == "" then "lead" else "teammate" end) as $role
     | .message | objects | .usage | objects
     | [.input_tokens, .cache_read_input_tokens, .cache_creation_input_tokens]
-    | map(numbers) | add | numbers | select(. > 0) ]
+    | map(numbers) | add | numbers | select(. > 0)
+    | "\(.) \($role)" ]
   | last // empty
 ' 2>/dev/null) || exit 0
+read -r tokens role <<<"$newest"
 case $tokens in '' | *[!0-9]*) exit 0 ;; esac
 
-stage=$((tokens * 100 / limit / step * step))
-[ "$stage" -ge "$first" ] || exit 0
+at=$lead_at
+[ "$role" = teammate ] && at=$teammate_at
 
-dir=$HOME/.cache/claude-context-note
-[ -e "$dir/$sid.$stage" ] && exit 0
-mkdir -p "$dir" 2>/dev/null || exit 0
-(set -C && : >"$dir/$sid.$stage") 2>/dev/null || exit 0
-s=$first
-while [ "$s" -lt "$stage" ]; do
-  : 2>/dev/null >>"$dir/$sid.$s"
-  s=$((s + step))
-done
-find "$dir" -type f -mtime +7 -delete 2>/dev/null
+marker=$HOME/.cache/claude-context-note/$sid
+if [ "$tokens" -lt "$at" ]; then
+  [ -e "$marker.over" ] && mv -f "$marker.over" "$marker.again" 2>/dev/null
+  exit 0
+fi
+[ -e "$marker.over" ] && exit 0
+mkdir -p "${marker%/*}" 2>/dev/null || exit 0
+(set -C && : >"$marker.over") 2>/dev/null || exit 0
+[ -e "$marker.again" ] && [ "$role" = teammate ] && role=teammate-again
+find "${marker%/*}" -type f -mtime +7 -delete 2>/dev/null
 
-jq -cn --argjson t "$tokens" --argjson limit "$limit" --argjson first "$first" '
-  (if $limit % 1000000 == 0 then "\($limit / 1000000)M" else "\($limit / 1000 | floor)k" end) as $window
-  | "context の使用量が \($t * 100 / $limit | floor)%（\($window) トークンのうち \($t / 1000 | floor)k）で、目安の \($first)% を超えています。区切りのよいところで、作業の引き継ぎを検討してください。残りが少なければ、ここで終わらせてください。\n"
-    + "引き継ぐときは、どこで止まったかと、何が残っているかを task の本文に書きます（projects の CLAUDE.md の 3 節）。"
+jq -cn --arg role "$role" --argjson t "$tokens" --argjson lead_at "$lead_at" --argjson compact_at "$compact_at" '
+  def man: . / 10000 | floor;
+  "\($compact_at / 1000 | round / 10) 万" as $limit
+  | "\($t | man) 万トークン" as $context
+  | "（自動要約が始まる約 \($limit)の \($t * 10 / $compact_at | floor) 割）" as $share
+  | { "lead":
+        ( "この会話の context が \($context)です\($share)。\($lead_at | man) 万を超えた会話は、1 時間ほど発言が無いと自動で要約されます。"
+        + "会話だけにある決定と残りを、epic か task の本文に書いてください。\n"
+        + "交代するなら、teammate が全員返ってきた区切りで、人間に申請します（agent-teams の skill の「lead: 交代する」）。" ),
+      "teammate":
+        ( "この会話の context が \($context)です\($share)。要約の後も、作業はそのまま続けられます。"
+        + "今のうちに、決めたことと残りを task の本文に書いてください。\n"
+        + "残りが別の pull request に分かれるなら、そこで lead に返します（projects の CLAUDE.md の 3 節）。" ),
+      "teammate-again":
+        ( "この会話の context が、要約の後にもう一度 \($context)になりました\($share)。1 人には大きすぎる task です。\n"
+        + "区切りのよいところで残りを task の本文に書き、lead に返してください（projects の CLAUDE.md の 3 節）。" )
+    }[$role]
   | {hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: .}}
 '
 exit 0

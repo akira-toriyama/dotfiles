@@ -2,19 +2,20 @@
 
 What is pinned:
   1. the measure: the newest main-loop assistant record's usage, the sum of
-     input_tokens, cache_read_input_tokens and cache_creation_input_tokens,
-     against the 1,000,000-token window — 20% fires the exact note, one token
-     less is silent
-  2. the stages: once at 20%, then once per further 5% in one session; a jump
-     over a stage fires once; after a drop (a compaction) a stage already
-     passed stays silent; sessions are independent; parallel calls fire one
-     note between them
-  3. what does not count: a subagent's call (agent_id), sidechain records,
+     input_tokens, cache_read_input_tokens and cache_creation_input_tokens
+  2. the lines: a lead, or a session without a team, gets its exact note at
+     200,000 tokens, and a pane teammate gets its own at 300,000; one token
+     less is silent. The role is the record's agentName, whatever agent_type
+     the hook input has
+  3. one note per crossing: silent above the line until a drop (a compaction)
+     and a new crossing, which gives a teammate a different note; sessions
+     are independent; parallel calls fire one note between them
+  4. what does not count: a subagent's call (agent_id), sidechain records,
      zero-usage records, records older than the last 2 MiB
-  4. fail-open: no jq, empty or invalid stdin, no transcript, no usage, a
+  5. fail-open: no jq, empty or invalid stdin, no transcript, no usage, a
      session id that is not a file name, an unwritable cache → no output,
      exit 0
-  5. upkeep: a note deletes the markers older than 7 days
+  6. upkeep: a note deletes the markers older than 7 days
 
 PATH holds jq and the system directories only (tail, mkdir, find). HOME is a
 temporary directory, so the markers live there.
@@ -36,32 +37,50 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "chezmoi" / "dot_local" / "bin" / "executable_claude-context-note"
 
 
-def note(pct: int, k: int) -> str:
+def lead_note(man: int, share: int) -> str:
     return (
-        f"context の使用量が {pct}%（1M トークンのうち {k}k）で、"
-        "目安の 20% を超えています。"
-        "区切りのよいところで、作業の引き継ぎを検討してください。"
-        "残りが少なければ、ここで終わらせてください。\n"
-        "引き継ぐときは、どこで止まったかと、何が残っているかを "
-        "task の本文に書きます（projects の CLAUDE.md の 3 節）。"
+        f"この会話の context が {man} 万トークンです"
+        f"（自動要約が始まる約 36.7 万の {share} 割）。"
+        "20 万を超えた会話は、1 時間ほど発言が無いと自動で要約されます。"
+        "会話だけにある決定と残りを、epic か task の本文に書いてください。\n"
+        "交代するなら、teammate が全員返ってきた区切りで、人間に申請します"
+        "（agent-teams の skill の「lead: 交代する」）。"
     )
 
 
-def fired(pct: int, k: int) -> dict[str, Any]:
-    return {
-        "hookSpecificOutput": {
-            "hookEventName": "PostToolUse",
-            "additionalContext": note(pct, k),
-        }
-    }
+def teammate_note(man: int, share: int) -> str:
+    return (
+        f"この会話の context が {man} 万トークンです"
+        f"（自動要約が始まる約 36.7 万の {share} 割）。"
+        "要約の後も、作業はそのまま続けられます。"
+        "今のうちに、決めたことと残りを task の本文に書いてください。\n"
+        "残りが別の pull request に分かれるなら、そこで lead に返します"
+        "（projects の CLAUDE.md の 3 節）。"
+    )
+
+
+def teammate_again_note(man: int, share: int) -> str:
+    return (
+        f"この会話の context が、要約の後にもう一度 {man} 万トークンになりました"
+        f"（自動要約が始まる約 36.7 万の {share} 割）。"
+        "1 人には大きすぎる task です。\n"
+        "区切りのよいところで残りを task の本文に書き、lead に返してください"
+        "（projects の CLAUDE.md の 3 節）。"
+    )
 
 
 def assistant(
-    read: int, *, create: int = 0, fresh: int = 0, sidechain: bool = False
+    read: int,
+    *,
+    create: int = 0,
+    fresh: int = 0,
+    sidechain: bool = False,
+    agent: str | None = None,
 ) -> dict[str, Any]:
     return {
         "type": "assistant",
         "isSidechain": sidechain,
+        **({"agentName": agent, "teamName": "session-1"} if agent else {}),
         "message": {
             "model": "claude-opus-5-5",
             "usage": {
@@ -124,35 +143,37 @@ class Hook(unittest.TestCase):
         )
 
     def at(
-        self, read: int, *, session: str = "s-1"
+        self, read: int, *, session: str = "s-1", agent: str | None = None
     ) -> subprocess.CompletedProcess[str]:
-        self.write(assistant(read))
+        self.write(assistant(read, agent=agent))
         return self.run_hook(self.payload(session))
 
-    def assertFired(
-        self, p: subprocess.CompletedProcess[str], pct: int, k: int
-    ) -> None:
+    def assertFired(self, p: subprocess.CompletedProcess[str], note: str) -> None:
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(json.loads(p.stdout), fired(pct, k))
+        self.assertEqual(
+            json.loads(p.stdout),
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "PostToolUse",
+                    "additionalContext": note,
+                }
+            },
+        )
 
     def assertSilent(self, p: subprocess.CompletedProcess[str]) -> None:
         self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "", ""))
 
 
 class Measure(Hook):
-    def test_twenty_percent_fires_and_one_token_less_is_silent(self) -> None:
-        self.assertSilent(self.at(199_999))
-        self.assertFired(self.at(200_000), 20, 200)
-
     def test_the_three_input_fields_are_summed(self) -> None:
-        """Any one field stays under 20%; their sum is the context."""
+        """Any one field stays under the line; their sum is the context."""
         self.write(assistant(150_000, create=60_000, fresh=3_456))
-        self.assertFired(self.run_hook(), 21, 213)
+        self.assertFired(self.run_hook(), lead_note(21, 5))
 
     def test_the_newest_main_loop_record_decides(self) -> None:
         with self.subTest("grown"):
             self.write(assistant(100_000), assistant(213_000))
-            self.assertFired(self.run_hook(), 21, 213)
+            self.assertFired(self.run_hook(), lead_note(21, 5))
         with self.subTest("dropped"):
             self.write(assistant(213_000), assistant(100_000))
             self.assertSilent(self.run_hook(self.payload("s-2")))
@@ -162,37 +183,59 @@ class Measure(Hook):
         big = [filler(100_000) for _ in range(25)]
         with self.subTest("a record after the filler counts"):
             self.write(*big, assistant(213_000))
-            self.assertFired(self.run_hook(), 21, 213)
+            self.assertFired(self.run_hook(), lead_note(21, 5))
         with self.subTest("a record before 2.5 MB of filler is out of reach"):
             self.write(assistant(213_000), *big)
             self.assertSilent(self.run_hook(self.payload("s-2")))
 
 
-class Stages(Hook):
-    def test_one_note_per_five_percent(self) -> None:
-        self.assertFired(self.at(210_000), 21, 210)
-        self.assertSilent(self.at(220_000))
-        self.assertSilent(self.at(249_999))
-        self.assertFired(self.at(250_000), 25, 250)
-        self.assertSilent(self.at(260_000))
-        self.assertFired(self.at(312_000), 31, 312)
+class Lines(Hook):
+    def test_a_lead_is_told_at_200k(self) -> None:
+        self.assertSilent(self.at(199_999))
+        self.assertFired(self.at(200_000), lead_note(20, 5))
 
-    def test_a_jump_over_a_stage_fires_once(self) -> None:
-        self.assertSilent(self.at(180_000))
-        self.assertFired(self.at(270_000), 27, 270)
-        self.assertSilent(self.at(280_000))
-        self.assertFired(self.at(300_000), 30, 300)
+    def test_a_pane_teammate_is_told_at_300k(self) -> None:
+        self.assertSilent(self.at(200_000, agent="t-1-impl"))
+        self.assertSilent(self.at(299_999, agent="t-1-impl"))
+        self.assertFired(self.at(300_000, agent="t-1-impl"), teammate_note(30, 8))
 
-    def test_a_stage_already_passed_stays_silent_after_a_drop(self) -> None:
-        self.assertFired(self.at(270_000), 27, 270)
-        self.assertSilent(self.at(60_000))
-        self.assertSilent(self.at(210_000))
-        self.assertSilent(self.at(260_000))
-        self.assertFired(self.at(300_000), 30, 300)
+    def test_agent_type_does_not_make_a_teammate(self) -> None:
+        """A person's `claude --agent` session has it, and a pane teammate
+        started without a subagent_type does not (both measured)."""
+        self.write(assistant(200_000))
+        stdin = self.payload(agent_type="general-purpose")
+        self.assertFired(self.run_hook(stdin), lead_note(20, 5))
+
+    def test_a_jump_past_the_compaction_point_still_fires(self) -> None:
+        self.assertFired(self.at(376_000), lead_note(37, 10))
+
+
+class Crossings(Hook):
+    def test_one_note_above_the_line(self) -> None:
+        self.assertFired(self.at(210_000), lead_note(21, 5))
+        for read in (220_000, 250_000, 300_000, 366_000):
+            self.assertSilent(self.at(read))
+
+    def test_a_lead_gets_the_same_note_after_a_compaction(self) -> None:
+        self.assertFired(self.at(360_000), lead_note(36, 9))
+        self.assertSilent(self.at(110_000))
+        self.assertSilent(self.at(199_999))
+        self.assertFired(self.at(205_000), lead_note(20, 5))
+        self.assertSilent(self.at(250_000))
+
+    def test_a_teammate_gets_another_note_after_a_compaction(self) -> None:
+        me = "t-1-impl"
+        self.assertFired(self.at(310_000, agent=me), teammate_note(31, 8))
+        self.assertSilent(self.at(110_000, agent=me))
+        self.assertSilent(self.at(120_000, agent=me))
+        self.assertFired(self.at(301_000, agent=me), teammate_again_note(30, 8))
+        self.assertSilent(self.at(350_000, agent=me))
+        self.assertSilent(self.at(110_000, agent=me))
+        self.assertFired(self.at(302_000, agent=me), teammate_again_note(30, 8))
 
     def test_sessions_are_independent(self) -> None:
-        self.assertFired(self.at(210_000, session="s-1"), 21, 210)
-        self.assertFired(self.at(210_000, session="s-2"), 21, 210)
+        self.assertFired(self.at(210_000, session="s-1"), lead_note(21, 5))
+        self.assertFired(self.at(210_000, session="s-2"), lead_note(21, 5))
         self.assertSilent(self.at(210_000, session="s-1"))
 
     def test_parallel_calls_fire_one_note(self) -> None:
@@ -239,7 +282,7 @@ class DoesNotCount(Hook):
     def test_zero_usage_records_do_not_count(self) -> None:
         """A synthetic record (an API error, a usage-limit message) carries 0."""
         self.write(assistant(213_000), assistant(0))
-        self.assertFired(self.run_hook(), 21, 213)
+        self.assertFired(self.run_hook(), lead_note(21, 5))
 
 
 class FailOpen(Hook):
@@ -287,18 +330,18 @@ class FailOpen(Hook):
 class Upkeep(Hook):
     def test_a_note_deletes_markers_older_than_seven_days(self) -> None:
         self.markers.mkdir(parents=True)
-        old = self.markers / "s-old.20"
-        recent = self.markers / "s-recent.20"
+        old = self.markers / "s-old.over"
+        recent = self.markers / "s-recent.again"
         old.touch()
         recent.touch()
         ten_days_ago = time.time() - 10 * 86_400
         os.utime(old, (ten_days_ago, ten_days_ago))
-        self.assertFired(self.at(213_000), 21, 213)
+        self.assertFired(self.at(213_000), lead_note(21, 5))
         self.assertFalse(old.exists())
         self.assertTrue(recent.exists())
         self.assertEqual(
             sorted(p.name for p in self.markers.iterdir()),
-            ["s-1.20", "s-recent.20"],
+            ["s-1.over", "s-recent.again"],
         )
 
 

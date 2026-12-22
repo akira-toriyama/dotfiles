@@ -1,6 +1,6 @@
 ---
 name: agent-teams
-description: akira-toriyama の repo で、Claude Code の agent teams の teammate を起こす前（lead）と、teammate として起動されたときに使う — lead を起動する場所、teammate への指示の書き方、review 役の起こし方、実装役と review 役の手順、自分の worktree への入り方と片付け、結果の返し方。名前を付けない subagent と Workflow には使わない。
+description: akira-toriyama の repo で、Claude Code の agent teams の teammate を起こす前（lead）と、teammate として起動されたときに使う — lead を起動する場所、teammate への指示の書き方、review 役の起こし方、lead の交代の仕方、実装役と review 役の手順、自分の worktree への入り方と片付け、結果の返し方。名前を付けない subagent と Workflow には使わない。
 ---
 
 # agent teams
@@ -37,6 +37,17 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
 
 CLAUDE.md の 4 節に従って、同じ task の次の review 役を起こすか、人間に返す。review 役への指示は、実装役への指示と
 同じ形にする。pull request の URL と引き継ぐことは、返してきた teammate が task の本文に書いている。
+
+## lead: 交代する
+
+交代の目安は、hook の `claude-context-note` が会話に出す注意。交代するかどうかは、人間が決める。
+
+1. 動いている teammate が 0 人になるのを待つ。lead が終わると、teammate も止まる。
+2. epic の本文の title の直後に、「lead の交代」の節を書く: 済んだこと、決まったこと、残り、次の一手、人間の答えを
+   待っていること。この節は epic に 1 つだけで、名前を変えない。前の lead の節があれば、中身を置き換え、残したい
+   経過は「経過」の節に移す。
+3. `furrow sync` で送り、人間に交代を申請する。次の lead に打つ 1 行を示す:
+   `e-xxxx の lead を引き継いで続けて。epic の本文の「lead の交代」から読む`
 
 ## teammate
 

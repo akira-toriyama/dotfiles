@@ -59,11 +59,14 @@ in-process anywhere else ([docs](https://code.claude.com/docs/en/settings-refere
 | `EnterWorktree` moves | the teammate alone | the lead too | measured |
 | Hook input `session_id` | its own | the lead's | measured |
 | Hook input `agent_id` | absent | present | measured, [docs](https://code.claude.com/docs/en/hooks#common-input-fields) |
-| Hook input `agent_type` | the `subagent_type` it was started with | the teammate's name | measured |
+| Hook input `agent_type` | the `subagent_type` of the Agent call; absent when the call names none | the teammate's name | measured on 2.1.355, 2026-12-22 |
+| `agentName` in its transcript's records | the teammate's name | not measured | measured on 2.1.355, 2026-12-22 |
 | Body of its agent definition | replaces the default system prompt | is added to the default system prompt | [docs](https://code.claude.com/docs/en/agent-teams#use-subagent-definitions-for-teammates) |
 | Permission prompts appear | in the lead's session | in the lead's session | [docs](https://code.claude.com/docs/en/agent-teams#permissions); measured for a pane teammate |
 
-The lead's own hook input has neither `agent_id` nor `agent_type` (measured).
+The lead's own hook input has neither `agent_id` nor `agent_type`, and its transcript has no `agentName`
+(measured on 2.1.355, 2026-12-22). So a hook tells a pane teammate from a lead by `agentName`: the hook input
+of a pane teammate started without a `subagent_type` looks the same as a lead's.
 
 A teammate can start subagents (measured) but not teammates
 ([docs](https://code.claude.com/docs/en/agent-teams#limitations)). The hook input of such a subagent has the
@@ -111,11 +114,9 @@ The row with the variable and no `model` was measured twice: with the variable i
 and with it in the `env` of a settings file passed with `--settings`.
 
 The variable's value is `opus`, not `opus[1m]`, because the suffix has no effect on Opus 5.5
-([docs](https://code.claude.com/docs/en/model-config#model-aliases)). `/context` in a teammate's pane showed
-usage out of `400k tokens` and the line `Auto-compact window: auto (400k tokens)`, for
-`--model claude-opus-5-5` and for `--model opus[1m]` (measured). In the pane of a lead on Sonnet and of a
-lead on `opus[1m]` it showed usage out of `1m tokens` and `Auto-compact window: 1m tokens` (measured). The
-reason for that difference is not known.
+([docs](https://code.claude.com/docs/en/model-config#model-aliases)). `claude -p '/context'` showed usage
+out of `400k` tokens for `--model opus`, `--model 'opus[1m]'` and `--model sonnet` (measured on 2.1.355,
+2026-12-22). [Context window and compaction](#context-window-and-compaction) says what happens near that size.
 
 Not measured: source 2, the model of an in-process teammate, and the cases that the docs page lists as
 overriding these sources, such as `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, which turns off sources 1 and 2.
@@ -193,7 +194,7 @@ started on Fable.
 |---|---|---|
 | `claude-epic-guard`, on an epic switch or close, or a move into `bin` | asks the human | denies the command |
 | `claude-bash-cwd-guard` | checks the call, as it does for the lead | allows the call unchecked |
-| `claude-context-note` | reports the teammate's own context use | stays silent |
+| `claude-context-note` | gives its note at the teammate's line, for the teammate's own context | stays silent |
 | `claude-model-note` | shows its line when the teammate starts on Fable | stays silent |
 
 `claude-fanout-cwd-guard` does not read `agent_id`. It denies an Agent call whose prompt holds the path of
@@ -347,6 +348,41 @@ reply (measured, [docs](https://code.claude.com/docs/en/agent-teams#context-and-
   on 2.1.351, 2026-12-17).
 - A report that a teammate sends with `SendMessage` and repeats in its last reply reaches the lead twice
   (measured).
+
+## Context window and compaction
+
+A long conversation is compacted: Claude Code replaces it with a summary. The hook
+[`claude-context-note`](../chezmoi/dot_local/bin/executable_claude-context-note) asks Claude to write its
+decisions and what is left into the epic or task body before that. The context sizes at which it asks are
+`lead_at` and `teammate_at` in the hook. They differ because a different compaction comes first for each role:
+a lead waits for the human and meets the idle one, and a teammate works on and meets the one near 367k tokens.
+
+Measured in this section means counted in this machine's transcripts of 2026-12-02 to 2026-12-22. The context
+is that of the last request before the compaction.
+
+- **At work, a session compacts at about 367k tokens**
+  ([docs](https://code.claude.com/docs/en/model-config#compaction-near-400k-on-a-1m-model)). On 2.1.353 to
+  2.1.355, 47 of 50 such compactions came between 360k and 368k tokens, for leads and teammates alike, and the
+  earliest came at 334k (measured).
+- **An idle session compacts earlier**: from 200,000 tokens, when about an hour has passed since the last
+  request ([docs](https://code.claude.com/docs/en/settings-reference#idlecompaction)). The sessions in a
+  terminal that waited about an hour or longer (measured):
+
+  | Session | From 200,000 tokens | Below that |
+  |---|---|---|
+  | A lead, or a session without a team | 11 of 12 compacted | 0 of 8 compacted |
+  | A pane teammate | 0 of 4 compacted | 0 of 3 compacted |
+
+- **About half of the teammates that reach 300k tokens are compacted later.** Of the implementers and
+  reviewers, that was 30 of the 61 that reached 300k, and 30 of the 143 that reached 200k (measured).
+- **A teammate goes on after a compaction.** Its context was then at a median of 110k tokens (41 compactions,
+  measured). Of 23 compacted teammates, the 20 that had ended by 2026-12-22 18:05 had all returned finished
+  work (measured). Unverified: whether a compaction lowers the quality of that work.
+- **What a conversation read stays only in the summary**, such as projects' CLAUDE.md. The CLAUDE.md of the
+  project root and the auto memory are loaded again
+  ([docs](https://code.claude.com/docs/en/context-window#what-survives-compaction)), and an invoked skill comes
+  back with at most its first 5,000 tokens
+  ([docs](https://code.claude.com/docs/en/skills#skill-content-lifecycle)).
 
 ## How a team ends
 
