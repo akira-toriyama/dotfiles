@@ -42,7 +42,7 @@ description: Swift（AppKit/SwiftUI）で macOS アプリを開発・変更・de
 - 新しい `Sources/*` には `.target`、`Tests/*` には `.testTarget` を必ず付ける。
 
 ## テスト / debug
-- `swift build` は CommandLineTools でできるが、`swift test`（XCTest）には Xcode が要る → **テストの関門は CI に置き**、手元では `swift build` を基準にする。
+- **`swift build` と `swift test` の両方を手元で通す。** この Mac では Xcode が select されている。CI が CommandLineTools だけでも build する理由と、それを手元で再現するコマンドは、`.github` の [docs/swift-toolchain.md](https://github.com/akira-toriyama/.github/blob/main/docs/swift-toolchain.md) にある。
 - GUI のバグ: **理論より先に観察する** — 画面録画からフレームを抜き出して（`ffmpeg -i in.mov -vf fps=3 f_%02d.png`）、PNG を読む。頻繁に通る経路には、環境変数で有効にするログを置く。
 - 直しが 2 回以上外れたら、OS の挙動を**使い捨ての、純粋な AppKit の `.executableTarget` の砂場**（アプリに依存しない）に切り出して、OS の設定を A/B で比べる（MRE）。
 - 科学的な debug（観察→仮説→実験）＋`git bisect`。きれいな commit が、bisect を安くする。
