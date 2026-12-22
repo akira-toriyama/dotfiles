@@ -65,11 +65,11 @@ fi
 
 jq -cn --arg default "$default" '
   ( if ($default | test("fable"; "i")) then
-      "This session runs on Fable, and new sessions default to it: the default model in ~/.claude/settings.json is \"\($default)\". To change the default, run /model <name>. To switch one session only, press s on a model\u0027s row in /model."
+      "このセッションは Fable で動いています。~/.claude/settings.json の既定のモデルが \"\($default)\" なので、新しいセッションも Fable で始まります。既定を変えるには、/model <name> を実行します。1 つのセッションだけを切り替えるには、/model の一覧でモデルの行を選び、s を押します。"
     elif $default != "" then
-      "This session runs on Fable. The default model in ~/.claude/settings.json is \"\($default)\"."
+      "このセッションは Fable で動いています。~/.claude/settings.json の既定のモデルは \"\($default)\" です。"
     else
-      "This session runs on Fable."
+      "このセッションは Fable で動いています。"
     end )
   | {systemMessage: .}
 '

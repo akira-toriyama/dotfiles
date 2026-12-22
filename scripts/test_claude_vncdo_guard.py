@@ -46,7 +46,7 @@ class VncdoGuardTest(unittest.TestCase):
     def test_deny_uppercase_keysym(self) -> None:
         p = run_guard(bash_call("vncdo --timeout 10 -s host::5900 key Down"))
         self.assertEqual(p.returncode, 2)
-        self.assertIn("lowercase", p.stderr)
+        self.assertIn("小文字", p.stderr)
 
     def test_deny_help_in_other_segment(self) -> None:
         # help フラグが vncdo と別の pipeline segment にある場合は免除しない

@@ -30,17 +30,17 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "chezmoi" / "dot_local" / "bin" / "executable_claude-model-note"
 
+NO_DEFAULT = "このセッションは Fable で動いています。"
 EVERY_SESSION = (
-    "This session runs on Fable, and new sessions default to it: the default model "
-    'in ~/.claude/settings.json is "{default}". To change the default, run '
-    "/model <name>. To switch one session only, press s on a model's row in "
-    "/model."
+    NO_DEFAULT + '~/.claude/settings.json の既定のモデルが "{default}" なので、'
+    "新しいセッションも Fable で始まります。"
+    "既定を変えるには、/model <name> を実行します。"
+    "1 つのセッションだけを切り替えるには、"
+    "/model の一覧でモデルの行を選び、s を押します。"
 )
 THIS_SESSION = (
-    "This session runs on Fable. The default model in ~/.claude/settings.json "
-    'is "{default}".'
+    NO_DEFAULT + '~/.claude/settings.json の既定のモデルは "{default}" です。'
 )
-NO_DEFAULT = "This session runs on Fable."
 ABSENT: Any = object()
 
 

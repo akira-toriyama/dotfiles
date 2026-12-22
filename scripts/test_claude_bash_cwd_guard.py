@@ -390,11 +390,11 @@ class DeniesARecordedStripAfterADrift(GuardCase):
         _, p, _ = self.run_guard(hook_input(GLYPH_C, GLYPH, tp))
         reason = json.loads(p.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
         x = f"{GLYPH}/internal/cli"
-        self.assertTrue(reason.startswith("Nothing ran."), reason)
-        self.assertIn(f"dropped the leading `cd {x} &&`", reason)
-        self.assertIn(f"moved the shell to {GLYPH},", reason)
-        self.assertIn(f"`cd '{x}' && …`", reason)
-        self.assertIn("never drops a quoted cd", reason)
+        self.assertTrue(reason.startswith("何も実行していません。"), reason)
+        self.assertIn(f"先頭の `cd {x} &&` を取り除きました", reason)
+        self.assertIn(f"shell を {GLYPH} に移した", reason)
+        self.assertIn(f"`cd '{x}' && …` の形で実行し直してください", reason)
+        self.assertIn("引用符で囲んだ cd は、harness が取り除きません", reason)
 
     def test_the_reissue_names_x_exactly_even_with_a_backslash(self) -> None:
         """A backslash in X survives single quotes, while inside double quotes
@@ -406,7 +406,7 @@ class DeniesARecordedStripAfterADrift(GuardCase):
         tp = self.write(jsonl(line))
         _, p, _ = self.run_guard(hook_input(GLYPH_C, GLYPH, tp))
         reason = json.loads(p.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
-        fix = reason.split("Re-issue it as `", 1)[1].split("`", 1)[0]
+        fix = reason.split("` の形で実行し直して", 1)[0].rsplit("`", 1)[1]
         self.assertEqual(fix, f"cd '{x}' && …")
         said = subprocess.run(
             ["bash", "-c", fix.replace("cd ", "printf %s ", 1).replace(" && …", "")],

@@ -59,7 +59,7 @@ refuse() {
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
-      permissionDecisionReason: ("Nothing ran. PIPESTATUS is bash, and this Bash tool runs zsh, where it expands to nothing. Write ${pipestatus[1]} for the first stage of the pipeline (lowercase, counted from 1) and ${pipestatus[-1]} for the last. Text that bash will run passes when zsh leaves it alone: in single quotes, behind \\$, or in a heredoc with a quoted delimiter (<<'"'EOF'"'). If this refusal is wrong, put CLAUDE_ALLOW_PIPESTATUS=1 in front of the command.")
+      permissionDecisionReason: ("何も実行していません。PIPESTATUS は bash の変数で、この Bash ツールが動かす zsh では空に展開されます。パイプラインの最初の段は ${pipestatus[1]}（小文字で、1 から数える）、最後の段は ${pipestatus[-1]} と書いてください。bash に渡す文字列は、zsh が展開しない書き方なら通ります: 単一引用符の中、\\$ の形、区切り語を引用符で囲んだヒアドキュメント（<<'"'EOF'"'）。この拒否が誤りなら、コマンドの前に CLAUDE_ALLOW_PIPESTATUS=1 を付けてください。")
     }
   }'
   exit 0

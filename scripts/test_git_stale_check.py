@@ -109,7 +109,7 @@ class GitStaleCheck(unittest.TestCase):
         p = self.run_check(self.repo)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("git-stale-check", p.stdout)
-        self.assertIn("2 commit(s) behind", p.stdout)
+        self.assertIn("origin/main より 2 commit 遅れています", p.stdout)
         self.assertIn("origin/main", p.stdout)
         self.assertIn("work", p.stdout, "the warning should name the repo")
 
@@ -118,8 +118,8 @@ class GitStaleCheck(unittest.TestCase):
         stderr に出すと agent 側には届かない（この script の存在理由が消える）。"""
         self.make_behind(1)
         p = self.run_check(self.repo)
-        self.assertIn("behind", p.stdout)
-        self.assertNotIn("behind", p.stderr)
+        self.assertIn("遅れています", p.stdout)
+        self.assertNotIn("遅れています", p.stderr)
 
     def test_silent_when_ahead_only(self) -> None:
         commit(self.repo, "local-only")
@@ -134,7 +134,7 @@ class GitStaleCheck(unittest.TestCase):
         before = self.stamp.read_text(encoding="utf-8")
         self.make_behind(1)
         p = self.run_check(self.repo)
-        self.assertIn("behind", p.stdout, "the local check still runs")
+        self.assertIn("遅れています", p.stdout, "the local check still runs")
         self.assertEqual(self.stamp.read_text(encoding="utf-8"), before)
 
     def test_silent_without_an_upstream(self) -> None:
