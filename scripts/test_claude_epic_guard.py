@@ -267,7 +267,7 @@ class DeniesInASubagent(unittest.TestCase):
         got = bash("furrow epic done e-1", agent="a1b2c3")
         self.assertEqual(got.decision, "deny")
         self.assertIn("furrow epic done e-1", got.reason)
-        self.assertIn("parent session", got.reason)
+        self.assertIn("親 session", got.reason)
 
     def test_a_subagent_on_a_scratch_board_passes(self) -> None:
         got = bash("furrow epic done e-1", agent="a1b2c3", store=SCRATCH)
@@ -312,7 +312,7 @@ class DeniesOutsideTheSandbox(unittest.TestCase):
     def test_a_subagent_gets_the_subagent_reason(self) -> None:
         got = bash("furrow epic done e-1", agent="a1b2c3", outside=True)
         self.assertEqual(got.decision, "deny")
-        self.assertIn("parent session", got.reason)
+        self.assertIn("親 session", got.reason)
 
     def test_a_hold_outranks_the_sandbox(self) -> None:
         got = bash(
@@ -1493,8 +1493,8 @@ class AsksBeforeAMoveIntoBin(unittest.TestCase):
         got = bash("furrow move t-1 bin", agent="a1b2c3")
         self.assertEqual(got.decision, "deny")
         self.assertIn("furrow move t-1 bin", got.reason)
-        self.assertIn("moving a task into bin", got.reason)
-        self.assertIn("parent session", got.reason)
+        self.assertIn("task を bin に移すこと", got.reason)
+        self.assertIn("親 session", got.reason)
 
     def test_a_scratch_board_passes(self) -> None:
         got = bash("furrow move t-1 bin", store=SCRATCH)

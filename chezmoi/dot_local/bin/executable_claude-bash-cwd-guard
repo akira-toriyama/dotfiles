@@ -259,7 +259,7 @@ jq -n --arg x "$x" --arg c "$cwd" --arg fix "cd '$x' && …" '{
   hookSpecificOutput: {
     hookEventName: "PreToolUse",
     permissionDecision: "deny",
-    permissionDecisionReason: ("Nothing ran. When this message was written, the harness dropped the leading `cd \($x) &&` from this call, because the shell was in \($x) at that moment. A sibling call has since moved the shell to \($c), so the command would have run there instead. Re-issue it as `\($fix)` — the harness never drops a quoted cd.")
+    permissionDecisionReason: ("何も実行していません。このメッセージが書かれたとき、shell は \($x) にいたので、harness がこの呼び出しの先頭の `cd \($x) &&` を取り除きました。その後、同じメッセージの別の呼び出しが shell を \($c) に移したため、このままではコマンドがそこで動きます。`\($fix)` の形で実行し直してください。引用符で囲んだ cd は、harness が取り除きません。")
   }
 }'
 exit 0

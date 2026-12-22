@@ -1074,9 +1074,9 @@ if [ -n "$held" ]; then
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
-      permissionDecisionReason: ("The epic cannot close yet: a repo of the epic holds the close back.\n\n"
+      permissionDecisionReason: ("epic はまだ閉じられません。epic の repo が close を止めています。\n\n"
         + $held + "\n\n"
-        + "Do what it says, then run the close again. Do not reach the close another way.")
+        + "上の指示のとおりにしてから、close をもう一度実行してください。別の方法で閉じてはいけません。")
     }
   }' 2>/dev/null
   exit 0
@@ -1090,15 +1090,14 @@ printf '%s' "$plan" | jq --arg agent "$agent" --arg outside "$outside" --argjson
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
-      permissionDecisionReason: ("Refused in a subagent: " + ($ops | map(.op) | join(" / ")) + "\n"
-        + "Switching the active epic, closing an epic and moving a task into bin are the "
-        + "human\u0027s decisions. "
-        + "They run only after the human approves the exact command in a dialog, and a "
-        + "subagent cannot receive that dialog. Do not reach the same write another way "
-        + "(a script, an alias, another binary). Return the request to the parent "
-        + "session with the ids and the reason; the parent applies to the human "
-        + "(projects CLAUDE.md, section 2). If this call does not run that command at all, the guard "
-        + "misread it: report that to the parent as well.")
+      permissionDecisionReason: ("subagent の中では実行できません: " + ($ops | map(.op) | join(" / ")) + "\n"
+        + "active epic の切り替え、epic の close、task を bin に移すことは、人間が決めます。"
+        + "人間がダイアログで、そのコマンドを承認した後にだけ実行できますが、"
+        + "subagent はそのダイアログを受け取れません。"
+        + "別の方法（スクリプト、alias、別のバイナリ）で同じ書き込みをしないでください。"
+        + "id と理由を添えて、親 session に依頼を返してください。人間への申請は親がします"
+        + "（projects の CLAUDE.md の 2 節）。"
+        + "この呼び出しがそのコマンドを実行しないなら、guard の読み違いです。それも親に報告してください。")
     }
   } elif $outside != "" then {
     hookSpecificOutput: {

@@ -43,6 +43,6 @@ fi
 behind=$(git rev-list --count 'HEAD..@{upstream}' 2>/dev/null) || exit 0
 case "$behind" in '' | 0) exit 0 ;; esac
 
-printf '⚠️  git-stale-check: %s is %s commit(s) behind %s — run: git pull --rebase\n' \
-  "${repo_root##*/}" "$behind" "$upstream"
+printf '⚠️  git-stale-check: %s は %s より %s commit 遅れています。git pull --rebase を実行してください。\n' \
+  "${repo_root##*/}" "$upstream" "$behind"
 exit 0

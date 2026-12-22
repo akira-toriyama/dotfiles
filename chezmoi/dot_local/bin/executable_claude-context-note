@@ -97,8 +97,8 @@ find "$dir" -type f -mtime +7 -delete 2>/dev/null
 
 jq -cn --argjson t "$tokens" --argjson limit "$limit" --argjson first "$first" '
   (if $limit % 1000000 == 0 then "\($limit / 1000000)M" else "\($limit / 1000 | floor)k" end) as $window
-  | "Your context is at \($t * 100 / $limit | floor)% (\($t / 1000 | floor)k of \($window) tokens), past the \($first)% line. At a clean break, consider handing the work over; if little is left, finish it here.\n"
-    + "To hand over, write in the task body where you stopped and what is left (projects CLAUDE.md, section 3)."
+  | "context の使用量が \($t * 100 / $limit | floor)%（\($window) トークンのうち \($t / 1000 | floor)k）で、目安の \($first)% を超えています。区切りのよいところで、作業の引き継ぎを検討してください。残りが少なければ、ここで終わらせてください。\n"
+    + "引き継ぐときは、どこで止まったかと、何が残っているかを task の本文に書きます（projects の CLAUDE.md の 3 節）。"
   | {hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: .}}
 '
 exit 0

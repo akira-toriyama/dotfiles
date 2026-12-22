@@ -65,11 +65,11 @@ pos='(^|[|;&{]|&&|\|\||\$\(|(^|[[:space:]])(do|then|else|time|!|timeout[[:space:
 if printf '%s' "$cmd" | grep -Eq "${pos}gh[[:space:]]+pr[[:space:]]+checks([[:space:]]|\$)" ||
   printf '%s' "$cmd" | grep -Eq "${pos}gh[[:space:]]+pr[[:space:]]+view([[:space:]][^|;&]*)?mergeStateStatus"; then
   {
-    echo "Use prq for a pull request's CI and merge state: \`prq <N> [-R owner/repo]\`, or"
-    echo "\`prq\` alone for the current branch. One line answers both, and the exit code"
-    echo "says what to do: 0 merge (after \`gh pr ready\` when \"draft\":true), 1 act on"
-    echo "\`blockers\`, 2 wait. To wait for CI use \`cifail wait\` with a deadline."
-    echo "Deliberate raw gh call: put CLAUDE_ALLOW_RAW_GH_PR=1 in front of it."
+    echo "pull request の CI と merge の状態は prq で読んでください: \`prq <N> [-R owner/repo]\`。"
+    echo "今の branch なら \`prq\` だけで読めます。1 行で両方が分かり、次にすることは exit code が示します:"
+    echo "0 は merge する（\"draft\":true なら、先に \`gh pr ready\`）、1 は \`blockers\` に対処する、2 は待つ。"
+    echo "CI を待つときは、\`cifail wait\` に期限を付けて使います。"
+    echo "意図して gh を直接呼ぶなら、コマンドの前に CLAUDE_ALLOW_RAW_GH_PR=1 を付けてください。"
   } >&2
   exit 2
 fi

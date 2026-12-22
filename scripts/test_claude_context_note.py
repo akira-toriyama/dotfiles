@@ -38,11 +38,12 @@ SCRIPT = ROOT / "chezmoi" / "dot_local" / "bin" / "executable_claude-context-not
 
 def note(pct: int, k: int) -> str:
     return (
-        f"Your context is at {pct}% ({k}k of 1M tokens), past the 20% line. "
-        "At a clean break, consider handing the work over; if little is left, "
-        "finish it here.\n"
-        "To hand over, write in the task body where you stopped and what is "
-        "left (projects CLAUDE.md, section 3)."
+        f"context の使用量が {pct}%（1M トークンのうち {k}k）で、"
+        "目安の 20% を超えています。"
+        "区切りのよいところで、作業の引き継ぎを検討してください。"
+        "残りが少なければ、ここで終わらせてください。\n"
+        "引き継ぐときは、どこで止まったかと、何が残っているかを "
+        "task の本文に書きます（projects の CLAUDE.md の 3 節）。"
     )
 
 
