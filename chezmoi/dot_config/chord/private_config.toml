@@ -333,7 +333,7 @@ action-keys = "return"
 [[bindings]]
 name = "space-right + facet tree"
 input = "ctrl + fn - right"
-action-shell = "facet --view tree --loading 5000"
+action-shell = "facet view --open tree --loading 5000"
 action-keys = "ctrl + fn - right"
 
 # doc: Move a space left and show the facet tree (ctrl+←)
@@ -341,7 +341,7 @@ action-keys = "ctrl + fn - right"
 [[bindings]]
 name = "space-left + facet tree"
 input = "ctrl + fn - left"
-action-shell = "facet --view tree --loading 5000"
+action-shell = "facet view --open tree --loading 5000"
 action-keys = "ctrl + fn - left"
 
 

@@ -428,14 +428,14 @@ in
     (sourceBuiltCLI { name = "glyph"; })
 
     # facet: source-build wrapper for the facet CLI client (the same binary the
-    # Facet.app server ships; `facet --view tree` etc. talk DNC to the running
+    # Facet.app server ships; `facet view --open tree` etc. talk DNC to the running
     # app). Swift, not Go, so it does not ride sourceBuiltCLI:
     # ・execs IN-PLACE from $src/.build/release — never copies the bare binary
     #   to a cache: SwiftPM resource bundles (sill_ThemeKit.bundle …) must sit
     #   next to the executable or the first badge glyph fatalErrors (the t-d4hp
     #   failure class). run.sh builds the same config, so the two stay in step.
-    # ・find -newer keeps the no-change path at ~ms — chord fires `facet --view
-    #   tree --loading` on a hotkey BEFORE a Space switch, so wrapper latency
+    # ・find -newer keeps the no-change path at ~ms — chord fires `facet view
+    #   --open tree --loading` on a hotkey BEFORE a Space switch, so wrapper latency
     #   is user-visible; swift only runs when Sources/Package.* changed. The
     #   -newer reference is a wrapper-owned stamp, NOT the binary: SwiftPM
     #   leaves the product's mtime untouched on a no-op build (unlike
