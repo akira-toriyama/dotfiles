@@ -1,6 +1,8 @@
 { pkgs, ... }:
 
 let
+  proseLint = import ../packages/prose-lint.nix { inherit pkgs; };
+
   # sourceBuiltCLI: 自作 Go CLI を「呼ぶたびに source から最新ビルド」する wrapper。
   # brew/go install のスナップショットは stale 化するので、clone の `main` が動いたら
   # そのコミットを `git archive` で取り出して build（~/.cache へ）し、exec する。
@@ -208,6 +210,10 @@ in
     typos      # 散文・コード中の typo 検出
     lychee     # リンク切れ検査（PR は --offline、外部 URL は nightly）
     gitleaks   # commit 済みの秘密検出
+    # The two that the Claude Code hook claude-prose-lint runs on a Markdown file
+    # right after a Write or Edit. While either is missing, the hook skips it.
+    proseLint.vale     # English prose
+    proseLint.textlint # Japanese sentences, with the preset that .github/textlint.yml names
     # ruff / mypy はここに置かない: lint スイートの外で単独に叩く用途が無く、
     # devShells.lint の供給で足りている（brew にも入っていない）。
 

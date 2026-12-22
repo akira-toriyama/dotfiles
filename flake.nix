@@ -134,7 +134,9 @@
       # home.packages に足さずに済むのはこの隔離のおかげ。
       # python313 を明示するのは、mypy の伝播依存で漏れてくる python が 3.14 で、
       # 「既定は Python 3.13」の方針と食い違うため（暗黙 leak に乗らない）。
-      devShells = forLintSystems (pkgs: {
+      devShells = forLintSystems (pkgs: let
+        proseLint = import ./home/packages/prose-lint.nix { inherit pkgs; };
+      in {
         lint = pkgs.mkShellNoCC {
           packages = [
             pkgs.python313
@@ -155,6 +157,10 @@
             # CI に jq が無いと、テストは「素通し経路だけ通って緑」になり、肝心の
             # 生成ロジック（permission allowlist を作る側）を一度も見ない。
             pkgs.jq
+            # test_claude_prose_lint.py runs the hook with the real tools.
+            pkgs.yq-go
+            proseLint.vale
+            proseLint.textlint
           ];
         };
       });

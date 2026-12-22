@@ -42,6 +42,7 @@ PIPESTATUS_GUARD = "$HOME/.local/bin/claude-pipestatus-guard"
 PR_STATE_GUARD = "$HOME/.local/bin/claude-pr-state-guard"
 MODEL_NOTE = "$HOME/.local/bin/claude-model-note"
 PR_BODY_GUARD = "$HOME/.local/bin/claude-pr-body-guard"
+PROSE_LINT = "$HOME/.local/bin/claude-prose-lint"
 WO_DELETE_ALLOW = "Bash(git-wo-delete:*)"
 FURROW_STATE_DIR = "~/.local/state/furrow"
 REF_DELETE_ASKS = [
@@ -303,12 +304,22 @@ class Seeds(unittest.TestCase):
         )
 
     def test_it_adds_the_context_note_on_every_tool_call(self) -> None:
-        """The only PostToolUse hook. No matcher, so every tool call measures
-        the context; the hook itself is silent in a subagent."""
+        """No matcher, so every tool call measures the context; the hook itself
+        is silent in a subagent."""
         got = json.loads(run("{}").stdout)
-        self.assertEqual(
+        self.assertIn(
+            {"hooks": [{"type": "command", "command": CONTEXT_NOTE, "timeout": 10}]},
             got["hooks"]["PostToolUse"],
-            [{"hooks": [{"type": "command", "command": CONTEXT_NOTE, "timeout": 10}]}],
+        )
+
+    def test_it_lints_prose_after_a_file_is_written(self) -> None:
+        got = json.loads(run("{}").stdout)
+        self.assertIn(
+            {
+                "matcher": "Edit|Write|MultiEdit",
+                "hooks": [{"type": "command", "command": PROSE_LINT, "timeout": 20}],
+            },
+            got["hooks"]["PostToolUse"],
         )
 
     def test_a_remote_ref_deletion_is_allowed_only_through_git_wo_delete(self) -> None:
@@ -571,6 +582,7 @@ class Idempotent(unittest.TestCase):
         self.assertEqual(commands(got, "PreToolUse").count(EPIC_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(PIPESTATUS_GUARD), 1)
         self.assertEqual(commands(got, "PostToolUse").count(CONTEXT_NOTE), 1)
+        self.assertEqual(commands(got, "PostToolUse").count(PROSE_LINT), 1)
 
     def test_allow_entries_are_not_duplicated(self) -> None:
         permissions = json.loads(run(run("{}").stdout).stdout)["permissions"]
