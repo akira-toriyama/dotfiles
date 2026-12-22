@@ -24,7 +24,7 @@ side and fires actions. The daemon is [akira-toriyama/chord](https://github.com/
   same vendor-HID report as v-keys). Which slot is the left / right half has not been
   measured, so the alert names the slot.
 - [chezmoi/run_onchange_after_chord-validate.sh.tmpl](../chezmoi/run_onchange_after_chord-validate.sh.tmpl):
-  a validation gate that runs `chord --validate` after `chezmoi apply`. It runs only
+  a validation gate that runs `chord config --validate` after `chezmoi apply`. It runs only
   when chord is present, and returns exit 1 on failure (a no-op on fresh bootstrap or
   on CI Linux). This is the only script that keeps a `.tmpl` (it embeds the hash of the
   chord config via `{{ include ... | sha256sum }}` to use as the re-run trigger on change).
@@ -38,11 +38,11 @@ side and fires actions. The daemon is [akira-toriyama/chord](https://github.com/
 
 ```sh
 $EDITOR ~/.config/chord/config.toml         # edit directly (same workflow as eventfx etc.)
-chord --validate                            # sanity check (optional)
+chord config --validate                     # sanity check (optional)
 chezmoi re-add ~/.config/chord/config.toml  # re-add live file → source
 ```
 
-chord auto-reloads via vnode watching, so an explicit `chord --reload` is unnecessary.
+chord auto-reloads via vnode watching, so an explicit `chord daemon --reload` is unnecessary.
 To change a modifier set, rewrite a single line in the `[input-aliases]` table; the
 binding side (`input = "$ULTRA_LL - c"`) can be left untouched.
 
@@ -129,11 +129,11 @@ Implemented with `[[fallbacks]]` + the `*` wildcard from chord v0.2.0 PR5 (the
 First-pass triage when "a binding does not work":
 
 ```sh
-chord --doctor                                          # Accessibility permission / config / daemon running state
-chord --validate --strict ~/.config/chord/config.toml   # check for drops / warnings
-tail -f /tmp/chord.log                                  # runtime log (chord's default output path)
-chord --debug                                           # verbose foreground start (stop an existing daemon first with --quit)
-chord --list                                            # list of bindings the daemon currently interprets (text / --json)
+chord query --status               # the running daemon: Accessibility grant / paused / version
+chord config --validate --strict   # check for drops / warnings
+tail -f /tmp/chord.log             # runtime log (chord's default output path)
+chord daemon --watch               # live trace of each event the daemon sees (Ctrl-C to exit)
+chord config --show                # list of bindings parsed from the config (text / --json)
 ```
 
 To inspect the config contents themselves, see `~/.config/chord/config.toml` (the

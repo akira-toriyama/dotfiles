@@ -1,0 +1,12 @@
+# actionlint config for this repo's workflows; `scripts/lint` and the actionlint job
+# both discover it at this path.
+#
+# `uses: $/<path>` is GitHub's self-repository reference:
+# https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows
+# zizmor requires it, and actionlint 1.7.12 (the version in flake.lock) rejects it. The
+# actionlint job ignores the same message, in the reusable workflow it calls. Remove
+# this file when the actionlint in flake.lock accepts the form.
+paths:
+  .github/workflows/ci.yml:
+    ignore:
+      - 'reusable workflow call "\$/[^"]*" at "uses" is not following the format'
