@@ -1,2 +1,7 @@
 Host *
 	IdentityAgent "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+
+# GitHub closes a connection that stays idle while a long pre-push hook runs, and
+# the push then fails with exit 141 after every check has passed.
+Host github.com
+	ServerAliveInterval 30
