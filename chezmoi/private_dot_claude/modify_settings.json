@@ -93,6 +93,10 @@
 #      however it was started, and replaces a value exported in the shell
 #      (code.claude.com/docs/en/env-vars). Only if absent, so a value that a
 #      person writes in the live file survives.
+#  31. PostToolUse hook: claude-prose-lint runs Vale and textlint on the
+#      Markdown file that a Write or Edit changed, and hands the findings
+#      back. Timeout 20 s: the largest document for Claude in the fleet
+#      (82 KB) took 2.0 s, almost all of it textlint (2026-12-22).
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
@@ -127,6 +131,8 @@ cmd_prstate='$HOME/.local/bin/claude-pr-state-guard'
 cmd_modelnote='$HOME/.local/bin/claude-model-note'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
 cmd_prbody='$HOME/.local/bin/claude-pr-body-guard'
+# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
+cmd_proselint='$HOME/.local/bin/claude-prose-lint'
 
 input=$(cat)
 [ -n "$input" ] || input='{}'
@@ -144,7 +150,7 @@ if ! command -v jq >/dev/null 2>&1 || ! printf '%s' "$input" | jq -e . >/dev/nul
   exit 0
 fi
 
-out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" --arg prbody "$cmd_prbody" --arg modelnote "$cmd_modelnote" --arg boards "$boards" '
+out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" --arg prbody "$cmd_prbody" --arg modelnote "$cmd_modelnote" --arg proselint "$cmd_proselint" --arg boards "$boards" '
   def hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $cmd);
   def fanout_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $fanout);
   def vnc_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $vnc);
@@ -156,6 +162,7 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
   def prstate_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $prstate);
   def modelnote_hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $modelnote);
   def prbody_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $prbody);
+  def proselint_hook_present: [ (.hooks.PostToolUse // [])[]?.hooks[]?.command ] | any(. == $proselint);
 
   def retired: [ "$HOME/.local/bin/claude-work-report-check"
                , "$HOME/.local/bin/claude-projects-lint-note"
@@ -239,6 +246,12 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
           (.hooks //= {})
         | (.hooks.PostToolUse //= [])
         | (.hooks.PostToolUse += [ { hooks: [ { type: "command", command: $contextnote, timeout: 10 } ] } ])
+      end )
+  | ( if proselint_hook_present then .
+      else
+          (.hooks //= {})
+        | (.hooks.PostToolUse //= [])
+        | (.hooks.PostToolUse += [ { matcher: "Edit|Write|MultiEdit", hooks: [ { type: "command", command: $proselint, timeout: 20 } ] } ])
       end )
   | ( if pipestatus_hook_present then .
       else

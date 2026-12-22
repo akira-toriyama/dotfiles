@@ -47,8 +47,9 @@ dotfiles/                       # flake and chezmoi source live in one repo
 │   └── modules/                #   homebrew.nix / defaults.nix / power.nix /
 │                               #   launchd-drift.nix / zmk-log.nix
 ├── home/                       # home-manager
-│   └── modules/                #   zsh.nix / git.nix / packages.nix / mise.nix /
-│                               #   chezmoi.nix / furrow.nix / tmux.nix
+│   ├── modules/                #   zsh.nix / git.nix / packages.nix / mise.nix /
+│   │                           #   chezmoi.nix / furrow.nix / tmux.nix
+│   └── packages/               #   prose-lint.nix (shared by packages.nix and devShells.lint)
 ├── chezmoi/                    # ★ chezmoi source root (what .chezmoiroot points to)
 │   ├── .chezmoiignore  .chezmoiversion
 │   ├── dot_config/{chord,facet,halo,wand}/...  # app-owned raw config

@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# claude-prose-lint — Claude Code PostToolUse hook: run Vale and textlint on the
+# Markdown file that a Write or Edit just changed, and hand the findings back.
+#
+# WHY: both run in CI, where a finding turns a check red after the push. The
+# user chose a hook over a line in CLAUDE.md that asks for a run before the push
+# (2026-12-15). The rules, their reasons and the files each tool reads:
+# docs/prose-lint.md in akira-toriyama/.github.
+#
+# It gives the verdict CI would give on that file, so it reads what CI reads:
+#   Vale      the repo's .vale.ini, whose IgnoredPaths leaves out the documents
+#             for Claude
+#   textlint  the repo's .github/textlint.yml, on the files that the caller
+#             .github/workflows/textlint.yml names in `files`, or on the
+#             reusable's default (`text_specs` below repeats it)
+# A repo without the one or the other is not checked by that tool. A file that
+# git ignores is not checked: CI never sees it.
+#
+# Only in a repo whose origin is under akira-toriyama. Another owner's .vale.ini
+# may name styles that are not downloaded here, and a textlint config names
+# JavaScript to load, which would run outside the Bash sandbox.
+#
+# Both tools run from the root of the repo with a relative path, as in CI: a
+# worktree of Claude Code sits under .claude/, which IgnoredPaths and the
+# textlint patterns both name.
+#
+# Not covered: a file that a Bash command writes, and a cloud session, which has
+# no dotfiles hooks. CI catches both.
+#
+# Output: {"decision":"block","reason":…} when there is a finding, or when a
+# tool ran and could not check the file (front matter that is not YAML, for
+# one); nothing otherwise. After the tool has run, "block" undoes nothing: it
+# puts the reason beside the tool result
+# (code.claude.com/docs/en/hooks#posttooluse-decision-control). The columns are
+# left out because the textlint here and the one in CI count them differently
+# (home/packages/prose-lint.nix).
+#
+# Fail-open: no jq, unparseable stdin, no such file, no git repo → print
+# nothing, exit 0. A tool that is not on PATH is skipped without a word, as it
+# is between a `chezmoi apply` and the `darwin-rebuild switch` that installs it.
+#
+# Owned by dotfiles (chezmoi → ~/.local/bin/claude-prose-lint). Wired from
+# ~/.claude/settings.json hooks.PostToolUse by modify_settings.json (item 31).
+# Tests: scripts/test_claude_prose_lint.py (unittest, CI).
+set -u
+
+max_shown=20
+# A pathspec per line: the default of `files` in the hub's textlint.yml.
+text_specs=':(glob)**/CLAUDE.md
+:(glob)**/.claude/**/*.md
+:(glob)**/private_dot_claude/**/*.md'
+
+command -v jq >/dev/null 2>&1 || exit 0
+
+file=$(jq -r '
+  select(.tool_name == "Write" or .tool_name == "Edit" or .tool_name == "MultiEdit")
+  | .tool_input.file_path | strings
+' 2>/dev/null) || exit 0
+case $file in
+/*.md) ;;
+*) exit 0 ;;
+esac
+[ -f "$file" ] || exit 0
+
+# pwd -P: git prints the physical path of the root, and Claude Code's memory
+# directory is a symlink into the claude-memory checkout.
+dir=$(cd "$(dirname "$file")" 2>/dev/null && pwd -P) || exit 0
+root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || exit 0
+rel=$dir/$(basename "$file")
+rel=${rel#"$root"/}
+
+[ -f "$root/.vale.ini" ] || [ -f "$root/.github/textlint.yml" ] || exit 0
+case $(git -C "$root" remote get-url origin 2>/dev/null) in
+*[:/]akira-toriyama/*) ;;
+*) exit 0 ;;
+esac
+git -C "$root" check-ignore -q -- "$rel" 2>/dev/null && exit 0
+cd "$root" || exit 0
+
+vale='[]'
+textlint='[]'
+broken=
+
+if [ -f .vale.ini ] && command -v vale >/dev/null 2>&1; then
+  out=$(vale --no-global --output=JSON "$rel" 2>/dev/null)
+  # 1 means findings. Above it Vale could not lint: stdout is `{}`, and stderr
+  # is a JSON object with the reason.
+  if [ $? -gt 1 ]; then
+    why=$(vale --no-global --output=JSON "$rel" 2>&1 >/dev/null)
+    text=$(printf '%s' "$why" | jq -r '.Text // empty' 2>/dev/null)
+    broken="Vale: ${text:-$why}"
+  else
+    vale=$(printf '%s' "$out" | jq -c '
+      [.[][] | {line: .Line, rule: .Check, msg: .Message}]' 2>/dev/null)
+  fi
+fi
+
+# Is $rel one of the files that CI gives to textlint?
+textlint_reads() {
+  local files spec specs=()
+  if command -v yq >/dev/null 2>&1; then
+    files=$(yq -r '.jobs.textlint.with.files // ""' .github/workflows/textlint.yml 2>/dev/null)
+  fi
+  while IFS= read -r spec; do
+    [ -n "$spec" ] && specs+=("$spec")
+  done <<<"${files:-$text_specs}"
+  git -c core.quotePath=false ls-files --cached --others --exclude-standard -- "${specs[@]}" 2>/dev/null |
+    grep -Fxq -- "$rel"
+}
+
+if [ -f .github/textlint.yml ] && command -v textlint >/dev/null 2>&1 && textlint_reads; then
+  out=$(textlint --config .github/textlint.yml --format json "$rel" 2>/dev/null)
+  # textlint exits 1 for a finding and for a config it cannot use, so the shape
+  # of stdout tells the two apart. A message can run over several lines, and
+  # the first one holds the finding.
+  if ! textlint=$(printf '%s' "$out" | jq -ce '
+    [.[].messages[] | {line, rule: .ruleId, msg: (.message | split("\n")[0])}]' 2>/dev/null); then
+    textlint='[]'
+    why=$(textlint --config .github/textlint.yml --format json "$rel" 2>&1 | grep -v '^[[:space:]]*$' | head -n 3)
+    broken="${broken:+$broken
+}textlint: $why"
+  fi
+fi
+
+jq -cn --arg file "$rel" --arg broken "$broken" --argjson max "$max_shown" \
+  --argjson vale "${vale:-[]}" --argjson textlint "${textlint:-[]}" '
+  ($vale + $textlint) as $all
+  | ( $all | group_by([.rule, .msg])
+      | map({lines: (map(.line) | unique), rule: .[0].rule, msg: .[0].msg})
+      | sort_by(.lines) ) as $groups
+  | [ ( if ($all | length) > 0 then
+          "\($file) に、CI を赤にする指摘が \($all | length) 件あります。push する前に直してください。",
+          ( $groups[:$max][] | "- \(.lines | map(tostring) | join(", ")) 行目 [\(.rule)] \(.msg)" ),
+          ( if ($groups | length) > $max then "- ほかに \(($groups | length) - $max) 種類" else empty end )
+        else empty end ),
+      ( if $broken != "" then
+          "\($file) を検査できませんでした。原因がこのファイルにあれば、直してください。\n\($broken)"
+        else empty end ) ]
+  | select(length > 0)
+  | {decision: "block", reason: join("\n")}
+'
+exit 0
