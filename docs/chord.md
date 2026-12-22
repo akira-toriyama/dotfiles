@@ -25,8 +25,9 @@ side and fires actions. The daemon is [akira-toriyama/chord](https://github.com/
   measured, so the alert names the slot.
 - [chezmoi/run_onchange_after_chord-validate.sh.tmpl](../chezmoi/run_onchange_after_chord-validate.sh.tmpl):
   a validation gate that runs `chord config --validate` after `chezmoi apply`. It runs only
-  when chord is present, and returns exit 1 on failure (a no-op on fresh bootstrap or
-  on CI Linux). This is the only script that keeps a `.tmpl` (it embeds the hash of the
+  when chord is present, and returns exit 1 on failure. It is a no-op where chord cannot
+  run: on CI Linux there is no `chord`, and on a fresh bootstrap the wrapper exits 127
+  because chord's clone does not exist yet. This is the only script that keeps a `.tmpl` (it embeds the hash of the
   chord config via `{{ include ... | sha256sum }}` to use as the re-run trigger on change).
 - [scripts/gen-chord-doc.py](../scripts/gen-chord-doc.py):
   generates the shortcut table in this document from the `# doc:` comments in the config
@@ -52,19 +53,17 @@ binding side (`input = "$ULTRA_LL - c"`) can be left untouched.
 brew install akira-toriyama/tap/chord
 ```
 
-This installs the CLI plus the `Chord.app` bundled with the Formula. The first launch
+This installs the CLI plus the `Chord.app` bundled with the Formula. Homebrew's
+`/opt/homebrew/bin/chord` comes before the wrapper described below on PATH, so the CLI and
+the daemon stay the same version. The first launch
 (`open -a Chord`) brings up the permission dialog for
 **System Settings → Privacy & Security → Accessibility**.
 Tap: <https://github.com/akira-toriyama/homebrew-tap>.
 
-To install from source (development / early verification):
-
-```sh
-git clone https://github.com/akira-toriyama/chord
-cd chord
-swift build -c release
-./scripts/install-cli.sh        # symlink into ~/.local/bin/chord
-```
+Without the Formula, the `chord` command is the wrapper in
+[home/modules/packages.nix](../home/modules/packages.nix) (`sourceBuiltCLI`), which builds
+`origin/main` of the clone. It is the CLI only. The daemon is a `Chord.app` that chord's
+`./package.sh` builds from its clone, and it changes only when that bundle is built again.
 
 ## Shortcut list
 
