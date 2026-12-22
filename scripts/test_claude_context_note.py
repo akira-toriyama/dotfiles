@@ -3,13 +3,16 @@
 What is pinned:
   1. the measure: the newest main-loop assistant record's usage, the sum of
      input_tokens, cache_read_input_tokens and cache_creation_input_tokens
-  2. the lines: a lead, or a session without a team, gets its exact note at
-     200,000 tokens, and a pane teammate gets its own at 300,000; one token
-     less is silent. The role is the record's agentName, whatever agent_type
-     the hook input has
-  3. one note per crossing: silent above the line until a drop (a compaction)
-     and a new crossing, which gives a teammate a different note; sessions
-     are independent; parallel calls fire one note between them
+  2. the lines: a lead, or a session without a team, gets its exact note to
+     write at 200,000 tokens and its exact note to ask for a replacement at
+     300,000, and a pane teammate gets its own at 300,000; one token less is
+     silent. The role is the record's agentName, whatever agent_type the hook
+     input has
+  3. one note per crossing: silent above a line until a drop below the role's
+     first line (a compaction) and a new crossing, which gives a teammate a
+     different note; a lead that passes both lines at once gets the second
+     note alone; sessions are independent; parallel calls fire one note
+     between them
   4. what does not count: a subagent's call (agent_id), sidechain records,
      zero-usage records, records older than the last 2 MiB
   5. fail-open: no jq, empty or invalid stdin, no transcript, no usage, a
@@ -42,9 +45,20 @@ def lead_note(man: int, share: int) -> str:
         f"この会話の context が {man} 万トークンです"
         f"（自動要約が始まる約 36.7 万の {share} 割）。"
         "20 万を超えた会話は、1 時間ほど発言が無いと自動で要約されます。"
-        "会話だけにある決定と残りを、epic か task の本文に書いてください。\n"
-        "交代するなら、teammate が全員返ってきた区切りで、人間に申請します"
-        "（agent-teams の skill の「lead: 交代する」）。"
+        "会話だけにある決定と残りを、epic か task の本文に書き、"
+        "そのまま作業を続けてください。"
+    )
+
+
+def lead_replace_note(man: int, share: int) -> str:
+    return (
+        f"この会話の context が {man} 万トークンです"
+        f"（自動要約が始まる約 36.7 万の {share} 割）。"
+        "30 万を超えたので、lead の交代を人間に申請してください。\n"
+        "新しい teammate は起こしません。"
+        "動いている teammate がいなければこの turn で、"
+        "いれば全員が返ってきた turn で、"
+        "agent-teams の skill の「lead: 交代する」の手順で申請します。"
     )
 
 
@@ -194,6 +208,11 @@ class Lines(Hook):
         self.assertSilent(self.at(199_999))
         self.assertFired(self.at(200_000), lead_note(20, 5))
 
+    def test_a_lead_is_told_to_ask_for_its_replacement_at_300k(self) -> None:
+        self.assertFired(self.at(210_000), lead_note(21, 5))
+        self.assertSilent(self.at(299_999))
+        self.assertFired(self.at(300_000), lead_replace_note(30, 8))
+
     def test_a_pane_teammate_is_told_at_300k(self) -> None:
         self.assertSilent(self.at(200_000, agent="t-1-impl"))
         self.assertSilent(self.at(299_999, agent="t-1-impl"))
@@ -207,21 +226,34 @@ class Lines(Hook):
         self.assertFired(self.run_hook(stdin), lead_note(20, 5))
 
     def test_a_jump_past_the_compaction_point_still_fires(self) -> None:
-        self.assertFired(self.at(376_000), lead_note(37, 10))
+        self.assertFired(self.at(376_000), lead_replace_note(37, 10))
 
 
 class Crossings(Hook):
-    def test_one_note_above_the_line(self) -> None:
+    def test_one_note_above_each_line_of_a_lead(self) -> None:
         self.assertFired(self.at(210_000), lead_note(21, 5))
-        for read in (220_000, 250_000, 300_000, 366_000):
+        for read in (220_000, 250_000, 299_999):
+            self.assertSilent(self.at(read))
+        self.assertFired(self.at(310_000), lead_replace_note(31, 8))
+        for read in (320_000, 366_000):
             self.assertSilent(self.at(read))
 
-    def test_a_lead_gets_the_same_note_after_a_compaction(self) -> None:
-        self.assertFired(self.at(360_000), lead_note(36, 9))
-        self.assertSilent(self.at(110_000))
-        self.assertSilent(self.at(199_999))
-        self.assertFired(self.at(205_000), lead_note(20, 5))
+    def test_a_lead_that_passes_both_lines_at_once_gets_one_note(self) -> None:
+        self.assertFired(self.at(310_000), lead_replace_note(31, 8))
+        self.assertSilent(self.at(320_000))
+
+    def test_a_lead_gets_the_same_notes_after_a_compaction(self) -> None:
+        for _ in range(3):
+            self.assertFired(self.at(205_000), lead_note(20, 5))
+            self.assertFired(self.at(301_000), lead_replace_note(30, 8))
+            self.assertSilent(self.at(360_000))
+            self.assertSilent(self.at(110_000))
+
+    def test_a_lead_is_not_asked_again_without_a_compaction(self) -> None:
+        """A drop that stays above the first line is no compaction."""
+        self.assertFired(self.at(301_000), lead_replace_note(30, 8))
         self.assertSilent(self.at(250_000))
+        self.assertSilent(self.at(302_000))
 
     def test_a_teammate_gets_another_note_after_a_compaction(self) -> None:
         me = "t-1-impl"
@@ -241,7 +273,13 @@ class Crossings(Hook):
     def test_parallel_calls_fire_one_note(self) -> None:
         """Every stdin is written before any output is read, so the hooks run
         at once, as for parallel tool calls."""
-        self.write(assistant(213_000))
+        for read in (213_000, 313_000):
+            with self.subTest(read=read):
+                self.write(assistant(read))
+                outs = self.run_at_once(16, self.payload(f"s-{read}"))
+                self.assertEqual(len([o for o in outs if o]), 1, outs)
+
+    def run_at_once(self, count: int, stdin: str) -> list[str]:
         env = {"PATH": self.path, "HOME": str(self.home)}
         procs = [
             subprocess.Popen(
@@ -252,19 +290,19 @@ class Crossings(Hook):
                 encoding="utf-8",
                 env=env,
             )
-            for _ in range(16)
+            for _ in range(count)
         ]
         for p in procs:
             assert p.stdin is not None
-            p.stdin.write(self.payload())
+            p.stdin.write(stdin)
             p.stdin.close()
         outs = []
         for p in procs:
             assert p.stdout is not None
             with p.stdout:
                 outs.append(p.stdout.read())
-        self.assertEqual([p.wait() for p in procs], [0] * 16)
-        self.assertEqual(len([o for o in outs if o]), 1, outs)
+        self.assertEqual([p.wait() for p in procs], [0] * count)
+        return outs
 
 
 class DoesNotCount(Hook):
@@ -325,6 +363,7 @@ class FailOpen(Hook):
         self.write(assistant(213_000))
         self.assertSilent(self.run_hook())
         self.assertSilent(self.run_hook())
+        self.assertSilent(self.at(313_000))
 
 
 class Upkeep(Hook):
