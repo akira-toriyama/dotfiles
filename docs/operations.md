@@ -384,16 +384,23 @@ cd "$BUILD"
 ./scripts/install-launchagent.sh
 
 # 3. Check the running daemon: "version" is the build's, "ax_granted" is true
-chord query --status
+/Applications/Chord.app/Contents/MacOS/chord query --status
 ```
 
-- **Run `setup-signing-cert.sh` before `package.sh`.** It makes `package.sh` sign with the `chord-dev` identity, which
-  keeps the Accessibility grant across builds. Without it, `package.sh` signs ad-hoc and macOS asks for the grant again.
+- **Run `setup-signing-cert.sh` before `package.sh`.** It makes `package.sh` sign with the `chord-dev` identity, and
+  macOS ties the Accessibility grant to that identity. Without it, `package.sh` signs ad-hoc, the grant is lost, and
+  the daemon exits with 1 until you grant it again.
+- `setup-signing-cert.sh` needs the login password when `codesign` cannot use the `chord-dev` key yet. It then has to
+  run in a terminal, and stops with exit 1 anywhere else.
 - **`install-launchagent.sh` stops with exit 2 when the tap's chord is installed too**, because two daemons would compete
   for the event tap. Its message gives the commands that remove the tap's chord.
 - To go back to the tap's release, run `./scripts/uninstall-launchagent.sh --purge` in the export. If
   `readlink "$(which chord)"` prints a path in `/Applications/Chord.app`, delete that link. Then follow
   [Install in chord's README](https://github.com/akira-toriyama/chord#install).
+
+Measured on 2026-12-22 in a Tart VM (macOS 26.5, chord 5.0.0), except what a new build does to an existing grant: the VM
+had none. Two different builds signed with `chord-dev` had the same designated requirement, and an ad-hoc build had one that
+names its own hash.
 
 ### 5.11 The pre-push hook (warn-only notice for a forgotten apply)
 
