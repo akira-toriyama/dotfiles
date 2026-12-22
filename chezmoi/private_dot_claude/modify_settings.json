@@ -97,6 +97,14 @@
 #      Markdown file that a Write or Edit changed, and hands the findings
 #      back. Timeout 20 s: the largest document for Claude in the fleet
 #      (82 KB) took 2.0 s, almost all of it textlint (2026-12-22).
+#  32. remoteControlAtStartup true, only if absent: every interactive session
+#      connects to Remote Control when it starts, without `/remote-control`.
+#      Claude Code ignores a true in project and local settings, and honors
+#      a false there
+#      (code.claude.com/docs/en/remote-control#enable-remote-control-for-all-sessions).
+#      `/config` lists the key as "Enable Remote Control for all sessions".
+#      Its "off" stays off; its "default" clears the key, and the next apply
+#      seeds it again.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
@@ -281,9 +289,10 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
   | (.env.CLAUDE_CODE_SUBAGENT_MODEL //= "opus")
   | .teammateMode = "auto"
   | (.viewMode //= "focus")
-  # `has`, not `//=`, which reads a live false as absent: harmless for this
-  # seed of false, and wrong for the next boolean that is seeded true.
+  # `has`, not `//=`, which reads a live false as absent: harmless for the
+  # seed of false, and wrong for the seed of true.
   | ( if has("spinnerTipsEnabled") then . else .spinnerTipsEnabled = false end )
+  | ( if has("remoteControlAtStartup") then . else .remoteControlAtStartup = true end )
   | ( if (.sandbox | type) == "object" and (.sandbox.filesystem | type) == "object"
          and (.sandbox.filesystem.allowWrite | type) == "array"
          and any(.sandbox.filesystem.allowWrite[]; . == "~/.local/state/furrow")

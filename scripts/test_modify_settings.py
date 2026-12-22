@@ -444,6 +444,12 @@ class Seeds(unittest.TestCase):
                 self.assertEqual(got["viewMode"], "default")
                 self.assertIs(got["spinnerTipsEnabled"], tips)
 
+    def test_it_turns_remote_control_on_unless_the_live_file_says_off(self) -> None:
+        for given, want in (({}, True), ({"remoteControlAtStartup": False}, False)):
+            with self.subTest(given=given):
+                got = json.loads(run(json.dumps(given)).stdout)
+                self.assertIs(got["remoteControlAtStartup"], want)
+
 
 class Retires(unittest.TestCase):
     """A live settings.json keeps the handlers an earlier seed wrote. Once
