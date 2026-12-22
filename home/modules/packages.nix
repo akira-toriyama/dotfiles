@@ -93,7 +93,7 @@ let
   #
   # prelude: shell run first, before any exec, for what one tool alone needs.
   # build: shell that builds commit $rev of $src into "$bin" and "$bin.rev" (goBuild,
-  # swiftBuild below). It runs in a subshell with errexit on; exiting non-zero means
+  # swiftBuild above). It runs in a subshell with errexit on; exiting non-zero means
   # "not built".
   sourceBuiltCLI = { name, prelude ? "", build ? goBuild name }: pkgs.writeShellApplication {
     inherit name;

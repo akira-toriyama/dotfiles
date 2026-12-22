@@ -17,7 +17,7 @@
 
   # Homebrew の bin を login shell の PATH に載せる。
   # nix-darwin の set-environment が作る PATH には /opt/homebrew/bin が無く、
-  # chord 等が叩く `/bin/zsh -l -c` で brew 製コマンド (facet / rift-cli 等) が
+  # chord 等が叩く `/bin/zsh -l -c` で brew 製コマンド (terminal-notifier 等) が
   # command-not-found になる。hm-session-vars.sh 経由で全 shell に効かせる。
   # ~/.local/bin: 公式 native installer が入れる claude 本体の場所（自己更新もここを更新）。
   # home.sessionPath は double-quoted で書き出されるので $HOME は shell 展開される。
