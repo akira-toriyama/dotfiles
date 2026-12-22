@@ -45,7 +45,9 @@ CLAUDE.md の 4 節に従って、同じ task の次の review 役を起こす�
 1. 動いている teammate が 0 人になるのを待つ。lead が終わると、teammate も止まる。
 2. epic の本文の title の直後に、「lead の交代」の節を書く: 済んだこと、決まったこと、残り、次の一手、人間の答えを
    待っていること。この節は epic に 1 つだけで、名前を変えない。前の lead の節があれば、中身を置き換え、残したい
-   経過は「経過」の節に移す。
+   経過は「経過」の節に移す。書き込みは `furrow edit <epic> --body-file <path> --expect-updated <updated>` で行う。
+   `<updated>` は、本文を読んだときの `furrow show <epic> --json` の `updated`。手で編集した本文は、3 の
+   `furrow sync` では送られない。
 3. `furrow sync` で送り、人間に交代を申請する。次の lead に打つ 1 行を示す:
    `e-xxxx の lead を引き継いで続けて。epic の本文の「lead の交代」から読む`
 
