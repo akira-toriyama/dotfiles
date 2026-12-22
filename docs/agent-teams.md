@@ -356,9 +356,11 @@ A long conversation is compacted: Claude Code replaces it with a summary. The ho
 decisions and what is left into the epic or task body before that. The context sizes at which it asks are
 `lead_at` and `teammate_at` in the hook. They differ because a different compaction comes first for each role:
 a lead waits for the human and meets the idle one, and a teammate works on and meets the one near 367k tokens.
+At a second line, `lead_replace_at`, the hook tells a lead to ask the human for its replacement
+([why at 300k tokens](#why-a-lead-asks-for-its-replacement-at-300k-tokens)).
 
-Measured in this section means counted in this machine's transcripts of 2026-12-02 to 2026-12-22. The context
-is that of the last request before the compaction.
+Unless a subsection says otherwise, measured in this section means counted in this machine's transcripts of
+2026-12-02 to 2026-12-22. The context is that of the last request before the compaction.
 
 - **At work, a session compacts at about 367k tokens**
   ([docs](https://code.claude.com/docs/en/model-config#compaction-near-400k-on-a-1m-model)). On 2.1.353 to
@@ -383,6 +385,33 @@ is that of the last request before the compaction.
   ([docs](https://code.claude.com/docs/en/context-window#what-survives-compaction)), and an invoked skill comes
   back with at most its first 5,000 tokens
   ([docs](https://code.claude.com/docs/en/skills#skill-content-lifecycle)).
+
+### Why a lead asks for its replacement at 300k tokens
+
+The human replaces a lead before its context fills up, because the quality of the whole team's work depends on
+the lead. Accuracy and recall degrade as the token count grows, and the official page names no size at which
+that starts ([docs](https://platform.claude.com/docs/en/build-with-claude/context-windows)). The line is
+therefore a fixed number, which leaves the lead nothing to judge, and it is as late as the handover still
+fits before the compaction near 367k tokens.
+
+Measured in this subsection means counted in the transcripts of the leads of 2026-12-17 to 2026-12-23.
+
+- **A line at 200k tokens replaces a lead too early.** The five leads that took over an epic had 83k to 122k
+  tokens when they had read the handover (measured). That leaves them 78k to 117k tokens of work before 200k,
+  and 178k to 217k before 300k. Three leads that started their first teammate at 111k to 114k tokens had
+  started 5, 10 and 13 teammates when they reached 200k, and 8, 17 and 21 at 300k (measured).
+- **At 300k, the handover usually still fits.** From the note on, the lead starts no teammate, waits for the
+  running ones, and writes the handover. The turn in which a lead first asked for its replacement took 14k
+  tokens, the median of seven leads (measured). Leads reached 300k with teammates running 11 times, and 9 of those times
+  the handover would have ended before 367k. For a line at 250k it is 14 of 15 times, and at 320k 4 of 9.
+  These counts are estimates: they add up what the lead spent on those teammates and on the human, and leave
+  out the turns of the teammates that it went on to start.
+- **When the handover does not fit, the lead is compacted first.** It works on, and gets both notes again when
+  it crosses the lines again. In the two cases at 300k, 7 and 13 teammates were running.
+- **No sign of lower quality shows before 300k.** In each band of 50k tokens from 150k to 300k, 1.3% to 2.3%
+  of the leads' tool calls failed, and 4% to 6% of their messages used a word of correction or oversight. Above
+  300k it was 1.9% and 5% (22 leads, measured). Both are rough signs. Unverified: how the quality of a lead's
+  decisions changes with its context.
 
 ## How a team ends
 

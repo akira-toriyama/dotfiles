@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # claude-context-note — Claude Code PostToolUse hook: when the context of this
-# conversation crosses a line, add a note asking Claude to write what only the
-# conversation holds into the body of its epic or task. A pane teammate has the
-# line `teammate_at`; a lead, or a session without a team, has `lead_at`.
+# conversation crosses a line, add a note that says what to do. At `lead_at` a
+# lead, or a session without a team, is asked to write what only the
+# conversation holds into the body of its epic or task. At `lead_replace_at` it
+# is told to ask the human for its replacement. A pane teammate has one line,
+# `teammate_at`, with the request to write.
 #
-# Why the two lines differ, and what a compaction does to each role:
+# Why the lines are where they are, and what a compaction does to each role:
 # docs/agent-teams.md, "Context window and compaction". The lines are token
 # counts, not shares of a window, because no hook input tells where
 # auto-compaction runs: `context_window.context_window_size` is the model's
@@ -34,13 +36,19 @@
 # (measured 2026-12-11), so without the check they would get the main loop's
 # note.
 #
-# One note per crossing. A note fires when this run creates the marker
-# $HOME/.cache/claude-context-note/<session_id>.over. The create is exclusive
-# (set -C), so parallel tool calls fire one note between them. A context back
-# under the line renames the marker to <session_id>.again, so the next crossing
-# fires too, and a teammate then gets the text that calls the task too large.
-# A drop under a line stands for a compaction: 104 of the 105 drops below 200k
-# in this machine's transcripts followed one (2026-12-22).
+# One note per crossing. A note fires when this run creates its marker in
+# $HOME/.cache/claude-context-note: <session_id>.replace for the note at
+# `lead_replace_at`, <session_id>.over for the others. The create is exclusive
+# (set -C), so parallel tool calls fire one note between them. A context that
+# passes both lines of a lead at once gets only the note at `lead_replace_at`,
+# whose steps include the writing.
+# A context back under the role's first line removes .replace and renames .over
+# to <session_id>.again, so the next crossings fire too, and a teammate then
+# gets the text that calls the task too large. A drop under that line stands for
+# a compaction: 104 of the 105 drops below 200k in this machine's transcripts
+# followed one (2026-12-22). A lead that falls under `lead_replace_at` alone
+# keeps its markers: a human who declined is not asked again before a
+# compaction.
 # Markers older than 7 days are deleted when a note fires.
 #
 # Output: {"hookSpecificOutput":{"hookEventName":"PostToolUse",
@@ -57,6 +65,7 @@
 set -u
 
 lead_at=200000
+lead_replace_at=300000
 teammate_at=300000
 # "On `auto` at 400K, compaction runs at about 367K tokens"
 # (https://code.claude.com/docs/en/model-config#compaction-near-400k-on-a-1m-model,
@@ -97,24 +106,36 @@ at=$lead_at
 
 marker=$HOME/.cache/claude-context-note/$sid
 if [ "$tokens" -lt "$at" ]; then
+  [ -e "$marker.replace" ] && rm -f "$marker.replace" 2>/dev/null
   [ -e "$marker.over" ] && mv -f "$marker.over" "$marker.again" 2>/dev/null
   exit 0
 fi
-[ -e "$marker.over" ] && exit 0
+note=$role
+fired=$marker.over
+if [ "$role" = lead ] && [ "$tokens" -ge "$lead_replace_at" ]; then
+  note=lead-replace
+  fired=$marker.replace
+fi
+[ -e "$fired" ] && exit 0
 mkdir -p "${marker%/*}" 2>/dev/null || exit 0
-(set -C && : >"$marker.over") 2>/dev/null || exit 0
-[ -e "$marker.again" ] && [ "$role" = teammate ] && role=teammate-again
+(set -C && : >"$fired") 2>/dev/null || exit 0
+[ "$note" = lead-replace ] && { : >"$marker.over"; } 2>/dev/null
+[ -e "$marker.again" ] && [ "$role" = teammate ] && note=teammate-again
 find "${marker%/*}" -type f -mtime +7 -delete 2>/dev/null
 
-jq -cn --arg role "$role" --argjson t "$tokens" --argjson lead_at "$lead_at" --argjson compact_at "$compact_at" '
+jq -cn --arg note "$note" --argjson t "$tokens" --argjson lead_at "$lead_at" \
+  --argjson lead_replace_at "$lead_replace_at" --argjson compact_at "$compact_at" '
   def man: . / 10000 | floor;
   "\($compact_at / 1000 | round / 10) 万" as $limit
   | "\($t | man) 万トークン" as $context
   | "（自動要約が始まる約 \($limit)の \($t * 10 / $compact_at | floor) 割）" as $share
   | { "lead":
         ( "この会話の context が \($context)です\($share)。\($lead_at | man) 万を超えた会話は、1 時間ほど発言が無いと自動で要約されます。"
-        + "会話だけにある決定と残りを、epic か task の本文に書いてください。\n"
-        + "交代するなら、teammate が全員返ってきた区切りで、人間に申請します（agent-teams の skill の「lead: 交代する」）。" ),
+        + "会話だけにある決定と残りを、epic か task の本文に書き、そのまま作業を続けてください。" ),
+      "lead-replace":
+        ( "この会話の context が \($context)です\($share)。\($lead_replace_at | man) 万を超えたので、lead の交代を人間に申請してください。\n"
+        + "新しい teammate は起こしません。動いている teammate がいなければこの turn で、いれば全員が返ってきた turn で、"
+        + "agent-teams の skill の「lead: 交代する」の手順で申請します。" ),
       "teammate":
         ( "この会話の context が \($context)です\($share)。要約の後も、作業はそのまま続けられます。"
         + "今のうちに、決めたことと残りを task の本文に書いてください。\n"
@@ -122,7 +143,7 @@ jq -cn --arg role "$role" --argjson t "$tokens" --argjson lead_at "$lead_at" --a
       "teammate-again":
         ( "この会話の context が、要約の後にもう一度 \($context)になりました\($share)。1 人には大きすぎる task です。\n"
         + "区切りのよいところで残りを task の本文に書き、lead に返してください（projects の CLAUDE.md の 3 節）。" )
-    }[$role]
+    }[$note]
   | {hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: .}}
 '
 exit 0
