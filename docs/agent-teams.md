@@ -327,10 +327,11 @@ the steps of both teammates for the measurements below. Unverified: the same ste
 `$TMPDIR/pr-body.md` is the same file for every session, and a file written inside the sandbox is not the file
 that the same name gives outside it.
 
-- `claude-pr-body-guard` denies `gh pr create` and `gh pr edit` when the body is read from such a directory. The
-  header of [the hook](../chezmoi/dot_local/bin/executable_claude-pr-body-guard) names the two pull requests
-  that got another session's body, and what the hook does not catch.
-- A body on stdin (`--body-file -`) needs no file.
+- `claude-shared-body-guard` denies a `gh pr` or `furrow` call that reads the body of a pull request or a task
+  from such a directory, and a copy of a Markdown file from there to a scratchpad. The header of
+  [the hook](../chezmoi/dot_local/bin/executable_claude-shared-body-guard) names the three pull requests and the
+  task that got another session's text, and what the hook does not catch.
+- A body in a heredoc on stdin (`--body-file - <<'EOF'`, `furrow note <id> - <<'EOF'`) needs no file.
 - The scratchpad directory that the system prompt names is the session's own, and its path is the same on both
   sides of the sandbox (measured). Two sessions started with `claude -p` said that their system prompt names
   none (measured). Unverified: whether in-process teammates share the lead's scratchpad.

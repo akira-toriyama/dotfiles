@@ -25,7 +25,7 @@ Applies to: `executable_git-stale-check` / `executable_zmk-log-capture.sh` /
 `executable_claude-fanout-cwd-guard` /
 `executable_claude-board-shard-guard` / `executable_claude-bash-cwd-guard` /
 `executable_claude-epic-guard` / `executable_claude-pipestatus-guard` /
-`executable_claude-pr-body-guard` / `executable_claude-wo-delete-guard` /
+`executable_claude-shared-body-guard` / `executable_claude-wo-delete-guard` /
 `executable_claude-context-note` / `executable_claude-model-note` /
 `executable_claude-prose-lint` /
 `executable_imprint-battery-notify` / `modify_settings.json`.
@@ -78,7 +78,7 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 | `executable_claude-epic-guard` | `scripts/test_claude_epic_guard.py` |
 | `executable_claude-pipestatus-guard` | `scripts/test_claude_pipestatus_guard.py` |
 | `executable_claude-pr-state-guard` | `scripts/test_claude_pr_state_guard.py` |
-| `executable_claude-pr-body-guard` | `scripts/test_claude_pr_body_guard.py` |
+| `executable_claude-shared-body-guard` | `scripts/test_claude_shared_body_guard.py` |
 | `executable_claude-wo-delete-guard` | `scripts/test_claude_wo_delete_guard.py` |
 | `executable_claude-context-note` | `scripts/test_claude_context_note.py` |
 | `executable_claude-model-note` | `scripts/test_claude_model_note.py` |
@@ -90,6 +90,8 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 | `scripts/lint` itself | `scripts/test_lint.py` |
 
 `scripts/lint`, the last row, is Python and is listed for completeness; it is not a shell script.
+`chezmoi/dot_local/lib/claude-hooks/mask.awk` has no row: the tests of `executable_claude-pr-state-guard` and
+`executable_claude-shared-body-guard`, the two hooks that read it, cover it.
 
 The rest have no tests. This is not a defect list but **a list for setting priorities**; the actual
 criterion for adding one follows the global CLAUDE.md rule that a lint, hook, test or rule is added only to
