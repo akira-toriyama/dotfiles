@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# build-slot — run a heavy command in one of a few machine-wide slots.
+#
+# Sessions of Claude Code do not see each other's builds. On 2026-12-23 eleven
+# of them built at once: load average 134 on 12 cores, 6.7 of 8 GB of swap in
+# use, and tests and checks that failed on the load alone (projects t-rb74).
+#
+# A slot is a flock(2) lock on a file in $dir, held through an open file
+# descriptor that the command inherits by exec:
+#   - The kernel frees the slot when the holder dies, by kill -9 too. A pid file
+#     cannot do that: a sandboxed command cannot ask about another process.
+#   - Nothing stands between the caller and the command, so its exit code,
+#     signals, stdin and output are its own.
+#   - `swift build` starts its compilers without the descriptor. After a kill -9
+#     of swift the slot is free, even while a last compiler finishes (measured
+#     2026-12-23).
+# A command that leaves a daemon behind with the descriptor open keeps its slot
+# until the daemon exits.
+#
+# The Bash sandbox and a command outside it can both write $dir. $TMPDIR names a
+# different directory on each side.
+#
+# Waiters line up on the lock of $dir/queue, and only the first of them polls the
+# slots. A newcomer cannot overtake the line, and a long line costs no more
+# processes than a short one.
+#
+# A fault of this script must not stop a build: when a slot cannot be set up, it
+# says so in one line and runs the command without one.
+#
+# The default of 3 slots is an estimate for 12 cores and 32 GB, not a measured
+# optimum.
+#
+# set -u only: a lock that is taken is a non-zero from normal control flow.
+#
+# Owned by dotfiles (chezmoi → ~/.local/bin/build-slot). The `swift` next to it
+# sends Claude's builds here. Tests: scripts/test_build_slot.py (unittest, CI).
+set -u
+
+dir=${BUILD_SLOT_DIR:-/private/tmp/claude/build-slots}
+slots=${BUILD_SLOTS:-3}
+wait_s=${BUILD_SLOT_WAIT:-1800}
+
+usage() {
+  cat <<'EOF'
+usage: build-slot [--] <command> [<argument>...]
+
+Run a command in one of a few slots shared by the whole machine. With every
+slot taken, wait in line for one. The exit code is the command's own.
+
+  -h, --help       show this help
+
+environment:
+  BUILD_SLOTS      number of slots (default 3)
+  BUILD_SLOT_WAIT  seconds to wait for a slot (default 1800)
+  BUILD_SLOT_DIR   directory of the lock files
+                   (default /private/tmp/claude/build-slots)
+
+exit 75: no slot came free in time, and the command did not run.
+exit 2:  usage.
+EOF
+}
+
+say() { printf 'build-slot: %s\n' "$*" >&2; }
+
+case ${1-} in
+-h | --help)
+  usage
+  exit 0
+  ;;
+--) shift ;;
+-*)
+  say "unknown option: $1"
+  exit 2
+  ;;
+esac
+if [ "$#" -eq 0 ]; then
+  usage >&2
+  exit 2
+fi
+
+# A command in a slot may start another one, and must not wait for a second slot.
+[ "${BUILD_SLOT_HELD:-}" != 1 ] || exec "$@"
+
+cmd=("$@")
+run_without_slot() {
+  say "$1; running without a slot"
+  exec 198>&- 199>&-
+  exec "${cmd[@]}"
+}
+
+case $slots in
+'' | 0* | *[!0-9]*) run_without_slot "BUILD_SLOTS is not a positive number: $slots" ;;
+esac
+case $wait_s in
+'' | *[!0-9]*) run_without_slot "BUILD_SLOT_WAIT is not a number of seconds: $wait_s" ;;
+esac
+command -v lockf >/dev/null 2>&1 || run_without_slot "lockf is not on PATH"
+mkdir -p "$dir" 2>/dev/null || run_without_slot "cannot create $dir"
+
+# lock <seconds> <fd> — 0 locked, 1 still taken after that time.
+lock() {
+  lockf -s -t "$1" "$2"
+  case $? in
+  0) return 0 ;;
+  75) return 1 ;;
+  *) run_without_slot "lockf failed in $dir" ;;
+  esac
+}
+
+# take_slot — lock any free slot on descriptor 199.
+take_slot() {
+  local i
+  for ((i = 1; i <= slots; i++)); do
+    exec 199>&- # bash 3.2 does not point an open 199 at the next file (measured)
+    { exec 199>>"$dir/slot-$i"; } 2>/dev/null || run_without_slot "cannot write $dir/slot-$i"
+    if lock 0 199; then
+      printf 'pid %s since %s in %s: %s\n' "$$" "$(date +%H:%M:%S)" "$PWD" "${cmd[*]}" \
+        2>/dev/null >"$dir/slot-$i"
+      return 0
+    fi
+  done
+  exec 199>&-
+  return 1
+}
+
+# A free slot still holds the line of its last holder, so ask the lock first.
+list_holders() {
+  local i
+  for ((i = 1; i <= slots; i++)); do
+    (exec 199>>"$dir/slot-$i" && lockf -s -t 0 199) 2>/dev/null ||
+      say "  slot $i: $(head -n 1 "$dir/slot-$i" 2>/dev/null | cut -c 1-200)"
+  done
+}
+
+announced=0
+announce() {
+  [ "$announced" -eq 0 ] || return 0
+  announced=1
+  say "waiting up to $wait_s s for one of $slots slots. The command has not started yet. Taken by:"
+  list_holders
+  say "Leave this call waiting, in the background if need be: a second copy goes to the end of the line."
+}
+
+give_up() {
+  say "no slot came free in $wait_s s, so the command did not run (exit 75). Taken by:"
+  list_holders
+  exit 75
+}
+
+{ exec 198>>"$dir/queue"; } 2>/dev/null || run_without_slot "cannot write $dir/queue"
+# A newcomer that only passes through holds the queue for a moment; a waiter keeps
+# it. The first second tells them apart, so no wait is announced for the former.
+if ! lock "$((wait_s < 1 ? wait_s : 1))" 198; then
+  [ "$SECONDS" -lt "$wait_s" ] || give_up
+  announce
+  lock "$((wait_s - SECONDS))" 198 || give_up
+fi
+until take_slot; do
+  [ "$SECONDS" -lt "$wait_s" ] || give_up
+  announce
+  sleep 1 198>&-
+done
+[ "$announced" -eq 0 ] || say "got a slot after $SECONDS s"
+
+exec 198>&-
+export BUILD_SLOT_HELD=1
+exec "${cmd[@]}"

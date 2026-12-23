@@ -46,6 +46,13 @@ For the wrappers in `home/modules/packages.nix`, `writeShellApplication` injects
 `errexit` / `nounset` / `pipefail` and runs shellcheck at build time.
 Do not write a hand-written `set` line. If you need to drop one, state it explicitly via `bashOptions`.
 
+### ④ command that hands over to another one — `set -u` only, ends in `exec`
+
+The exit code belongs to the command that takes over. An `errexit` abort before the `exec` would report a
+failure of the wrapper as a failure of that command, and the command would not run.
+
+Applies to: `executable_build-slot` / `executable_swift`.
+
 ### When it is OK to drop `pipefail` (real examples)
 
 - `ghq-get-mine`: the upstream `ssh -T` **returns exit 1 even on success**
@@ -84,6 +91,7 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 | `executable_claude-prose-lint` | `scripts/test_claude_prose_lint.py` |
 | `executable_claude-agent-usage` | `scripts/test_claude_agent_usage.py` |
 | `executable_git-wo-delete` | `scripts/test_git_wo_delete.py` |
+| `executable_build-slot`, `executable_swift` | `scripts/test_build_slot.py` |
 | `modify_settings.json` | `scripts/test_modify_settings.py` |
 | `brew-bundle-nonfatal.sh` | `scripts/test_brew_bundle_nonfatal.py` |
 | `scripts/lint` itself | `scripts/test_lint.py` |
