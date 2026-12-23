@@ -115,6 +115,9 @@
 #      everything where git-wo-delete is not on PATH.
 #  34. remove the handler of claude-pr-body-guard, the name of item 29's hook
 #      until 2026-12-23.
+#  35. UserPromptSubmit hook: claude-epic-title names a lead's session after
+#      the epics it is working on, which is the name that Rex shows on its
+#      tab. Timeout 10 s: the prompt waits for the hook.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
@@ -153,6 +156,8 @@ cmd_sharedbody='$HOME/.local/bin/claude-shared-body-guard'
 cmd_proselint='$HOME/.local/bin/claude-prose-lint'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
 cmd_wodelete='$HOME/.local/bin/claude-wo-delete-guard'
+# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
+cmd_epictitle='$HOME/.local/bin/claude-epic-title'
 
 input=$(cat)
 [ -n "$input" ] || input='{}'
@@ -170,7 +175,7 @@ if ! command -v jq >/dev/null 2>&1 || ! printf '%s' "$input" | jq -e . >/dev/nul
   exit 0
 fi
 
-out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" --arg sharedbody "$cmd_sharedbody" --arg modelnote "$cmd_modelnote" --arg proselint "$cmd_proselint" --arg wodelete "$cmd_wodelete" --arg boards "$boards" '
+out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" --arg sharedbody "$cmd_sharedbody" --arg modelnote "$cmd_modelnote" --arg proselint "$cmd_proselint" --arg wodelete "$cmd_wodelete" --arg epictitle "$cmd_epictitle" --arg boards "$boards" '
   def hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $cmd);
   def fanout_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $fanout);
   def vnc_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $vnc);
@@ -184,6 +189,7 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
   def sharedbody_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $sharedbody);
   def proselint_hook_present: [ (.hooks.PostToolUse // [])[]?.hooks[]?.command ] | any(. == $proselint);
   def wodelete_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $wodelete);
+  def epictitle_hook_present: [ (.hooks.UserPromptSubmit // [])[]?.hooks[]?.command ] | any(. == $epictitle);
 
   def retired: [ "$HOME/.local/bin/claude-work-report-check"
                , "$HOME/.local/bin/claude-projects-lint-note"
@@ -287,6 +293,12 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
           (.hooks //= {})
         | (.hooks.PreToolUse //= [])
         | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $pipestatus, timeout: 10 } ] } ])
+      end )
+  | ( if epictitle_hook_present then .
+      else
+          (.hooks //= {})
+        | (.hooks.UserPromptSubmit //= [])
+        | (.hooks.UserPromptSubmit += [ { hooks: [ { type: "command", command: $epictitle, timeout: 10 } ] } ])
       end )
   | (.permissions //= {})
   | (.permissions.allow //= [])

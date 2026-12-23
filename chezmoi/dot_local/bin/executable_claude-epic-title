@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+# claude-epic-title — Claude Code UserPromptSubmit hook: name a lead's session
+# after the epics it is working on, as `<repos>:<epics>`. The terminal app Rex
+# shows the title of a session on its tab.
+#
+# WHY: Claude Code names a session after its conversation. On the evening of
+# 2026-12-23 four leads in four Rex tabs had nearly the same name, because the
+# human had opened all four with the same request (projects t-8b6n).
+#
+# The name (decided by the user, 2026-12-23):
+#   quern:e-4y7n                 one epic of one repo
+#   furrow:e-f820, e-fbe3        two epics of one repo
+#   furrow, glyph:e-f820, e-40qy two epics of two repos
+#   facet +6:e-d75q +7           three or more: the first, and how many more
+# The repos and the epics are shortened each on their own.
+#
+# The epics are read again at every prompt, in this order, each one once:
+#   1. the epics that the human asked to work on (`asked` below). An id that
+#      the human only mentions does not count.
+#   2. the epic of each task whose teammate the session started, from the name
+#      in the Agent call: `t-xxxx-impl`, `t-xxxx-review`.
+# A closed epic drops out. With no epic left, the hook prints nothing and the
+# session keeps the name it has.
+#
+# The human's earlier prompts and the Agent calls come from transcript_path.
+# The prompt that fires the hook comes from the hook input: at the first
+# prompt of a session the transcript does not exist yet (measured on Claude
+# Code 2.1.357, 2026-12-23, as is all below that names no other source). The
+# event also fires on prompts that no human wrote, such as the report of a
+# background subagent or a message of another session
+# (https://code.claude.com/docs/en/hooks#userpromptsubmit). In the transcript,
+# `origin.kind` tells them apart. The hook input has no such field, so there
+# they are told by how they start. A teammate's message to its lead does not
+# fire the event, so an epic that only a teammate brings enters the name at
+# the human's next prompt. The transcript format is not a public interface:
+# when it changes, only the prompt in the hook input counts.
+#
+# The epic of a task, and the repos and the closed state of an epic, come from
+# the JSON files of the furrow board, not from the `furrow` command. The
+# prompt waits for this hook, and the wrapper of `furrow` may build furrow
+# first. The board is the [[board]] of furrow's user config whose scopes hold
+# the session's directory; anywhere else the hook stops before it reads the
+# transcript.
+#
+# Never touched:
+#   - a name that a human gave (`/rename`, `--name`): a session_title that does
+#     not have the shape above. A name that a human gives in that shape is
+#     taken for the hook's own.
+#   - the session of a teammate. A pane teammate has `--agent-id` on the
+#     command line of its process, which is this hook's parent. An in-process
+#     teammate and a subagent have agent_id in the hook input
+#     (docs/agent-teams.md).
+#
+# Output: {"hookSpecificOutput":{"hookEventName":"UserPromptSubmit",
+# "sessionTitle":<name>}} when the name changes, nothing otherwise.
+#
+# Fail-open: no jq / unparseable stdin / no ps / no board / a board file that
+# jq cannot read → print nothing, exit 0. A name is never worth a prompt that
+# does not go through.
+#
+# Owned by dotfiles (chezmoi → ~/.local/bin/claude-epic-title). Wired from
+# ~/.claude/settings.json hooks.UserPromptSubmit by modify_settings.json
+# (item 35). Tests: scripts/test_claude_epic_title.py (unittest, CI).
+set -u
+
+command -v jq >/dev/null 2>&1 || exit 0
+
+# The epics that a text asks to work on. The phrases are the ones the human
+# used to start a lead (this machine's transcripts, 2026-12-13 to 2026-12-23).
+# A line that starts with `>` quotes Claude. In `e-1, e-2 GO` both count. A
+# question (`e-1 GO?`), a state (`e-1 を進めている`) and a refusal do not.
+# shellcheck disable=SC2016 # jq's variables
+asked='
+  def asked:
+    "(?<![0-9A-Za-z_-])e-[0-9a-z]{4}" as $id
+    | "(?:\\s*(?:[、,・&+]|と)\\s*(?:[0-9A-Za-z_.-]+:)?" + $id + ")*" as $more
+    | "\\s*(?i:go)\\s*(?=$|[。、.,!！)）」])" as $go
+    | "\\s*の\\s*(?i:lead)\\s*[をの]?\\s*引き?継" as $lead
+    | "\\s*(?:[をはも]\\s*(?:[^。、？?]{0,30}で\\s*)?)?進め"
+      + "(?:たい|よう|る(?=\\s*$|[。！!])"
+      + "|て(?=\\s|$|[。、！!]|くだ|下さ|ほし|欲し|おい|くれ))" as $carry_on
+    | split("\n")[] | select(test("^\\s*>") | not)
+    | match($id + "(?=" + $more + "(?:" + $go + "|" + $lead + "|" + $carry_on + "))"; "g")
+    | .string;
+'
+
+fields=$(jq -r "$asked"'
+  select((.agent_id // "") == "")
+  | (.session_title // "") as $title
+  | "[0-9A-Za-z_.-]+(?:, [0-9A-Za-z_.-]+| \\+[0-9]+)?" as $repos
+  | "e-[0-9a-z]{4}(?:, e-[0-9a-z]{4}| \\+[0-9]+)?" as $epics
+  | select($title == "" or ($title | test("\\A" + $repos + ":" + $epics + "\\z")))
+  | (.cwd | strings), (.transcript_path | strings), $title,
+    ( .prompt | strings
+      | select(test("\\A\\s*(?:<(?!pasted_content\\b)|Another Claude session sent)") | not)
+      | asked )
+' 2>/dev/null) || exit 0
+[ -n "$fields" ] || exit 0
+{
+  IFS= read -r cwd
+  IFS= read -r transcript
+  IFS= read -r title
+  now=$(cat)
+} <<<"$fields"
+
+# `path` and a one-line `scopes`, as home/modules/furrow.nix writes them.
+cfg=${FURROW_CONFIG:-${HOME:-}/.config/furrow/config.toml}
+[ -r "$cfg" ] || exit 0
+board=$(CWD=$cwd awk '
+  function check(   n, i, part) {
+    n = split(scopes, part, "\"")
+    for (i = 2; i <= n && path != ""; i += 2)
+      if (index(ENVIRON["CWD"] "/", part[i] "/") == 1) { print path; exit }
+  }
+  /^[ \t]*\[/ { check(); path = scopes = "" }
+  /^[ \t]*path[ \t]*=/ { split($0, value, "\""); path = value[2] }
+  /^[ \t]*scopes[ \t]*=/ { scopes = $0 }
+  END { check() }
+' "$cfg" 2>/dev/null)
+board=${board%%$'\n'*}
+[ -d "$board/epics" ] || exit 0
+
+parent=$(ps -o args= -p "$PPID" 2>/dev/null) || exit 0
+case $parent in *'--agent-id '*) exit 0 ;; esac
+
+ids=
+if [ -r "$transcript" ]; then
+  # One -E pattern: macOS grep takes twice as long for the two strings with -F.
+  ids=$(LC_ALL=C grep -E '"(kind":"human|name":"Agent)"' "$transcript" 2>/dev/null |
+    jq -nrR "$asked"'
+      def text: if type == "array" then map(.text? | strings) | join("\n") else strings end;
+      inputs | fromjson? | objects | select(.isSidechain != true)
+      | if .type == "assistant" then
+          .message.content[]? | select(.type? == "tool_use" and .name? == "Agent")
+          | .input.name? | strings | capture("\\A(?<task>t-[0-9a-z]{4})(?:-|\\z)") | .task
+        elif .type == "user" and .origin.kind? == "human" then .message.content | text | asked
+        elif .attachment.origin.kind? == "human" then .attachment.prompt | text | asked
+        else empty end
+    ' 2>/dev/null) || exit 0
+fi
+
+epics=()
+tasks=()
+for id in $ids $now; do
+  case $id in
+  e-*) [ -f "$board/epics/$id.json" ] && epics+=("$board/epics/$id.json") ;;
+  t-*) [ -f "$board/tasks/$id.json" ] && tasks+=("$board/tasks/$id.json") ;;
+  esac
+done
+if [ "${#tasks[@]}" -gt 0 ]; then
+  of_tasks=$(jq -r '.epic | strings' "${tasks[@]}" 2>/dev/null) || exit 0
+  for id in $of_tasks; do
+    [ -f "$board/epics/$id.json" ] && epics+=("$board/epics/$id.json")
+  done
+fi
+[ "${#epics[@]}" -gt 0 ] || exit 0
+
+jq -cs --arg title "$title" '
+  def once: reduce .[] as $x ([]; if index([$x]) then . else . + [$x] end);
+  def short: if length > 2 then "\(.[0]) +\(length - 1)" else join(", ") end;
+  map(select(.closed == null))
+  | (map(.id) | once | short) as $epics
+  | (map(.repos[] | sub("^.*/"; "") | ltrimstr(".")) | once | short) as $repos
+  | select($epics != "" and $repos != "")
+  | "\($repos):\($epics)" | select(. != $title)
+  | {hookSpecificOutput: {hookEventName: "UserPromptSubmit", sessionTitle: .}}
+' "${epics[@]}" 2>/dev/null
+exit 0

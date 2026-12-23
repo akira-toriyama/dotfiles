@@ -44,6 +44,7 @@ MODEL_NOTE = "$HOME/.local/bin/claude-model-note"
 SHARED_BODY_GUARD = "$HOME/.local/bin/claude-shared-body-guard"
 PROSE_LINT = "$HOME/.local/bin/claude-prose-lint"
 WO_DELETE_GUARD = "$HOME/.local/bin/claude-wo-delete-guard"
+EPIC_TITLE = "$HOME/.local/bin/claude-epic-title"
 WO_DELETE_ALLOW = "Bash(git-wo-delete:*)"
 FURROW_STATE_DIR = "~/.local/state/furrow"
 REF_DELETE_ASKS = [
@@ -119,6 +120,7 @@ class FailSafe(unittest.TestCase):
             {"hooks": {"SessionStart": "x"}},
             {"hooks": {"PreToolUse": 7}},
             {"hooks": {"PostToolUse": "x"}},
+            {"hooks": {"UserPromptSubmit": "x"}},
             {"hooks": []},
             {"permissions": {"allow": "Bash(rg:*)"}},
             {"permissions": {"ask": "Bash(rg:*)"}},
@@ -326,6 +328,14 @@ class Seeds(unittest.TestCase):
             ],
         )
 
+    def test_it_adds_the_epic_title_at_every_prompt_with_a_short_timeout(self) -> None:
+        """The prompt waits for the hook, and the event's own default is 30 s."""
+        got = json.loads(run("{}").stdout)
+        self.assertEqual(
+            got["hooks"]["UserPromptSubmit"],
+            [{"hooks": [{"type": "command", "command": EPIC_TITLE, "timeout": 10}]}],
+        )
+
     def test_it_adds_the_context_note_on_every_tool_call(self) -> None:
         """No matcher, so every tool call measures the context; the hook itself
         is silent in a subagent."""
@@ -519,7 +529,7 @@ class Retires(unittest.TestCase):
         }
         got = json.loads(run(json.dumps(given)).stdout)
         self.assertNotIn("Stop", got["hooks"])
-        self.assertNotIn("UserPromptSubmit", got["hooks"])
+        self.assertEqual(commands(got, "UserPromptSubmit"), [EPIC_TITLE])
         self.assertNotIn(PJLINT_NOTE, commands(got, "SessionStart"))
         self.assertNotIn(QUOTA_NOTE, commands(got, "SessionStart"))
         self.assertIn(STALE_CHECK, commands(got, "SessionStart"))
@@ -653,6 +663,7 @@ class Idempotent(unittest.TestCase):
         self.assertEqual(commands(got, "PreToolUse").count(WO_DELETE_GUARD), 1)
         self.assertEqual(commands(got, "PostToolUse").count(CONTEXT_NOTE), 1)
         self.assertEqual(commands(got, "PostToolUse").count(PROSE_LINT), 1)
+        self.assertEqual(commands(got, "UserPromptSubmit"), [EPIC_TITLE])
 
     def test_allow_entries_are_not_duplicated(self) -> None:
         permissions = json.loads(run(run("{}").stdout).stdout)["permissions"]

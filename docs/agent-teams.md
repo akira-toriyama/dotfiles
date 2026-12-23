@@ -75,7 +75,10 @@ A lead in Rex got an in-process teammate with `auto`, and with `tmux` a pane tea
 
 The lead's own hook input has neither `agent_id` nor `agent_type`, and its transcript has no `agentName`
 (measured on 2.1.355, 2026-12-22). So a hook tells a pane teammate from a lead by `agentName`: the hook input
-of a pane teammate started without a `subagent_type` looks the same as a lead's.
+of a pane teammate started without a `subagent_type` looks the same as a lead's. When `UserPromptSubmit`
+fires for the first prompt of a session, the transcript does not exist yet. A hook on that event looks for
+`--agent-id` in the arguments of its parent process, which is the session's own (both measured on 2.1.357,
+2026-12-23).
 
 A teammate can start subagents (measured) but not teammates
 ([docs](https://code.claude.com/docs/en/agent-teams#limitations)). The hook input of such a subagent has the
@@ -208,6 +211,10 @@ started on Fable.
 | `claude-bash-cwd-guard` | checks the call, as it does for the lead | allows the call unchecked |
 | `claude-context-note` | gives its note at the teammate's line, for the teammate's own context | stays silent |
 | `claude-model-note` | shows its line when the teammate starts on Fable | stays silent |
+
+`claude-epic-title` names the session of a lead, and is silent in both kinds of teammate. A message between a
+lead and a teammate does not fire `UserPromptSubmit` in either session (measured on 2.1.357, 2026-12-23). An
+epic that the lead works on only through a teammate therefore enters the name at the human's next prompt.
 
 `claude-fanout-cwd-guard` does not read `agent_id`. It denies an Agent call whose prompt holds the path of
 another worktree of the same repo, and starting a teammate is an Agent call. It allows the call when the
