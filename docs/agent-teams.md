@@ -487,7 +487,7 @@ The skill gives the commands with which the lead reads the panes. They follow fr
   did after `sleep 1`.
 - `resize-window` fixes the size of the window. A terminal of 200 by 50 that attached then showed 4 of the 20
   teammates. It showed all of them once the window's `window-size` option was unset. When one `tmux` command
-  runs `resize-window` and then unsets the option, the window stays at 200 by 200 until a terminal attaches, and
+  runs `resize-window` and then `set-option -wu`, the window stays at 200 by 200 until a terminal attaches, and
   then takes that terminal's size (measured on 2.1.357, 2026-12-23).
 
 After the lead was killed, find out whether its server is still running, and end it:
