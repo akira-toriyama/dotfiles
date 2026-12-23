@@ -96,8 +96,8 @@
 #  31. PostToolUse hook: claude-prose-lint runs Vale and textlint on the
 #      Markdown file that a Write or Edit changed, and hands the findings
 #      back. Timeout 60 s, set on every apply: a hook that is stopped at its
-#      timeout loses its findings, and Claude is told nothing (measured on
-#      Claude Code 2.1.357, 2026-12-23). Under load, nearly all the time is
+#      timeout loses its findings, and Claude is told nothing (measured with
+#      `claude -p` 2.1.357, 2026-12-23). Under load, nearly all the time is
 #      textlint: at a load average near 100, four of these hooks at once took
 #      up to 24.8 s, and one alone 3.5 to 11.5 s at 97 to 162 (2026-12-23).
 #  32. remoteControlAtStartup true, only if absent: every interactive session
