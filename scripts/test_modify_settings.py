@@ -43,6 +43,7 @@ PR_STATE_GUARD = "$HOME/.local/bin/claude-pr-state-guard"
 MODEL_NOTE = "$HOME/.local/bin/claude-model-note"
 PR_BODY_GUARD = "$HOME/.local/bin/claude-pr-body-guard"
 PROSE_LINT = "$HOME/.local/bin/claude-prose-lint"
+WO_DELETE_GUARD = "$HOME/.local/bin/claude-wo-delete-guard"
 WO_DELETE_ALLOW = "Bash(git-wo-delete:*)"
 FURROW_STATE_DIR = "~/.local/state/furrow"
 REF_DELETE_ASKS = [
@@ -298,6 +299,28 @@ class Seeds(unittest.TestCase):
                     "matcher": "Bash",
                     "hooks": [
                         {"type": "command", "command": PR_BODY_GUARD, "timeout": 10}
+                    ],
+                }
+            ],
+        )
+
+    def test_it_adds_the_wo_delete_guard_on_bash_with_a_short_timeout(self) -> None:
+        """A deny hook whose silent removal nothing else would reveal: the ask
+        rules would go back to stopping a teammate until the human answers. It
+        reads its payload and nothing else, so 10 s is headroom."""
+        got = json.loads(run("{}").stdout)
+        entries = [
+            e
+            for e in got["hooks"]["PreToolUse"]
+            if any(h.get("command") == WO_DELETE_GUARD for h in e.get("hooks", []))
+        ]
+        self.assertEqual(
+            entries,
+            [
+                {
+                    "matcher": "Bash",
+                    "hooks": [
+                        {"type": "command", "command": WO_DELETE_GUARD, "timeout": 10}
                     ],
                 }
             ],
@@ -613,6 +636,7 @@ class Idempotent(unittest.TestCase):
         self.assertEqual(commands(got, "PreToolUse").count(BASH_CWD_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(EPIC_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(PIPESTATUS_GUARD), 1)
+        self.assertEqual(commands(got, "PreToolUse").count(WO_DELETE_GUARD), 1)
         self.assertEqual(commands(got, "PostToolUse").count(CONTEXT_NOTE), 1)
         self.assertEqual(commands(got, "PostToolUse").count(PROSE_LINT), 1)
 
