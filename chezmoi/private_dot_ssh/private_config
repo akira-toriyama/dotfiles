@@ -5,3 +5,14 @@ Host *
 # the push then fails with exit 141 after every check has passed.
 Host github.com
 	ServerAliveInterval 30
+
+# Fetches share one connection, which closes 5 minutes after the last of them. If the
+# network under it goes silent, the next fetch waits up to 120 s for the keepalive to
+# give up, then connects again. A longer ControlPersist lets more fetches meet that wait.
+# A push keeps a connection of its own: it holds the connection while its pre-push hook
+# runs, and fails with exit 141 if a shared one ends before the hook does.
+# `Match command` needs OpenSSH 10.0. An older ssh refuses the whole file, for every host.
+Match host github.com command "git-upload-pack*"
+	ControlMaster auto
+	ControlPath ~/.ssh/cm-%C
+	ControlPersist 5m
