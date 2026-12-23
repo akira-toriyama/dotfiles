@@ -5,7 +5,8 @@
   止める  : command 位置の `gh pr checks` / `mergeStateStatus` を求める `gh pr view`。
             pipe・redirect・loop・`$(…)`・timeout の内側でも止める（rundiff の hook は
             素の command しか拾わず、1,765 回の test 実行を 1 回も書き換えなかった）
-  止めない: 文字列としての言及（grep の pattern・commit message・heredoc の散文）/
+  止めない: 文字列としての言及（grep の pattern・commit message・heredoc の散文）。
+            言及の前に `;` や改行があっても、引用符・heredoc・comment の中なら止めない /
             merge 状態を求めない `gh pr view` / prq が PATH に無い / 対象外 tool /
             壊れた stdin / 明示 escape marker
 
@@ -123,6 +124,49 @@ class PrStateGuardTest(unittest.TestCase):
             "--json mergeStateStatus,mergeable,state --jq '.'"
         )
 
+    def test_deny_a_call_after_text_that_holds_a_quote_or_a_heredoc_mark(self) -> None:
+        # 文章の中の記号を開始と読むと、その後の本物の呼び出しが隠れる
+        for text in (
+            "# don't wait",
+            'echo "don\'t wait"',
+            "echo don\\'t wait",
+            "echo $'don\\'t wait'",
+            "echo 'a <<EOF b'",
+            "echo $((1 << 2))",
+            "cat <<'EOF'\ndon't wait\nEOF",
+            "cat <<-EOF\n\tdon't \"wait\n\tEOF",
+        ):
+            with self.subTest(text):
+                self.assert_denied(f"{text}\ngh pr checks 5 --json name -q '.[].name'")
+
+    def test_deny_a_call_between_a_here_string_and_a_heredoc(self) -> None:
+        self.assert_denied("cat <<< EOF\ngh pr checks 5\ncat <<EOF\nx\nEOF")
+
+    def test_deny_a_substitution_in_a_heredoc_that_expands(self) -> None:
+        self.assert_denied("cat <<EOF\nit's: $(gh pr checks 5)\nEOF")
+        self.assert_denied(
+            "cat <<EOF\n$(cd /r; gh pr view 5 --json mergeStateStatus)\nEOF"
+        )
+
+    def test_deny_a_substitution_in_double_quotes(self) -> None:
+        self.assert_denied("echo \"it's $(cd /r; gh pr checks 5 -q '.x')\"")
+
+    def test_deny_a_call_after_a_subshell_in_a_quoted_substitution(self) -> None:
+        self.assert_denied('echo "$( (cd /r; true); gh pr checks 5)"')
+
+    def test_deny_view_with_quoted_fields_and_a_filter(self) -> None:
+        self.assert_denied(
+            "cd /r; gh pr view 5 --json 'state,mergeStateStatus' "
+            "-q '.state | ascii_downcase'"
+        )
+
+    def test_deny_text_that_a_shell_runs(self) -> None:
+        self.assert_denied("timeout 900 bash -c 'cd /r; gh pr checks 5 --watch'")
+        self.assert_denied('zsh -lc "cd /r && gh pr checks 5"')
+        self.assert_denied("eval 'cd /r; gh pr checks 5'")
+        self.assert_denied("bash <<'EOF'\ncd /r\ngh pr checks 5\nEOF")
+        self.assert_denied("cat <<'EOF' | sh\ncd /r; gh pr checks 5\nEOF")
+
     def test_the_reason_names_the_exit_codes_and_the_escape(self) -> None:
         p = self.run_guard(bash_call("gh pr checks 1"))
         for needle in ("exit code", "cifail wait", "CLAUDE_ALLOW_RAW_GH_PR=1"):
@@ -150,6 +194,38 @@ class PrStateGuardTest(unittest.TestCase):
             "poll (gh pr checks ran 707 times).\n"
             "EOF"
         )
+
+    def test_allow_heredoc_prose_after_an_operator_or_at_a_line_start(self) -> None:
+        for mention in ("gh pr checks", "gh pr view --json mergeStateStatus"):
+            for mark in ("<<'EOF'", '<<"EOF"', "<<\\EOF", "<<EOF", "<<-'EOF'"):
+                command = (
+                    f"furrow note t-1 - {mark}\n"
+                    f"It's read; {mention} is not.\n"
+                    f"{mention} at the start\n"
+                    "EOF\necho done"
+                )
+                with self.subTest(command):
+                    self.assert_allowed(command)
+
+    def test_allow_a_substitution_in_a_heredoc_that_does_not_expand(self) -> None:
+        self.assert_allowed("cat <<'EOF'\nrun $(cd /r; gh pr checks 5)\nEOF")
+
+    def test_allow_quoted_prose_after_an_operator_or_at_a_line_start(self) -> None:
+        for mention in ("gh pr checks", "gh pr view --json mergeStateStatus"):
+            text = f"use prq; {mention} is not read\n{mention} at the start"
+            for quoted in (f"'{text}'", f'"{text}"', f"$'it\\'s {text}'"):
+                with self.subTest(quoted):
+                    self.assert_allowed(f"git commit -m {quoted}")
+
+    def test_allow_a_heredoc_inside_a_quoted_substitution(self) -> None:
+        self.assert_allowed(
+            "gh pr create --body \"$(cat <<'EOF'\n"
+            "It isn't read; gh pr checks 5 is.\n"
+            "EOF\n)\" --title 'use prq; gh pr checks 5 is long'"
+        )
+
+    def test_allow_mention_in_a_comment(self) -> None:
+        self.assert_allowed("prq 5 # not raw; gh pr checks 5 is long")
 
     def test_allow_other_gh_pr_subcommands(self) -> None:
         self.assert_allowed("gh pr ready 37 && gh pr merge 37 --squash")

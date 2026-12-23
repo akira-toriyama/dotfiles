@@ -15,9 +15,10 @@
 #
 # The match is on command position, not on the text: a command that only
 # mentions `gh pr checks` (a grep pattern, a commit message, a heredoc of
-# prose) passes. Pipes, redirects, loops and `$(…)` around the call do not
-# hide it. That is the lesson of rundiff's hook, which matched only a bare
-# command and so rewrote none of 1,765 test runs.
+# prose) passes, also where the text holds a `;` or a line break before the
+# mention. Pipes, redirects, loops and `$(…)` around the call do not hide it.
+# That is the lesson of rundiff's hook, which matched only a bare command and
+# so rewrote none of 1,765 test runs.
 #
 # It denies and does not rewrite: the gh call's flags and jq filter have no
 # mechanical translation to prq's one document.
@@ -32,7 +33,16 @@
 # Known blind spots (miss a call, never block a good one):
 #   - a gh call assembled from shell variables ("$GH" pr checks).
 #   - `gh api` and `gh pr list` reads of the same fields.
-# Known false positive: a heredoc line that itself starts with `gh pr checks`.
+#   - a call in a quoted string or a heredoc that a program other than a shell
+#     runs (`ssh host 'cd r; gh pr checks 5'`), and one that starts the string
+#     of `sh -c`.
+#   - a call right after a backtick, and each call in backticks inside double
+#     quotes or a heredoc.
+#   - a call after a case pattern inside `$(…)`: the `)` of the pattern is read
+#     as the end of the substitution.
+# Known false positive: prose that names the call after a shell operator or at
+# the start of a line, in a command that also holds `sh -c`, `eval` or a heredoc
+# for `sh`, or in the second heredoc of one line.
 #
 # Owned by dotfiles (chezmoi → ~/.local/bin/claude-pr-state-guard); wired from
 # the Claude PreToolUse hook in modify_settings.json.
@@ -60,10 +70,76 @@ esac
 # subshell parenthesis and any VAR=value prefixes. Two things are left out on
 # purpose, because in this fleet they are prose far more often than shell: a
 # backtick (Markdown), and a parenthesis in the middle of a line (an aside).
-pos='(^|[|;&{]|&&|\|\||\$\(|(^|[[:space:]])(do|then|else|time|!|timeout[[:space:]]+[0-9]+[smh]?)[[:space:]]|exec @ARGV.[[:space:]])[[:space:]]*(\([[:space:]]*)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
+# The dot in `exec.@ARGV` is a blank, which `mask` below replaces.
+pos='(^|[|;&{]|&&|\|\||\$\(|(^|[[:space:]])(do|then|else|time|!|timeout[[:space:]]+[0-9]+[smh]?)[[:space:]]|exec.@ARGV.[[:space:]])[[:space:]]*(\([[:space:]]*)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
 
-if printf '%s' "$cmd" | grep -Eq "${pos}gh[[:space:]]+pr[[:space:]]+checks([[:space:]]|\$)" ||
-  printf '%s' "$cmd" | grep -Eq "${pos}gh[[:space:]]+pr[[:space:]]+view([[:space:]][^|;&]*)?mergeStateStatus"; then
+reads_state() {
+  printf '%s\n' "$1" | grep -Eq "${pos}gh[[:space:]]+pr[[:space:]]+checks([[:space:]]|\$)" ||
+    printf '%s\n' "$1" | grep -Eq "${pos}gh[[:space:]]+pr[[:space:]]+view([[:space:]][^|;&]*)?mergeStateStatus"
+}
+
+# Replaces each blank inside data with \001, so that `gh pr` cannot match there.
+# Data is a quoted string, a comment and a heredoc body. A `$(…)` in double
+# quotes, or in a heredoc whose delimiter is not quoted, stays code. One pass
+# reads them all, because each can hold the characters that open another one.
+#
+# `st` is a stack of states, and its last letter is the current one: U code,
+# S '…', A $'…', D "…", H a heredoc body, Q a heredoc body behind a quoted
+# delimiter.
+# shellcheck disable=SC2016  # an awk program
+mask='
+function top() { return substr(st, length(st)) }
+function pop() { st = substr(st, 1, length(st) - 1) }
+function put(t) { if (top() != "U") gsub(/[ \t]/, "\001", t); out = out t }
+function ends(t) { if (tabs) sub(/^\t+/, "", t); return t == delim }
+# Reads the delimiter of a heredoc from w, the text after `<<`. A delimiter that
+# never comes means that this is no heredoc: a shift in $((…)), for example.
+function announce(w,    k) {
+  if (delim != "" || !match(w, /^-?[ \t]*[^ \t;&|()<>]+/)) return
+  delim = substr(w, 1, RLENGTH)
+  tabs = sub(/^-/, "", delim)
+  sub(/^[ \t]+/, "", delim)
+  body = gsub(/[\047"\\]/, "", delim) ? "Q" : "H"
+  for (k = n + 1; k <= NR; k++) if (ends(line[k])) return
+  delim = ""
+}
+{ line[NR] = $0 }
+END {
+  st = "U"
+  for (n = 1; n <= NR; n++) {
+    s = line[n]
+    if (top() ~ /[HQ]/ && ends(s)) { pop(); delim = ""; print s; continue }
+    out = ""
+    for (i = 1; i <= length(s); i++) {
+      c = substr(s, i, 1)
+      q = top()
+      before = i > 1 ? substr(s, i - 1, 1) : " "
+      if (q == "Q") { put(s); break }
+      if (c == "\\" && q != "S") { put(substr(s, i++, 2)); continue }
+      if (c == "$" && substr(s, i + 1, 1) == "(" && q ~ /[UDH]/) { put("$("); i++; st = st "U"; continue }
+      if (q == "U" && c == "#" && before ~ /[ \t;&|(]/) { st = st "C"; put(substr(s, i)); pop(); break }
+      if (q == "U" && before != "<" && substr(s, i, 2) == "<<") announce(substr(s, i + 2))
+      put(c)
+      if (c == "\047" && q ~ /[SA]/ || c == "\"" && q == "D" || c == ")" && q == "U" && length(st) > 1) pop()
+      else if (q == "U" && c == "\047") st = st (before == "$" ? "A" : "S")
+      else if (q == "U" && c == "\"") st = st "D"
+      else if (q == "U" && c == "(") st = st "U"
+    }
+    print out
+    if (delim != "" && top() == "U" && st !~ /[HQ]/) st = st body
+  }
+}'
+
+# In a command that hands text to a shell, that text is code too, and nothing is
+# masked: the string of `sh -c` or `eval`, and a heredoc for `sh`.
+sh='(bash|dash|zsh|sh)'
+to_shell="(^|[^A-Za-z0-9_.-])(${sh}[[:space:]]([^|;&]*[[:space:]])?(-[a-z]*c[[:space:]]|<<)|eval[[:space:]])|[|][[:space:]]*${sh}([[:space:]]|\$)"
+
+# The raw text goes first: a call that does not match there costs no awk.
+if reads_state "$cmd" && {
+  printf '%s\n' "$cmd" | grep -Eq "$to_shell" ||
+    reads_state "$(printf '%s\n' "$cmd" | LC_ALL=C awk "$mask")"
+}; then
   {
     echo "pull request の CI と merge の状態は prq で読んでください: \`prq <N> [-R owner/repo]\`。"
     echo "今の branch なら \`prq\` だけで読めます。1 行で両方が分かり、次にすることは exit code が示します:"
