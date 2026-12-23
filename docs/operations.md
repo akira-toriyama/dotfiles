@@ -106,7 +106,14 @@ sudo /run/current-system/sw/bin/darwin-rebuild switch --flake .#default --impure
 
 ### For a cask from a custom tap
 
-Add `homebrew.taps = [ "owner/repo" ]` as well. Existing example: `steipete/tap` for `peekaboo` (a brew — no cask currently comes from a custom tap).
+Add `homebrew.taps = [ "owner/repo" ]` as well. Existing example: `openclaw/tap` for `peekaboo` (a brew — no cask currently comes from a custom tap).
+
+If `brew bundle` fails with `No available formula with the name "<owner>/<tap>/<name>"` and that tap is not the one
+you declared, upstream has moved the formula there: replace both the tap and the formula name in `homebrew.nix`.
+Until then, `brew bundle` installs nothing on a machine that has the formula, because it checks the installed
+formulae for upgrades before it installs anything. A machine without the formula gets everything else. After the
+replacement, `brew bundle` passes and keeps the installed version; `brew upgrade <name>` moves it to the new tap.
+(Homebrew 6.0.13, measured on 2026-12-23 when `peekaboo` moved from `steipete/tap`.)
 
 </details>
 
@@ -150,7 +157,7 @@ The decision follows [the install-target decision flow in CLAUDE.md](../CLAUDE.m
 |---|---|---|
 | A general-purpose CLI available in nixpkgs | `home/modules/packages.nix` | `jq`, `gh`, `chezmoi`, `docker`, `_1password-cli` |
 | A CLI not in nixpkgs / macOS-only | `brews = [ ... ]` in `system/modules/homebrew.nix` | `blueutil`, `duti`, etc. (currently empty) |
-| Custom tap | `taps = [ ... ]` in `system/modules/homebrew.nix` + the matching `casks/brews` | `steipete/tap` → `peekaboo` |
+| Custom tap | `taps = [ ... ]` in `system/modules/homebrew.nix` + the matching `casks/brews` | `openclaw/tap` → `peekaboo` |
 | Runtime (node / python / deno / ruby) | `globalConfig.tools` in `home/modules/mise.nix` | `node = "lts"`, `python = "3.13"` |
 | Program config that has a DSL (zsh / git / mise, etc.) | `programs.*` in `home/modules/*.nix` | `programs.zsh.*`, `programs.mise.*` |
 | macOS defaults (dock / finder / -g, etc.) | `system/modules/defaults.nix` | `system.defaults.dock.autohide`, etc. |
