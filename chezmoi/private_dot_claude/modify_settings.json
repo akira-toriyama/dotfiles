@@ -108,6 +108,10 @@
 #      `/config` lists the key as "Enable Remote Control for all sessions".
 #      Its "off" stays off; its "default" clears the key, and the next apply
 #      seeds it again.
+#  33. PreToolUse hook: claude-wo-delete-guard denies a `git push` that deletes
+#      only `wo/…` refs, before the ask rules of item 14 stop it, and names
+#      git-wo-delete. A deletion of anything else still asks. It allows
+#      everything where git-wo-delete is not on PATH.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
@@ -144,6 +148,8 @@ cmd_modelnote='$HOME/.local/bin/claude-model-note'
 cmd_prbody='$HOME/.local/bin/claude-pr-body-guard'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
 cmd_proselint='$HOME/.local/bin/claude-prose-lint'
+# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
+cmd_wodelete='$HOME/.local/bin/claude-wo-delete-guard'
 
 input=$(cat)
 [ -n "$input" ] || input='{}'
@@ -161,7 +167,7 @@ if ! command -v jq >/dev/null 2>&1 || ! printf '%s' "$input" | jq -e . >/dev/nul
   exit 0
 fi
 
-out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" --arg prbody "$cmd_prbody" --arg modelnote "$cmd_modelnote" --arg proselint "$cmd_proselint" --arg boards "$boards" '
+out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" --arg prbody "$cmd_prbody" --arg modelnote "$cmd_modelnote" --arg proselint "$cmd_proselint" --arg wodelete "$cmd_wodelete" --arg boards "$boards" '
   def hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $cmd);
   def fanout_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $fanout);
   def vnc_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $vnc);
@@ -174,6 +180,7 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
   def modelnote_hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $modelnote);
   def prbody_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $prbody);
   def proselint_hook_present: [ (.hooks.PostToolUse // [])[]?.hooks[]?.command ] | any(. == $proselint);
+  def wodelete_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $wodelete);
 
   def retired: [ "$HOME/.local/bin/claude-work-report-check"
                , "$HOME/.local/bin/claude-projects-lint-note"
@@ -251,6 +258,12 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
           (.hooks //= {})
         | (.hooks.PreToolUse //= [])
         | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $prbody, timeout: 10 } ] } ])
+      end )
+  | ( if wodelete_hook_present then .
+      else
+          (.hooks //= {})
+        | (.hooks.PreToolUse //= [])
+        | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $wodelete, timeout: 10 } ] } ])
       end )
   | ( if contextnote_hook_present then .
       else

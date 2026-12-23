@@ -120,6 +120,12 @@ task の進め方は、projects の [CLAUDE.md](https://github.com/akira-toriyam
 絶対パスで渡す。`$TMPDIR` と `/tmp` のファイルはほかのセッションも書けるので、hook の `claude-pr-body-guard` が
 コマンドを止める。
 
+### 測定用の branch と tag を消す
+
+- 測定のために push する branch も `wo/<topic>-<用途>` と名付け、`git-wo-delete` で消す。人間への確認は出ない。
+- tag や、`wo/` でない branch を `git push` で消すと、人間が答えるまで止まる。作業の最後に 1 回、その削除だけの
+  コマンドで行う。ほかのコマンドと 1 つにすると、削除が断られたときに、ほかのコマンドも実行されない。
+
 ### review 役: review して、印を付ける
 
 1. task の本文から、pull request の URL と、前の teammate が書いた引き継ぎを読む。上の手順で worktree に入る。

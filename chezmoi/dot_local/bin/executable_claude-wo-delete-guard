@@ -1,0 +1,273 @@
+#!/usr/bin/env bash
+# claude-wo-delete-guard — PreToolUse guard that sends the deletion of a
+# `wo/…` branch from `git push` to git-wo-delete.
+#
+# Denies a Bash call in which `git push` deletes refs on origin and every one
+# of them is `wo/…`. Where one is not (another branch, a tag), the call passes
+# and the ask rules of modify_settings.json (item 14) put it to the human.
+#
+# Why this exists. Those rules ask about every `git push` that deletes a ref,
+# and a teammate waits until the human notices. On 2026-12-22, 10 deletions
+# waited a minute or more, 133 minutes together; 4 of them, 54.6 minutes,
+# named only `wo/…` refs. git-wo-delete is allowed, and none of its 8 calls
+# took over 0.2 minutes (projects t-p2q3). A permission rule cannot send the
+# call there: it has no negation, and it does not say what to run instead.
+#
+# A call passes when the script cannot tell what it deletes. That costs no more
+# than before: the ask rule still answers. So the scanner reads the common
+# forms and gives up on the rest.
+#
+# It reads commands, not text. The awk program splits the call into simple
+# commands and their words, as a shell does, so a quoted string, a comment and
+# a heredoc body never look like a call. A ref held in a variable counts when
+# the call itself sets that variable once, by `for b in wo/x wo/y` or `b=wo/x`:
+# one such loop waited 17.3 of the 54.6 minutes.
+#
+# Fail-open by construction: no jq, unparseable stdin, a non-Bash tool, or no
+# `git-wo-delete` on PATH → allow. Escape hatch: CLAUDE_ALLOW_PUSH_DELETE=1
+# anywhere in the command text, a literal marker because a hook process never
+# sees the Bash call's env. The ask rules still apply to that call.
+#
+# What passes although it deletes only `wo/…` refs:
+#   - a ref from a variable set elsewhere, set twice, or read from a command.
+#   - a remote not written as `origin`, which git-wo-delete does not reach.
+#   - an option outside the list in `push` below. --force-with-lease is left
+#     out on purpose: git-wo-delete has no lease.
+#   - a call in backticks, in the string of `sh -c` or `eval`, in a heredoc
+#     that a shell runs, or behind `xargs`.
+#   - a call after a form that the scanner misreads: a quoted brace in `${…}`,
+#     and a case pattern inside `$(…)`, whose `)` it takes for the closing one.
+#
+# Owned by dotfiles (chezmoi → ~/.local/bin/claude-wo-delete-guard); wired from
+# the Claude PreToolUse hook in modify_settings.json.
+# Tests: scripts/test_claude_wo_delete_guard.py (unittest, CI).
+set -u
+
+command -v jq >/dev/null 2>&1 || exit 0
+command -v git-wo-delete >/dev/null 2>&1 || exit 0
+
+input=$(cat 2>/dev/null) || exit 0
+[ -n "$input" ] || exit 0
+
+cmd=$(printf '%s' "$input" | jq -r 'select(.tool_name == "Bash") | .tool_input.command // empty' 2>/dev/null) || exit 0
+
+case $cmd in
+*CLAUDE_ALLOW_PUSH_DELETE=1*) exit 0 ;;
+*push*wo/* | *wo/*push*) ;;
+*) exit 0 ;;
+esac
+
+# Prints one line per `git push` that deletes `wo/…` refs: the refs as the call
+# writes them, a tab, and the directory of `git -C`. Prints nothing when the call
+# deletes anything else, or something that this program cannot name.
+#
+# In a word, \002NAME\003 stands for `$NAME`, and \002\003 for an expansion
+# whose value the text does not hold. \037 ends each word of a command.
+#
+# `st` is a stack of what encloses the current character: D a double quote,
+# P a subshell, X a `$(…)`. An empty stack is the top level.
+# shellcheck disable=SC2016  # an awk program
+scan='
+function top() { return substr(st, length(st)) }
+function add(t) { w = w t; has = 1 }
+function word() {
+  if (has && !skip) line = line w "\037"
+  if (has) skip = 0
+  w = ""; has = 0
+}
+function finish() { word(); skip = 0; if (line != "") simple(line); line = "" }
+function open_x(d) {
+  d = length(st)
+  w_of[d] = w; line_of[d] = line; skip_of[d] = skip
+  w = line = ""; has = skip = 0
+  st = st "X"
+}
+function close_paren(t, d) {
+  finish()
+  t = top()
+  if (t != "") st = substr(st, 1, length(st) - 1)
+  if (t != "X") return
+  d = length(st)
+  w = w_of[d]; line = line_of[d]; skip = skip_of[d]
+  add("\002\003")
+}
+# Moves past the bodies of the heredocs that the line before i announced. A
+# delimiter that never comes means that it was no heredoc.
+function heredocs(q, j, p, t) {
+  for (q = 1; q <= nq; q++)
+    for (j = i + 1; j <= n; j = p + 1) {
+      p = index(substr(s, j), "\n")
+      p = p ? j + p - 1 : n + 1
+      t = substr(s, j, p - j)
+      if (tabs[q]) sub(/^\t+/, "", t)
+      if (t == delim[q]) { i = p; break }
+    }
+  nq = 0
+}
+function set(name, value) { val[name] = (name in val) ? "\002\003" : value }
+
+# One simple command: keeps what a variable is set to, and each `git push`.
+function simple(t, a, m, k, dir) {
+  m = split(t, a, "\037") - 1
+  for (k = 1; k <= m; k++) {
+    if (a[k] ~ /^(!|[{]|do|then|else|elif|if|while|until|time|command|env|nohup)$/) continue
+    if (a[k] == "timeout") { while (a[k + 1] ~ /^[-0-9]/) k++; continue }
+    if (!match(a[k], /^[A-Za-z_][A-Za-z0-9_]*=/)) break
+    set(substr(a[k], 1, RLENGTH - 1), substr(a[k], RLENGTH + 1))
+  }
+  if (a[k] == "for" && a[k + 2] == "in") {
+    t = ""
+    for (dir = k + 3; dir <= m; dir++) t = t (t == "" ? "" : "\037") a[dir]
+    set(a[k + 1], t)
+    return
+  }
+  if (a[k] !~ /^(.*\/)?git$/) return
+  dir = ""
+  for (k++; k <= m && a[k] ~ /^-/; k++) {
+    if (a[k] == "-C") { k++; dir = dir == "" ? a[k] : "\002\003" }
+    else if (a[k] == "-c") k++
+    else if (a[k] !~ /^(-P|--no-pager)$/) dir = "\002\003"
+  }
+  if (a[k] != "push") return
+  t = dir
+  for (k++; k <= m; k++) t = t "\037" a[k]
+  pushes[++np] = t
+}
+
+function is_wo(r) { return r ~ /^wo\/[^:]+$/ && r !~ /\002\003/ }
+function deletes_wo(r, a, m, k) {
+  sub(/^refs\/heads\//, "", r)
+  if (r !~ /^\002[A-Za-z0-9_]+\003$/) return is_wo(r)
+  r = substr(r, 2, length(r) - 2)
+  if (!(r in val)) return 0
+  m = split(val[r], a, "\037")
+  for (k = 1; k <= m; k++) if (!is_wo(a[k])) return 0
+  return m > 0
+}
+# Adds the push to `out`, or sets `other` when it deletes a ref that is not
+# `wo/…` or that this program cannot name.
+function push(t, a, m, k, r, del, odd, names, np, pos) {
+  m = split(t, a, "\037")
+  for (k = 2; k <= m; k++) {
+    if (a[k] == "--") { while (++k <= m) pos[++np] = a[k]; break }
+    if (a[k] !~ /^-./) { pos[++np] = a[k]; continue }
+    if (a[k] ~ /^(-n|--dry-run)$/) return
+    if (a[k] ~ /^(--mirror|--prune)$/) del = odd = 1
+    else if (a[k] ~ /^(--delete|-[dqvfu]*d[dqvfu]*)$/) del = 1
+    else if (a[k] ~ /^(-o|--push-option|--repo|--exec|--receive-pack)$/) { odd = 1; k++ }
+    else if (a[k] !~ /^(-[qvfu]+|--(quiet|verbose|force|atomic|porcelain|progress|no-progress|verify|no-verify|set-upstream))$/) odd = 1
+  }
+  for (k = 2; k <= np; k++) {
+    r = pos[k]
+    if (!del && r !~ /^[+]?:./) continue
+    if (!del) sub(/^[+]?:/, "", r)
+    if (!deletes_wo(r)) other = 1
+    sub(/^refs\/heads\//, "", r)
+    names = names " " r
+  }
+  if (names == "" && !(del && odd)) return
+  if (odd || pos[1] != "origin" || a[1] ~ /\002\003/) other = 1
+  out = out substr(names, 2) "\t" a[1] "\n"
+}
+
+{ s = s $0 "\n" }
+END {
+  n = length(s)
+  for (i = 1; i <= n; i++) {
+    c = substr(s, i, 1)
+    two = substr(s, i, 2)
+    quoted = top() == "D"
+    if (c == "\\") {
+      c = substr(s, ++i, 1)
+      if (c != "\n") add((quoted && c !~ /[$`"\\]/ ? "\\" : "") c)
+      continue
+    }
+    if (c == "`") {
+      while (++i <= n && (c = substr(s, i, 1)) != "`") if (c == "\\") i++
+      add("\002\003")
+      continue
+    }
+    if (two == "$(") {
+      if (substr(s, i, 3) == "$((" && (k = index(substr(s, i), "))"))) { i += k; add("\002\003"); continue }
+      open_x()
+      i++
+      continue
+    }
+    if (two == "${") {
+      t = substr(s, i + 2, 80)
+      if (match(t, /^[A-Za-z_][A-Za-z0-9_]*[}]/)) { add("\002" substr(t, 1, RLENGTH - 1) "\003"); i += RLENGTH + 1; continue }
+      for (k = 0; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (c == "\\") i++
+        else if (c == "{") k++
+        else if (c == "}" && !--k) break
+      }
+      add("\002\003")
+      continue
+    }
+    if (c == "$") {
+      t = substr(s, i + 1, 80)
+      if (match(t, /^[A-Za-z_][A-Za-z0-9_]*/)) { add("\002" substr(t, 1, RLENGTH) "\003"); i += RLENGTH; continue }
+      if (t ~ /^[0-9@*#?!$-]/) { add("\002\003"); i++; continue }
+    }
+    if (c == "\"") {
+      if (quoted) st = substr(st, 1, length(st) - 1)
+      else { st = st "D"; has = 1 }
+      continue
+    }
+    if (quoted) { add(c); continue }
+    if (c == "\047") {
+      if (!(k = index(substr(s, i + 1), "\047"))) exit
+      add(substr(s, i + 1, k - 1))
+      i += k
+      continue
+    }
+    if (two == "$\047") {
+      for (i += 2; i <= n && (c = substr(s, i, 1)) != "\047"; i++) add(c == "\\" ? substr(s, i++, 2) : c)
+      has = 1
+      continue
+    }
+    if (c == " " || c == "\t") { word(); continue }
+    if (c == "\n") { finish(); heredocs(); continue }
+    if (c == "#" && !has) { i += index(substr(s, i), "\n") - 2; continue }
+    if (c == "<" || c == ">" || two == "&>") {
+      if (w ~ /^[0-9]+$/) { w = ""; has = 0 }
+      word()
+      if (two == "<(" || two == ">(") { open_x(); i++; continue }
+      if (two == "<<" && substr(s, i, 3) != "<<<" && match(substr(s, i + 2, 200), /^-?[ \t]*[^ \t\n;&|()<>]+/)) {
+        t = substr(s, i + 2, RLENGTH)
+        i += RLENGTH + 1
+        tabs[++nq] = sub(/^-/, "", t)
+        gsub(/[ \t\047"\\]/, "", t)
+        delim[nq] = t
+        continue
+      }
+      while (substr(s, i + 1, 1) ~ /[<>&|]/) i++
+      skip = 1
+      continue
+    }
+    if (c == "(") { finish(); st = st "P"; continue }
+    if (c == ")") { close_paren(); continue }
+    if (c == ";" || c == "&" || c == "|") { finish(); continue }
+    add(c)
+  }
+  if (st != "") exit
+  for (k = 1; k <= np; k++) push(pushes[k])
+  if (other) exit
+  gsub(/\002/, "$", out)
+  gsub(/\003/, "", out)
+  printf "%s", out
+}'
+
+found=$(printf '%s\n' "$cmd" | LC_ALL=C awk "$scan" 2>/dev/null) || exit 0
+[ -n "$found" ] || exit 0
+
+{
+  echo "\`wo/\` の branch を \`git push\` で消すと、人間への確認で止まります。確認の出ない \`git-wo-delete\` を使ってください。"
+  echo "このコマンドは、どの部分も実行されていません。branch を消す部分を次に置き換えて、実行し直してください:"
+  while IFS=$'\t' read -r names dir; do
+    echo "  git-wo-delete $names${dir:+  （先に \`cd $dir\` する。git-wo-delete は、今いる repo の origin だけを見る）}"
+  done <<<"$found"
+  echo "\`git push\` で消す理由があるなら、コマンドの文字列に CLAUDE_ALLOW_PUSH_DELETE=1 を入れてください。人間への確認は出ます。"
+} >&2
+exit 2
