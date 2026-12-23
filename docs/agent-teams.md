@@ -280,6 +280,10 @@ work.
 - `EnterWorktree` also moves the session's transcript and its saved tool outputs to the folder that Claude Code
   keeps for the worktree. A tool-output path printed before the move then names a file that does not exist
   (measured).
+- After `EnterWorktree`, Claude Code refuses a whole Bash call that runs git in the main checkout or in another
+  worktree of the same repo, by `git -C <path>` or after a `cd`, inside the sandbox and outside it. A `cd` to the
+  main checkout runs when the call holds no git, and git runs in a checkout of another repo (measured on 2.1.357,
+  2026-12-23).
 - `ExitWorktree` with `action: "remove"` deletes the worktree and the branch `worktree-<topic>`. A branch made
   with `git switch -c` stays. When the worktree has commits, the call needs `discard_changes: true` (measured).
   That flag also drops uncommitted files, according to the tool's own description.

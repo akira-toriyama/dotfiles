@@ -23,6 +23,11 @@
 # It denies and does not rewrite: the gh call's flags and jq filter have no
 # mechanical translation to prq's one document.
 #
+# The message names the calls that pass, because sessions that had been denied
+# put the escape marker below on calls that pass without it: about 568 of the
+# 674 calls that carried it (transcripts of 2026-12-20 to 12-23, projects
+# t-6qa1).
+#
 # Fail-open by construction: no jq, unparseable stdin, a non-Bash tool, or no
 # `prq` on PATH (a cloud session, a machine before its first switch) → allow.
 # Escape hatch for a deliberate raw call (a field prq does not carry, such as
@@ -148,7 +153,8 @@ if reads_state "$cmd" && {
     echo "今の branch なら \`prq\` だけで読めます。1 行で両方が分かり、次にすることは exit code が示します:"
     echo "0 は merge する（\"draft\":true なら、先に \`gh pr ready\`）、1 は \`blockers\` に対処する、2 は待つ。"
     echo "CI を待つときは、\`cifail wait\` に期限を付けて使います。"
-    echo "意図して gh を直接呼ぶなら、コマンドの前に CLAUDE_ALLOW_RAW_GH_PR=1 を付けてください。"
+    echo "\`mergeStateStatus\` を外せば、\`gh pr view\` はそのまま通ります。\`gh pr diff\` は、この hook の対象外です。"
+    echo "止められる呼び出しを意図して使うときだけ、コマンドの前に CLAUDE_ALLOW_RAW_GH_PR=1 を付けてください。"
   } >&2
   exit 2
 fi
