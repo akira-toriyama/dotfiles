@@ -27,7 +27,7 @@ Applies to: `executable_git-stale-check` / `executable_zmk-log-capture.sh` /
 `executable_claude-epic-guard` / `executable_claude-pipestatus-guard` /
 `executable_claude-shared-body-guard` / `executable_claude-wo-delete-guard` /
 `executable_claude-context-note` / `executable_claude-model-note` /
-`executable_claude-prose-lint` /
+`executable_claude-prose-lint` / `executable_claude-epic-title` /
 `executable_imprint-battery-notify` / `modify_settings.json`.
 
 `modify_settings.json` is the extreme case of this category: on failure it **passes stdin through and exits 0**
@@ -83,6 +83,7 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 | `executable_claude-context-note` | `scripts/test_claude_context_note.py` |
 | `executable_claude-model-note` | `scripts/test_claude_model_note.py` |
 | `executable_claude-prose-lint` | `scripts/test_claude_prose_lint.py` |
+| `executable_claude-epic-title` | `scripts/test_claude_epic_title.py` |
 | `executable_claude-agent-usage` | `scripts/test_claude_agent_usage.py` |
 | `executable_git-wo-delete` | `scripts/test_git_wo_delete.py` |
 | `modify_settings.json` | `scripts/test_modify_settings.py` |
