@@ -165,6 +165,7 @@ class PrStateGuardTest(unittest.TestCase):
         self.assert_denied('zsh -lc "cd /r && gh pr checks 5"')
         self.assert_denied("eval 'cd /r; gh pr checks 5'")
         self.assert_denied("bash <<'EOF'\ncd /r\ngh pr checks 5\nEOF")
+        self.assert_denied("bash<<'EOF'\ncd /r\ngh pr checks 5\nEOF")
         self.assert_denied("cat <<'EOF' | sh\ncd /r; gh pr checks 5\nEOF")
 
     def test_the_reason_names_the_exit_codes_and_the_escape(self) -> None:

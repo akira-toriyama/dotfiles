@@ -40,6 +40,9 @@
 #     quotes or a heredoc.
 #   - a call after a case pattern inside `$(…)`: the `)` of the pattern is read
 #     as the end of the substitution.
+#   - a call in a heredoc that writes a script, which the command then runs.
+#   - a call after a form that the scanner misreads: a backslash at the end of the
+#     line that holds `<<EOF`, a second heredoc on that line, and `${x/ #/}`.
 # Known false positive: prose that names the call after a shell operator or at
 # the start of a line, in a command that also holds `sh -c`, `eval` or a heredoc
 # for `sh`, or in the second heredoc of one line.
@@ -133,7 +136,7 @@ END {
 # In a command that hands text to a shell, that text is code too, and nothing is
 # masked: the string of `sh -c` or `eval`, and a heredoc for `sh`.
 sh='(bash|dash|zsh|sh)'
-to_shell="(^|[^A-Za-z0-9_.-])(${sh}[[:space:]]([^|;&]*[[:space:]])?(-[a-z]*c[[:space:]]|<<)|eval[[:space:]])|[|][[:space:]]*${sh}([[:space:]]|\$)"
+to_shell="(^|[^A-Za-z0-9_.-])(${sh}([[:space:]]([^|;&]*[[:space:]])?-[a-z]*c[[:space:]]|([[:space:]][^|;&]*)?<<)|eval[[:space:]])|[|][[:space:]]*${sh}([[:space:]]|\$)"
 
 # The raw text goes first: a call that does not match there costs no awk.
 if reads_state "$cmd" && {
