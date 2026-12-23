@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# claude-lead-handover — start the next lead of an epic in a new Rex tab, then
+# close the pane of the lead that runs this.
+#
+# WHY: at every handover the human typed `exit`, started `claude` again and
+# pasted the first line for the next lead (projects t-hhs5). With this command
+# the human answers one question. The human still decides on every handover: the
+# lead runs this only after a YES (the agent-teams skill, 「lead: 交代する」).
+#
+# Order: every check comes before the new tab, and the old pane closes last.
+#   - The next lead has nothing but the epic's body, so the handover must be on
+#     origin as it stands in this checkout. A section that an earlier lead left
+#     there passes too: nothing in the body says who wrote it.
+#   - Closing the lead's pane ends its teammates and their tmux server
+#     (docs/agent-teams.md, "How a team ends"), so none may be left. A tmux error
+#     that does not mean "no server" refuses: it leaves their number unknown.
+#   - The pane closes only after Rex reports the next lead as `working`. Until
+#     then the old lead is the only one that can tell the human what went wrong.
+#
+# It closes the pane and not the tab: another pane in the tab is not the lead's.
+# A tab with no other pane goes with it. The close also ends this script, which
+# runs under the lead, so nothing can follow it.
+#
+# A teammate has no REX_BLOCK (home/modules/tmux.nix), so the lead's pane is out
+# of its reach here.
+#
+# FURROW_DIR names another board, as it does for furrow itself.
+# CLAUDE_LEAD_HANDOVER_WAIT overrides the 60 seconds (the tests shorten it).
+#
+# Exit: 0 the old pane is closed (the caller is gone by then) / 1 refused or
+# failed, with the old pane still open / 2 usage.
+#
+# Owned by dotfiles (chezmoi → ~/.local/bin/claude-lead-handover).
+# Tests: scripts/test_claude_lead_handover.py (unittest, CI).
+set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+usage: claude-lead-handover <epic> [<note>]
+
+Hand the lead of <epic> over to a new Claude Code session: open it in a new tab
+of this Rex session, wait until it works, and close this pane. Run it from the
+lead, after the human has agreed, and outside the Bash sandbox.
+
+Nothing happens unless the handover ("## lead の交代" in the body of <epic>) is
+on origin and every teammate of this lead has been stopped.
+
+  <note>      words of the human for the next lead, in one argument
+  -h, --help  show this help
+USAGE
+}
+
+die() {
+  printf 'claude-lead-handover: %s\n' "$1" >&2
+  exit 1
+}
+
+for arg in "$@"; do
+  case $arg in
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  esac
+done
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [[ ! $1 =~ ^e-[0-9a-z]{4}$ ]]; then
+  usage >&2
+  exit 2
+fi
+epic=$1
+note=${2:-}
+
+dir=/Volumes/workspace/github.com/akira-toriyama
+board=${FURROW_DIR:-$dir/projects/.furrow}
+limit=${CLAUDE_LEAD_HANDOVER_WAIT:-60}
+
+body=$board/bodies/$epic.md
+[ -f "$body" ] || die "no epic $epic on the board $board"
+grep -q '^## lead の交代' "$body" ||
+  die "the body of $epic has no \"## lead の交代\" section. Write the handover there first."
+git -C "$board" show "@{u}:./bodies/$epic.md" | cmp -s - "$body" ||
+  die "the body of $epic is not on origin as it stands here. Run \`furrow sync --include-body $epic\` first."
+
+[ -n "${REX_BLOCK:-}" ] || die 'REX_BLOCK is not set: this is not the pane of a lead in Rex.'
+
+# The root record, which has no id, is the session's own
+# (https://www.superlogical.com/rex/docs/build/program-status#records-and-ids).
+# A running teammate adds a record with an id (measured on Claude Code 2.1.357
+# and Rex 1.0.1, 2026-12-24).
+own='first(.records[] | select(.id == null))'
+
+status=$(rex block call -b "$REX_BLOCK" program_status) ||
+  die 'cannot read the status of this pane from Rex. The Bash sandbox blocks the socket of Rex: run this outside the sandbox.'
+pid=$(jq -r "$own | .owner.pid // empty" <<<"$status") || pid=
+[ -n "$pid" ] || die 'Rex reports no Claude Code in this pane.'
+
+if panes=$(tmux -L "claude-swarm-$pid" list-panes -a -F '#{pane_id}' 2>&1); then
+  count=$(grep -c . <<<"$panes") || true
+  [ "$count" = 0 ] ||
+    die "teammates that still have a pane: $count. Stop each one with TaskStop when its work is done, then run this again."
+else
+  case $panes in
+  *'no server running'* | *'No such file or directory'*) ;;
+  *) die "cannot tell whether a teammate is left: $panes" ;;
+  esac
+fi
+
+line="$epic の lead を引き継いで続けて。epic の本文の「lead の交代」から読む"
+[ -z "$note" ] || line="${line}。$note"
+
+next=$(rex run -s "$REX_BLOCK" -c "$dir" --json -- claude --model opus "$line" |
+  jq -er '.block_ids[0]') ||
+  die 'Rex did not confirm the new tab. Look for one before you run this again.'
+
+state=none
+deadline=$((SECONDS + limit))
+while [ "$state" != working ]; do
+  [ "$SECONDS" -lt "$deadline" ] ||
+    die "the next lead is not working after $limit seconds (its state: $state), so this pane stays open. Look at the new tab, pane $next."
+  sleep 0.5
+  state=$(rex block call -b "$next" program_status 2>/dev/null |
+    jq -r "$own | .state // \"none\"" 2>/dev/null) || state=unknown
+  state=${state:-none}
+done
+
+rex block close "$REX_BLOCK" ||
+  die "the next lead works in the new tab, pane $next, but this pane did not close. Close it by hand."

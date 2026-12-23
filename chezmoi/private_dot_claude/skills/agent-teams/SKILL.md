@@ -77,14 +77,20 @@ lead からは申請しない。人間に交代を頼まれたときも、手順
 注意がもう一度出たとき。
 
 1. 新しい teammate を起こさずに、動いている teammate が 0 人になるのを待つ。lead が終わると、teammate も止まる。
-   review 待ちで返ってきた task も、次の review 役を起こさず、2 の「残り」に書く。
+   返ってきた teammate は `TaskStop` で止める。review 待ちで返ってきた task も、次の review 役を起こさず、2 の「残り」に
+   書く。
 2. epic の本文の title の直後に、「lead の交代」の節を書く: 済んだこと、決まったこと、残り、次の一手、人間の答えを
    待っていること。この節は epic に 1 つだけで、名前を変えない。前の lead の節があれば、中身を置き換え、残したい
    経過は「経過」の節に移す。書き込みは `furrow edit <epic> --body-file <path> --expect-updated <updated>` で行う。
    `<updated>` は、本文を読んだときの `furrow show <epic> --json` の `updated`。手で編集した本文は、3 の
    `furrow sync` では送られない。
-3. `furrow sync` で送り、同じ turn で人間に交代を申請する。次の lead に打つ 1 行を示す:
-   `e-xxxx の lead を引き継いで続けて。epic の本文の「lead の交代」から読む`
+3. `furrow sync` で送り、同じ turn で人間に交代を申請する。質問は、行うことを名指しする: 「新しいタブで次の lead を
+   起動し、このタブを閉じてよいですか？」。auto mode は、人間が何を承認したかを会話から読む。
+4. 人間が YES と答えたら、`claude-lead-handover <epic>` を、サンドボックスの外で 1 回実行する。YES に一言が添えて
+   あれば、変えずに渡す: `claude-lead-handover <epic> '<一言>'`。次の lead が動き出すと、このタブは会話ごと閉じる。
+   - エラーで終わったら、このタブは閉じていない。新しいタブを開く前に断られたのなら、エラーが求めることをして、もう
+     一度実行する。新しいタブを開いた後なら、もう一度は実行せず、そのタブを見るよう人間に頼む。
+   - auto mode に止められたら、別の方法を試さず、人間が打つ 1 行を示す: `! claude-lead-handover <epic>`
 
 ## teammate
 
