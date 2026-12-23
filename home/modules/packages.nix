@@ -246,6 +246,10 @@ in
     # until+sleep の手書きループ撲滅（projects t-v1t1）。使い方の正典は
     # ~/.claude/skills/condition-wait/SKILL.md（exec の footgun 3 点もそこに記載）。
     wait4x
+    # timeout: runs one command with a time limit, and exits 124 when the limit
+    # ends it. macOS ships none. Not coreutils as a whole: its ls, date and stat
+    # would come before the BSD ones on PATH, and scripts written for BSD break.
+    (linkFarm "timeout" { "bin/timeout" = "${coreutils}/bin/timeout"; })
 
     # === document typesetting ===
     # typst: compiles documents kept as text (markup plus data files) to PDF.
