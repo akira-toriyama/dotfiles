@@ -33,35 +33,39 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
 - 指示に、対象の repo の worktree の path を書かない。teammate は、自分で作った worktree で作業する。上の場所で起動した
   lead では、hook の `claude-fanout-cwd-guard` はこれを止めない。
 - Agent の呼び出しに `isolation` を付けない。teammate ではなく subagent になる。
+- Agent が `Lock file is already being held` で失敗したら、同じ指示で起こし直す。1 つの応答で 10 人以上を起こすと、
+  一部がこれで失敗する。
 
 ## lead: 画面に出ない teammate の様子を見る
 
 tmux の外で起動した lead の teammate は、lead が作った別の tmux server の pane で動き、人間の画面には出ない。その pane
 にだけ出る質問には、lead が見るまで誰も気づかない。返ってくるのが遅い teammate がいたら、次をサンドボックスの外で
-実行する。1 行目は、pane が読める大きさになるように、server の window を広げる。
+実行する。
 
 ```sh
-tmux -L "claude-swarm-$PPID" resize-window -t claude-swarm -x 200 -y 200
-sleep 1
 tmux -L "claude-swarm-$PPID" list-panes -a -F '#{pane_id}' | while read -r pane; do
   echo "== $pane"
   tmux -L "claude-swarm-$PPID" capture-pane -p -t "$pane" | grep -v '^ *$' | tail -n 20
 done
 ```
 
-どの teammate の pane かは、入力欄の上の `@<名前>` で分かる。人間の答えが要る質問で止まっていたら、次をサンドボックスの
-外で実行し、window が人間の terminal の大きさに合うように戻す。出力されたコマンドを別の terminal で実行し、その pane で
-答えるよう、人間に頼む。
+どの teammate の pane かは、入力欄の上の `@<名前>` で分かる。人間の答えが要る質問で止まっていたら、
+`echo "tmux -L claude-swarm-$PPID a"` が出力するコマンドを別の terminal で実行し、その pane で答えるよう、人間に頼む。
+
+その terminal を閉じた後も、window は terminal の大きさのまま残る。pane が低くて読めないときは、次をサンドボックスの外で
+実行して window を広げ、1 秒待って読み直す。
 
 ```sh
-tmux -L "claude-swarm-$PPID" set-option -wu -t claude-swarm window-size
-echo "tmux -L claude-swarm-$PPID a"
+tmux -L "claude-swarm-$PPID" resize-window -t claude-swarm -x 200 -y 200 \; set-option -wu -t claude-swarm window-size
 ```
 
-## lead: teammate が review 待ちで返してきたら
+## lead: teammate が返してきたら
 
-CLAUDE.md の 4 節に従って、同じ task の次の review 役を起こすか、人間に返す。review 役への指示は、実装役への指示と
-同じ形にする。pull request の URL と引き継ぐことは、返してきた teammate が task の本文に書いている。
+1. 返ってきた結果を、task の本文と `origin` で確かめる。
+2. その teammate を `TaskStop` で止める。`task_id` には teammate の名前を渡す。止めるまで、teammate の pane とプロセスは
+   残る。Agent が `no space for a new pane` で失敗したら、結果を確かめた teammate を止めてから起こし直す。
+3. review 待ちなら、CLAUDE.md の 4 節に従って、同じ task の次の review 役を起こすか、人間に返す。review 役への指示は、
+   実装役への指示と同じ形にする。pull request の URL と引き継ぐことは、返してきた teammate が task の本文に書いている。
 
 ## lead: 交代する
 
@@ -100,12 +104,20 @@ task の進め方は、projects の [CLAUDE.md](https://github.com/akira-toriyam
 3. `git fetch origin` を、サンドボックスの外で実行する。
 4. `EnterWorktree` を呼ぶ。実装役は `name: <topic>`。review 役は、`<topic>` の後に自分の名前の末尾を付ける:
    `name: <topic>-review`。`<topic>` は、pull request の branch `wo/<topic>` から取る
-   （`gh pr view <URL> --json headRefName,headRefOid`）。
+   （`gh pr view <URL> --json headRefName,headRefOid`）。この `--json` に `mergeStateStatus` を足さない。hook の
+   `claude-pr-state-guard` が、`&&` や `;` でつないだ残りも含めて、コマンドを丸ごと止める。merge の状態と CI は
+   `prq <URL>` で読む。
 5. branch に移る。`git branch -m` での改名は、サンドボックスの中で失敗する。
    - 実装役: `git switch -c wo/<topic>` で作る。
    - review 役: `git switch wo/<topic>` で、前の teammate が残した branch に移る。`git rev-parse HEAD` が 4 の
      `headRefOid` と違えば、何も書き換えずに lead に返す。
 6. 2 で別の repo に移ったなら、worktree の中の `CLAUDE.md` を読む。`cd` しただけでは読み込まれない。
+
+### pull request の本文を渡す
+
+`gh pr create` と `gh pr edit` の本文は、標準入力（`--body-file - <<'EOF'`）か、自分の scratchpad に置いたファイルの
+絶対パスで渡す。`$TMPDIR` と `/tmp` のファイルはほかのセッションも書けるので、hook の `claude-pr-body-guard` が
+コマンドを止める。
 
 ### review 役: review して、印を付ける
 
@@ -117,8 +129,9 @@ task の進め方は、projects の [CLAUDE.md](https://github.com/akira-toriyam
 
 ### pull request の CI を待った後
 
-pull request の bot のコメントと check を読む: `gh pr view <番号> --comments` と `prq <番号>`。`prq` は、exit code だけで
-なく `non_blocking` も読む。review を求める check とそのコメントの形は、`.github` の
+pull request の bot のコメントと check を読む: `gh pr view <番号> --comments` と `prq <番号>`。`gh pr checks` は、
+`claude-pr-state-guard` が止める。`prq` は、exit code だけでなく `non_blocking` も読む。review を求める check と
+そのコメントの形は、`.github` の
 [docs/review-gate.md](https://github.com/akira-toriyama/.github/blob/main/docs/review-gate.md) にある。
 
 - **review を求めていない**: 「結果を返す」のとおり結果を書き、merge して、「merge の後に片付ける」に進む。

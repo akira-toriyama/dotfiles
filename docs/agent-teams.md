@@ -431,6 +431,19 @@ Measured in this subsection means counted in the transcripts of the leads of 202
   300k it was 1.9% and 5% (22 leads, measured). Both are rough signs. Unverified: how the quality of a lead's
   decisions changes with its context.
 
+## Starting and stopping teammates
+
+The counts come from the 692 Agent calls with a `name` in this machine's transcripts of 2026-12-18 to 2026-12-23.
+
+- **An Agent call can fail with `Lock file is already being held`** when one response makes many of them. Four
+  responses made 10 or more, and 14 of their 53 calls failed that way. None of the other 639 calls did
+  (measured). Each of the 14 teammates started when the lead repeated the call (measured).
+- **An Agent call fails with `no space for a new pane` when tmux cannot split the window again.** In all four
+  cases, the call worked after the lead had stopped finished teammates with `TaskStop` (measured).
+- **`TaskStop` with the teammate's name as its `task_id` ends the teammate's process and closes its pane.** For
+  a lead outside tmux, stopping the last teammate also ended the separate tmux server (measured on 2.1.357,
+  2026-12-23).
+
 ## How a team ends
 
 A lead that exits stops its teammates, and a lead that is killed leaves them running. `/exit` in a lead that
@@ -473,7 +486,9 @@ The skill gives the commands with which the lead reads the panes. They follow fr
 - A pane read right after `resize-window` may not be redrawn yet. One of 20 lacked its teammate's name, and none
   did after `sleep 1`.
 - `resize-window` fixes the size of the window. A terminal of 200 by 50 that attached then showed 4 of the 20
-  teammates. It showed all of them once the window's `window-size` option was unset.
+  teammates. It showed all of them once the window's `window-size` option was unset. When one `tmux` command
+  runs `resize-window` and then unsets the option, the window stays at 200 by 200 until a terminal attaches, and
+  then takes that terminal's size (measured on 2.1.357, 2026-12-23).
 
 After the lead was killed, find out whether its server is still running, and end it:
 
