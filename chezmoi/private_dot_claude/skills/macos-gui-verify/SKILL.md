@@ -33,6 +33,13 @@ family の外のアプリか、その場限りの手元での 1 回だけの確�
 - 調査に使う 2 つの変数（知らないと、毎回全部やり直しになる）: `CAPSULE_KEEP=1` =
   clone を残し、後から SSH で調べる / `CAPSULE_NO_BUILD=1` = 前回のホストでの build を
   再利用し、driver を速く繰り返す。
+- profile は、アプリの `origin/main` を fetch して build する。ほかのものを検証するときは、
+  profile の写しを作らず、変数で渡す:
+  - `CAPSULE_REF=<ref>`: その ref を build する。push していない branch も選べる。
+  - `CAPSULE_NAME=<札>`: 名前を `<profile>-<札>` に分ける。同じ profile を並べて回せる。
+  - `CAPSULE_DEPS="sill=<path>"`: 依存を、手元の package に差し替える。
+  - `CAPSULE_PATCH=<file>`: わざと壊した build などを、patch で作る。判定は `PASS` ではなく
+    `PATCHED BUILD, not the product` になる。
 - 対象のアプリの profile が無ければ、profile + driver + fixture の 3 つのファイルを
   書くところから始める（雛形 = `profiles/wand.toml`、手順 = capsule の
   `docs/design.md` §Adding an app）。
