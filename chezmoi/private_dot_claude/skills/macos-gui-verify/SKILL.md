@@ -5,7 +5,7 @@ description: macOS アプリの GUI の振る舞いを端から端まで検証�
 
 # macOS の GUI の検証 — family のアプリは capsule が既定、ホストで直接なら peekaboo
 
-> 出典: エージェント向けの CLI の調査（2026-07-03。採用の task = projects t-c0s2・done）。peekaboo = openclaw/Peekaboo（MIT）、homebrew.nix で宣言済み（`steipete/tap/peekaboo`）。
+> 出典: エージェント向けの CLI の調査（2026-07-03。採用の task = projects t-c0s2・done）。peekaboo = openclaw/Peekaboo（MIT）、homebrew.nix で宣言済み（`openclaw/tap/peekaboo`）。
 
 ## family のアプリの GUI の検証は capsule が既定（Tart VM の検証ラボ）
 

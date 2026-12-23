@@ -21,8 +21,8 @@
     # 削除した。残りの brew は WM と無関係なユーティリティのみ。
     taps = [
       "hashicorp/tap"  # packer 等のカスタム tap
-      # steipete/tap: peekaboo（openclaw/Peekaboo の公式配布 tap）用
-      "steipete/tap"
+      # peekaboo: the tap that openclaw/Peekaboo publishes its releases to.
+      "openclaw/tap"
     ];
     brews = [
       "typos-cli"  # Source code spell checker
@@ -45,7 +45,7 @@
       # peekaboo: macOS AX ツリー JSON dump + UI 操作 CLI（Claude Code の GUI 検証自走用、
       # projects t-c0s2）。nixpkgs に無く公式配布が tap のため brew 側で宣言。
       # 使い方の正典は ~/.claude/skills/macos-gui-verify/SKILL.md（TCC 前提もそこに記載）。
-      "steipete/tap/peekaboo"
+      "openclaw/tap/peekaboo"
     ];
 
     casks = [

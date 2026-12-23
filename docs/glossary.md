@@ -442,7 +442,7 @@ says when no measurement was taken. Why it is no gate is recorded in .github's
 Not home-built — **external CLIs that have been adopted**. peekaboo = fetching and driving the
 macOS AX tree (GUI verification), wait4x = waiting on a condition (log line / port / HTTP /
 process). Do not hand-write `until` + `sleep`.
-- Location: peekaboo = [`system/modules/homebrew.nix`](../system/modules/homebrew.nix) (`steipete/tap/peekaboo`),
+- Location: peekaboo = [`system/modules/homebrew.nix`](../system/modules/homebrew.nix) (`openclaw/tap/peekaboo`),
   wait4x = [`home/modules/packages.nix`](../home/modules/packages.nix)
 - **Don't call it:** AX ダンプツール, ポーリングループ
 
