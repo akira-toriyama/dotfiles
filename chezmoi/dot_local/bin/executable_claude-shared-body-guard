@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+# claude-shared-body-guard — PreToolUse guard for the body of a pull request or
+# of a furrow task that is read from a file other sessions can write.
+#
+# Denies, for a file under $TMPDIR, /tmp or /var/folders:
+#   - `gh pr create` and `gh pr edit` that read it: --body-file (or -F),
+#     `--body "$(cat …)"`, stdin (`< file`), a pipe from `cat`.
+#   - `furrow note`, `edit`, `add`, `set`, `move` and `done` that read it: the
+#     same four, and --file.
+#   - `cp` and `mv` of a Markdown file from there to a scratchpad.
+# A path that goes through a `scratchpad` directory passes: Claude Code gives
+# each interactive session its own. A variable that the command sets counts as
+# its value.
+#
+# Why this exists. $TMPDIR is one directory outside the Bash sandbox and
+# another one inside it, and every session on the machine shares both. So a
+# common name such as pr-body.md is another session's file, or an older one:
+#   - .github#343 (2026-12-20): two sessions wrote $TMPDIR/pr-body.md outside the
+#     sandbox, and the first one then edited its pull request from that file.
+#   - dotfiles#506 (2026-12-20): a session wrote $TMPDIR/pr-body.md inside the
+#     sandbox and ran `gh pr create` outside it, where the name was the file of
+#     dotfiles#504.
+#   - projects t-r8e2 (2026-12-23): the same with $TMPDIR/note.md and `furrow
+#     note`. The note of another task went into the body and was pushed.
+#   - zmk-vfx-beacon#114 (2026-12-23): this hook refused a call that also held
+#     the heredoc for body.md, so the file was never written. The session then
+#     copied $TMPDIR/body.md, another session's file, to its scratchpad and
+#     opened the pull request with it.
+# The last one is why a copy is refused by itself, in a call that holds neither
+# gh nor furrow, and why the reason says that the file was not written.
+#
+# A name that holds the task id is refused too. It would keep two tasks apart,
+# but not two sessions of one task, and it still names two files, one on each
+# side of the sandbox.
+#
+# Known blind spots (miss a call, never block a good one):
+#   - a path behind `cd "$TMPDIR"`, in a loop variable, or in a value that a
+#     command prints.
+#   - a copy by another command (`cat a.md > b.md`), a pipe from one (`sed … a.md |
+#     furrow note …`), or a copy to a place that is not a scratchpad.
+#   - gh or furrow behind a wrapper, a function or a path (`"$F" note …`), and a
+#     call that starts the string of `sh -c`.
+#   - `furrow add --batch`, `gh pr merge`, `gh pr comment`, `gh issue` and
+#     `gh release`.
+#   - a call after a form that mask.awk misreads. Its header lists them.
+# Known false positives: a furrow test board, a Markdown file copied to the
+# scratchpad that is no body, and prose that names such a call after a shell
+# operator or at the start of a line, in a command that also holds `sh -c`,
+# `eval` or a heredoc for `sh`.
+# projects t-gq5x counts all of these in the transcripts.
+# For a refusal that is wrong, the command text carries
+# CLAUDE_ALLOW_SHARED_BODY_FILE=1 (as a literal marker: a hook never sees the
+# variables of the call).
+#
+# Fail-open: no jq, no mask.awk, unparseable stdin, or another tool → allow. The
+# first tests read the raw payload, so a call that names no such directory costs
+# one bash start and no jq.
+#
+# Owned by dotfiles (chezmoi → ~/.local/bin/claude-shared-body-guard); wired from
+# the Claude PreToolUse hook in modify_settings.json (item 29).
+set -u
+
+input=$(cat 2>/dev/null) || exit 0
+case $input in *TMPDIR* | */tmp/* | */var/folders/*) ;; *) exit 0 ;; esac
+case $input in *'gh pr '* | *furrow* | *scratchpad*) ;; *) exit 0 ;; esac
+
+command -v jq >/dev/null 2>&1 || exit 0
+cmd=$(printf '%s' "$input" |
+  jq -r 'select(.tool_name == "Bash") | .tool_input.command // empty' 2>/dev/null) || exit 0
+case $cmd in *CLAUDE_ALLOW_SHARED_BODY_FILE=1*) exit 0 ;; esac
+printf '%s\n' "$cmd" | grep -Eq 'gh[[:space:]]+pr[[:space:]]|furrow[[:space:]]|(cp|mv)[[:space:]]' || exit 0
+
+# Prints the first shared path that a body is read from. The text comes from
+# mask.awk, so an operator or a blank in it is code.
+# shellcheck disable=SC2016  # an awk program
+find_shared='
+# Puts the value of a variable that the command itself sets in place of the
+# variable, from left to right. What a command prints (f=$(mktemp …)) is not
+# known, and leaves a `$`. A value that holds masked text is not kept: a line of
+# a heredoc can read as `S=…$S…$S`, and each such line would double the value.
+function resolve(s,    out, name, word) {
+  while (match(s, /[$]([A-Za-z_][A-Za-z0-9_]*|[{][A-Za-z_][A-Za-z0-9_]*[}])|(^|[ \t;&|({])[A-Za-z_][A-Za-z0-9_]*=/)) {
+    out = out substr(s, 1, RSTART - 1)
+    word = substr(s, RSTART, RLENGTH)
+    s = substr(s, RSTART + RLENGTH)
+    name = word
+    gsub(/[^A-Za-z0-9_]/, "", name)
+    if (word !~ /=$/) {
+      out = out (name in value ? value[name] : word)
+      continue
+    }
+    out = out word
+    match(s, /^[^ \t;&|()<>]*/)
+    word = substr(s, 1, RLENGTH)
+    s = substr(s, RLENGTH + 1)
+    word = resolve(word)
+    out = out word
+    gsub(/["\047]/, "", word)
+    if (word ~ /\001/) delete value[name]
+    else value[name] = word
+  }
+  return out s
+}
+# Puts the word SCRATCHPAD in place of a path through a scratchpad directory.
+function scratch(s,    out, word) {
+  while (match(s, /[^ \t\001"\047=|;&()<>]*\/scratchpad[^ \t\001"\047|;&()<>]*/)) {
+    word = substr(s, RSTART, RLENGTH)
+    out = out substr(s, 1, RSTART - 1) (word ~ /\/scratchpad(\/|$)/ ? "SCRATCHPAD" : word)
+    s = substr(s, RSTART + RLENGTH)
+  }
+  return out s
+}
+# Prints the shared path in what re matches: the one that ends it, or the first.
+function report(re, place,    call) {
+  if (!match($0, re)) return
+  call = substr($0, RSTART, RLENGTH)
+  match(call, shared place)
+  call = substr(call, RSTART, RLENGTH)
+  sub(/^["\047]/, "", call)
+  print call
+  exit
+}
+BEGIN {
+  # Command position, as in claude-pr-state-guard, which says why a backtick and
+  # a parenthesis in the middle of a line are left out.
+  start = "[ \t]*([(][ \t]*)?([A-Za-z_][A-Za-z0-9_]*=[^ \t]*[ \t]+)*"
+  pos = "(^|[|;&{]|[$][(]|(^|[ \t])(if|while|until|do|then|else|time|!|timeout[ \t]+[0-9]+[smh]?)[ \t]|exec.@ARGV.[ \t])" start
+  gh = "gh[ \t]+pr[ \t]+(create|new|edit)[ \t]"
+  furrow = "furrow[ \t]+(add|done|edit|move|note|set)[ \t]"
+  call = "(" gh "|" furrow ")"
+  # The rest of one simple command: no operator, except in a redirect (2>&1) and
+  # in a `$(…)`, up to three levels deep.
+  args = "([^|;&()]|[<>]&|&>|[(]([^()]|[(]([^()]|[(][^()]*[)])*[)])*[)])*"
+  arg = "(" args "[ \t])?"
+  shared = "[\"\047]?([$]TMPDIR|[$][{]TMPDIR|(/private)?/tmp/|(/private)?/var/folders/)[^ \t\"\047;|&()<>]*"
+  printed = "[$][(][ \t]*cat[ \t]+" shared
+}
+{
+  $0 = scratch(resolve($0))
+  report(pos call arg "(--body-file|--file|-F)[ \t=]*" shared, "$")
+  # This one reads `$(<file)` too.
+  report(pos call args "[^<]<[ \t]*" shared, "$")
+  report(pos gh arg "(--body|-b)[ \t=]+[^ \t()]*" printed, "$")
+  report(pos furrow args printed, "$")
+  report(pos "cat[ \t]+" shared args "[|]" start call)
+  report(pos "(cp|mv)[ \t]+" arg shared "([\"\047][^ \t\"\047;|&()<>]*)?[.]md[\"\047]?[ \t]" arg "[^ \t]*SCRATCHPAD")
+}'
+
+# Without mask.awk the text is empty and nothing matches.
+mask=${BASH_SOURCE[0]%/*}/../lib/claude-hooks/mask.awk
+file=$(printf '%s\n' "$cmd" | LC_ALL=C awk -v join=1 -f "$mask" 2>/dev/null |
+  LC_ALL=C awk "$find_shared")
+[ -n "$file" ] || exit 0
+
+# The mktemp call in the reason names $TMPDIR because a bare `mktemp` on macOS
+# writes to /var/folders, which the sandbox refuses (measured 2026-12-20).
+jq -n --arg file "$file" '{
+  hookSpecificOutput: {
+    hookEventName: "PreToolUse",
+    permissionDecision: "deny",
+    permissionDecisionReason: (
+      "何も実行していません。pull request か task の本文を、ほかの session も書ける場所から取ろうとしています: \($file)\n"
+      + "この呼び出しで書くはずだったファイルは、作られていません。"
+      + "そこに同じ名前のファイルがあれば、別の session の本文かもしれません。scratchpad に写しても同じです。\n"
+      + "本文をもう一度書いて、標準入力で渡してください: gh pr create … --body-file - <<'"'EOF'"'、"
+      + "furrow note <id> - <<'"'EOF'"'、furrow edit <id> --body-file - <<'"'EOF'"'\n"
+      + "ファイルが要るとき（公開した本文を直すときなど）は、system prompt にある自分の scratchpad の絶対パスに書きます。"
+      + "scratchpad の無い session では、同じ呼び出しの中で f=$(mktemp \"$TMPDIR/body.XXXXXX\") と作り、\"$f\" を渡します。\n"
+      + "この拒否が誤りなら、コマンドの前に CLAUDE_ALLOW_SHARED_BODY_FILE=1 を付けてください。")
+  }
+}'
+exit 0

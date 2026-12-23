@@ -9,3 +9,4 @@
 .claude/skills/agent-fanout
 .claude/agents/prose-reviewer.md
 .local/bin/claude-quota-note
+.local/bin/claude-pr-body-guard

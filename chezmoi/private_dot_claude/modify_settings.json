@@ -81,9 +81,10 @@
 #      sandbox key when it has no board to add. sandbox.enabled and network
 #      access stay the user's: they would hand GitHub and the SSH agent to
 #      every command.
-#  29. PreToolUse hook: claude-pr-body-guard denies a `gh pr create` or
-#      `gh pr edit` whose --body-file is in a temporary directory that every
-#      session shares; two pull requests got another session's body there.
+#  29. PreToolUse hook: claude-shared-body-guard denies a pull request or
+#      furrow task body that is read from a temporary directory that every
+#      session shares, and a copy of such a file to the scratchpad. Three pull
+#      requests and one task got another session's text there.
 #  30. env.CLAUDE_CODE_SUBAGENT_MODEL "opus", only if absent: a teammate or
 #      subagent that is given no model runs on Opus, not on its parent's
 #      model. A `model` on the Agent call or in the agent's definition takes
@@ -112,6 +113,8 @@
 #      only `wo/…` refs, before the ask rules of item 14 stop it, and names
 #      git-wo-delete. A deletion of anything else still asks. It allows
 #      everything where git-wo-delete is not on PATH.
+#  34. remove the handler of claude-pr-body-guard, the name of item 29's hook
+#      until 2026-12-23.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
@@ -145,7 +148,7 @@ cmd_prstate='$HOME/.local/bin/claude-pr-state-guard'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
 cmd_modelnote='$HOME/.local/bin/claude-model-note'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
-cmd_prbody='$HOME/.local/bin/claude-pr-body-guard'
+cmd_sharedbody='$HOME/.local/bin/claude-shared-body-guard'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
 cmd_proselint='$HOME/.local/bin/claude-prose-lint'
 # shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
@@ -167,7 +170,7 @@ if ! command -v jq >/dev/null 2>&1 || ! printf '%s' "$input" | jq -e . >/dev/nul
   exit 0
 fi
 
-out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" --arg prbody "$cmd_prbody" --arg modelnote "$cmd_modelnote" --arg proselint "$cmd_proselint" --arg wodelete "$cmd_wodelete" --arg boards "$boards" '
+out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" --arg sharedbody "$cmd_sharedbody" --arg modelnote "$cmd_modelnote" --arg proselint "$cmd_proselint" --arg wodelete "$cmd_wodelete" --arg boards "$boards" '
   def hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $cmd);
   def fanout_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $fanout);
   def vnc_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $vnc);
@@ -178,14 +181,15 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
   def pipestatus_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $pipestatus);
   def prstate_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $prstate);
   def modelnote_hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $modelnote);
-  def prbody_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $prbody);
+  def sharedbody_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $sharedbody);
   def proselint_hook_present: [ (.hooks.PostToolUse // [])[]?.hooks[]?.command ] | any(. == $proselint);
   def wodelete_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $wodelete);
 
   def retired: [ "$HOME/.local/bin/claude-work-report-check"
                , "$HOME/.local/bin/claude-projects-lint-note"
                , "$HOME/.local/bin/claude-list-table-note"
-               , "$HOME/.local/bin/claude-quota-note" ];
+               , "$HOME/.local/bin/claude-quota-note"
+               , "$HOME/.local/bin/claude-pr-body-guard" ];
   # Item 3 wrote the rundiff handler as /bin/sh -c "<a line naming the subcommand>".
   def is_rundiff_hook:
     (.args? // []) | (type == "array") and any(.[]; (type == "string") and test("rundiff hook rewrite"));
@@ -253,11 +257,11 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
         | (.hooks.PreToolUse //= [])
         | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $prstate, timeout: 10 } ] } ])
       end )
-  | ( if prbody_hook_present then .
+  | ( if sharedbody_hook_present then .
       else
           (.hooks //= {})
         | (.hooks.PreToolUse //= [])
-        | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $prbody, timeout: 10 } ] } ])
+        | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $sharedbody, timeout: 10 } ] } ])
       end )
   | ( if wodelete_hook_present then .
       else

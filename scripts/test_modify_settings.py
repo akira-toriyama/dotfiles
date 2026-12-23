@@ -41,7 +41,7 @@ CONTEXT_NOTE = "$HOME/.local/bin/claude-context-note"
 PIPESTATUS_GUARD = "$HOME/.local/bin/claude-pipestatus-guard"
 PR_STATE_GUARD = "$HOME/.local/bin/claude-pr-state-guard"
 MODEL_NOTE = "$HOME/.local/bin/claude-model-note"
-PR_BODY_GUARD = "$HOME/.local/bin/claude-pr-body-guard"
+SHARED_BODY_GUARD = "$HOME/.local/bin/claude-shared-body-guard"
 PROSE_LINT = "$HOME/.local/bin/claude-prose-lint"
 WO_DELETE_GUARD = "$HOME/.local/bin/claude-wo-delete-guard"
 WO_DELETE_ALLOW = "Bash(git-wo-delete:*)"
@@ -283,14 +283,14 @@ class Seeds(unittest.TestCase):
         self.assertEqual(entries[0]["matcher"], "Bash")
         self.assertIn("Bash(prq:*)", got["permissions"]["allow"])
 
-    def test_it_adds_the_pr_body_guard_on_bash_with_a_short_timeout(self) -> None:
+    def test_it_adds_the_shared_body_guard_on_bash_with_a_short_timeout(self) -> None:
         """A deny hook whose silent removal nothing else would reveal. It reads
         its payload and nothing else, so 10 s is headroom."""
         got = json.loads(run("{}").stdout)
         entries = [
             e
             for e in got["hooks"]["PreToolUse"]
-            if any(h.get("command") == PR_BODY_GUARD for h in e.get("hooks", []))
+            if any(h.get("command") == SHARED_BODY_GUARD for h in e.get("hooks", []))
         ]
         self.assertEqual(
             entries,
@@ -298,7 +298,7 @@ class Seeds(unittest.TestCase):
                 {
                     "matcher": "Bash",
                     "hooks": [
-                        {"type": "command", "command": PR_BODY_GUARD, "timeout": 10}
+                        {"type": "command", "command": SHARED_BODY_GUARD, "timeout": 10}
                     ],
                 }
             ],
@@ -523,6 +523,20 @@ class Retires(unittest.TestCase):
         self.assertNotIn(PJLINT_NOTE, commands(got, "SessionStart"))
         self.assertNotIn(QUOTA_NOTE, commands(got, "SessionStart"))
         self.assertIn(STALE_CHECK, commands(got, "SessionStart"))
+
+    def test_the_old_name_of_the_shared_body_guard_is_replaced(self) -> None:
+        """Both names in one file would run the old one, which is not there."""
+        old = "$HOME/.local/bin/claude-pr-body-guard"
+        given = {
+            "hooks": {
+                "PreToolUse": [
+                    {"matcher": "Bash", "hooks": [{"type": "command", "command": old}]}
+                ]
+            }
+        }
+        got = json.loads(run(json.dumps(given)).stdout)
+        self.assertNotIn(old, commands(got, "PreToolUse"))
+        self.assertEqual(commands(got, "PreToolUse").count(SHARED_BODY_GUARD), 1)
 
     def test_a_handler_beside_a_retired_one_survives(self) -> None:
         given = {

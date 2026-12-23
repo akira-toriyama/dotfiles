@@ -117,11 +117,11 @@ task の進め方は、projects の [CLAUDE.md](https://github.com/akira-toriyam
 worktree に入った後は、同じ repo の元の checkout やほかの worktree で git を動かさない。`git -C` でも `cd` の後でも、
 Claude Code がコマンドを丸ごと断る。`origin/main` は、worktree の中で読む（`git show origin/main:<path>`）。
 
-### pull request の本文を渡す
+### pull request と task の本文を渡す
 
-`gh pr create` と `gh pr edit` の本文は、標準入力（`--body-file - <<'EOF'`）か、自分の scratchpad に置いたファイルの
-絶対パスで渡す。`$TMPDIR` と `/tmp` のファイルはほかのセッションも書けるので、hook の `claude-pr-body-guard` が
-コマンドを止める。
+`gh pr create`・`gh pr edit`・`furrow note`・`furrow edit` の本文は、標準入力（`- <<'EOF'`）か、自分の scratchpad に
+書いたファイルの絶対パスで渡す。`$TMPDIR` と `/tmp` のファイルはほかのセッションも書けるので、hook の
+`claude-shared-body-guard` が、そこから読むコマンドと、そこの Markdown を scratchpad に写すコマンドを止める。
 
 ### 測定用の branch と tag を消す
 
