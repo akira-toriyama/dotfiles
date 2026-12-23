@@ -163,6 +163,10 @@ class SharedBodyGuardTest(unittest.TestCase):
                 self.assert_denied(
                     command, "$TMPDIR/a.txt" if "a.txt" in command else "$TMPDIR/pr.md"
                 )
+        self.assert_denied(f'cp "$TMPDIR"/b/*.md {SCRATCHPAD}/b/', "$TMPDIR")
+        self.assert_denied(
+            f'f=$TMPDIR/pr.md\nS={SCRATCHPAD}\ncp "$f" "$S/"', "$TMPDIR/pr.md"
+        )
 
     # --- denied: the other spellings ---
 
@@ -263,6 +267,8 @@ class SharedBodyGuardTest(unittest.TestCase):
         self.assert_allowed("furrow note t-1 done 2>$TMPDIR/err; wc -c < $TMPDIR/err")
         self.assert_allowed("furrow edit t-1 --body-file b.md > $TMPDIR/out.json")
         self.assert_allowed("gh pr edit 5 --title x && cat $TMPDIR/log")
+        self.assert_allowed("cat $TMPDIR/log; gh pr edit 5 --add-label reviewed")
+        self.assert_allowed("cat $TMPDIR/log 2>&1 & furrow note t-1 done")
 
     def test_allow_a_copy_that_brings_no_body_to_the_scratchpad(self) -> None:
         self.assert_allowed(f"cp $TMPDIR/a.py {SCRATCHPAD}/a.py; cp a.md b.md")
