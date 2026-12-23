@@ -63,6 +63,10 @@
       # Terminal, the outer host for tmux. Picked over Alacritty, which shows no
       # desktop notification from Claude Code and has open macOS IME issues.
       "ghostty"
+      # Terminal with sessions that outlive the app, and the `rex` command. Rex
+      # updates itself. `brew uninstall` and `brew reinstall` would stop the
+      # server that holds the sessions: the cask removes its launchd job.
+      "rex-app"
       "google-chrome"       # ブラウザ
       "the-unarchiver"      # 解凍
       "visual-studio-code"  # エディタ（主力。zed は統合して drop）
