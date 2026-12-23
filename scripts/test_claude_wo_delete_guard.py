@@ -230,6 +230,9 @@ class WoDeleteGuardTest(unittest.TestCase):
         for command in (
             "git push origin --delete $b # wo/a",
             "b=wo/a; b=$(cat f); git push origin --delete $b",
+            "b=wo/a; read -r b <f; git push origin --delete $b",
+            "b='wo/a main'; git push origin --delete $b",
+            "git push origin --delete wo/a+b",
             "for b in $(git branch -l 'wo/*'); do git push origin --delete $b; done",
             "git push origin --delete wo/$(cat f)",
             "git push origin --delete wo/a $1",

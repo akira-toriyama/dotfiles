@@ -31,6 +31,7 @@
 # What passes although it deletes only `wo/…` refs:
 #   - a ref from a variable set elsewhere, set twice, or read from a command.
 #   - a remote not written as `origin`, which git-wo-delete does not reach.
+#   - a name that git-wo-delete refuses, such as `wo/a+b`.
 #   - an option outside the list in `push` below. --force-with-lease is left
 #     out on purpose: git-wo-delete has no lease.
 #   - a call in backticks, in the string of `sh -c` or `eval`, in a heredoc
@@ -110,7 +111,7 @@ function set(name, value) { val[name] = (name in val) ? "\002\003" : value }
 function simple(t, a, m, k, dir) {
   m = split(t, a, "\037") - 1
   for (k = 1; k <= m; k++) {
-    if (a[k] ~ /^(!|[{]|do|then|else|elif|if|while|until|time|command|env|nohup)$/) continue
+    if (a[k] ~ /^(!|[{]|do|then|else|elif|if|while|until|time|command|env|nohup|export|local|typeset|declare|readonly)$/) continue
     if (a[k] == "timeout") { while (a[k + 1] ~ /^[-0-9]/) k++; continue }
     if (!match(a[k], /^[A-Za-z_][A-Za-z0-9_]*=/)) break
     set(substr(a[k], 1, RLENGTH - 1), substr(a[k], RLENGTH + 1))
@@ -121,6 +122,7 @@ function simple(t, a, m, k, dir) {
     set(a[k + 1], t)
     return
   }
+  if (a[k] == "read") while (++k <= m) set(a[k], "\002\003")
   if (a[k] !~ /^(.*\/)?git$/) return
   dir = ""
   for (k++; k <= m && a[k] ~ /^-/; k++) {
@@ -134,7 +136,7 @@ function simple(t, a, m, k, dir) {
   pushes[++np] = t
 }
 
-function is_wo(r) { return r ~ /^wo\/[^:]+$/ && r !~ /\002\003/ }
+function is_wo(r) { return r ~ /^wo\/[A-Za-z0-9{\002][A-Za-z0-9._\/{},\002\003-]*$/ && r !~ /\002\003/ }
 function deletes_wo(r, a, m, k) {
   sub(/^refs\/heads\//, "", r)
   if (r !~ /^\002[A-Za-z0-9_]+\003$/) return is_wo(r)
