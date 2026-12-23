@@ -31,7 +31,7 @@ Claude Code の agent teams: [docs/agent-teams.md](docs/agent-teams.md) /
 | DSL を持つプログラムの設定（zsh など） | **home-manager** `programs.*` | `home/modules/*.nix` |
 | 手で編集する生の dotfiles / バイナリの素材 | **chezmoi** | `chezmoi/dot_*` |
 | secret（SSH の鍵 / PAT など） | **chezmoi + 1Password `op`** | `chezmoi/private_*.tmpl` |
-| Claude への指示 / skills / agents / hooks | **chezmoi** | `chezmoi/private_dot_claude/` + `chezmoi/dot_local/bin/` |
+| Claude への指示 / skills / agents / hooks | **chezmoi** | `chezmoi/private_dot_claude/` + `chezmoi/dot_local/bin/` + `chezmoi/dot_local/lib/claude-hooks/` |
 
 **1 つのファイルに所有者は 1 つ。** Nix と chezmoi が同じファイルを両方で管理してはならない（事故の主な原因）。
 

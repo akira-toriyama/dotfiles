@@ -28,8 +28,9 @@
 # 674 calls that carried it (transcripts of 2026-12-20 to 12-23, projects
 # t-6qa1).
 #
-# Fail-open by construction: no jq, unparseable stdin, a non-Bash tool, or no
-# `prq` on PATH (a cloud session, a machine before its first switch) → allow.
+# Fail-open by construction: no jq, unparseable stdin, a non-Bash tool, no
+# mask.awk, or no `prq` on PATH (a cloud session, a machine before its first
+# switch) → allow.
 # Escape hatch for a deliberate raw call (a field prq does not carry, such as
 # one check's URL): put CLAUDE_ALLOW_RAW_GH_PR=1 in the command text. It is
 # honored as a literal marker because a hook process never sees the Bash
@@ -43,11 +44,8 @@
 #     of `sh -c`.
 #   - a call right after a backtick, and each call in backticks inside double
 #     quotes or a heredoc.
-#   - a call after a case pattern inside `$(…)`: the `)` of the pattern is read
-#     as the end of the substitution.
 #   - a call in a heredoc that writes a script, which the command then runs.
-#   - a call after a form that the scanner misreads: a backslash at the end of the
-#     line that holds `<<EOF`, a second heredoc on that line, and `${x/ #/}`.
+#   - a call after a form that mask.awk misreads. Its header lists them.
 # Known false positive: prose that names the call after a shell operator or at
 # the start of a line, in a command that also holds `sh -c`, `eval` or a heredoc
 # for `sh`, or in the second heredoc of one line.
@@ -78,7 +76,7 @@ esac
 # subshell parenthesis and any VAR=value prefixes. Two things are left out on
 # purpose, because in this fleet they are prose far more often than shell: a
 # backtick (Markdown), and a parenthesis in the middle of a line (an aside).
-# The dot in `exec.@ARGV` is a blank, which `mask` below replaces.
+# The dot in `exec.@ARGV` is a blank, which mask.awk replaces.
 pos='(^|[|;&{]|&&|\|\||\$\(|(^|[[:space:]])(do|then|else|time|!|timeout[[:space:]]+[0-9]+[smh]?)[[:space:]]|exec.@ARGV.[[:space:]])[[:space:]]*(\([[:space:]]*)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
 
 reads_state() {
@@ -86,68 +84,10 @@ reads_state() {
     printf '%s\n' "$1" | grep -Eq "${pos}gh[[:space:]]+pr[[:space:]]+view([[:space:]][^|;&]*)?mergeStateStatus"
 }
 
-# Replaces each blank inside data with \001, so that `gh pr` cannot match there.
-# Data is a quoted string, a comment and a heredoc body. A `$(…)` in double
-# quotes, or in a heredoc whose delimiter is not quoted, stays code. One pass
-# reads them all, because each can hold the characters that open another one.
-#
-# `st` is a stack of states, and its last letter is the current one: U code,
-# S '…', A $'…', D "…", H a heredoc body, Q a heredoc body behind a quoted
-# delimiter.
-# shellcheck disable=SC2016  # an awk program
-mask='
-function top() { return substr(st, length(st)) }
-function pop() { st = substr(st, 1, length(st) - 1) }
-function put(t) { if (top() != "U") gsub(/[ \t]/, "\001", t); out = out t }
-function ends(t) { if (tabs) sub(/^\t+/, "", t); return t == delim }
-# Reads the delimiter of a heredoc from w, the text after `<<`. A delimiter that
-# never comes means that this is no heredoc: a shift in $((…)), for example.
-function announce(w,    k) {
-  if (delim != "" || !match(w, /^-?[ \t]*[^ \t;&|()<>]+/)) return
-  delim = substr(w, 1, RLENGTH)
-  tabs = sub(/^-/, "", delim)
-  sub(/^[ \t]+/, "", delim)
-  body = gsub(/[\047"\\]/, "", delim) ? "Q" : "H"
-  for (k = n + 1; k <= NR; k++) if (ends(line[k])) return
-  delim = ""
-}
-{ line[NR] = $0 }
-END {
-  st = "U"
-  for (n = 1; n <= NR; n++) {
-    s = line[n]
-    if (top() ~ /[HQ]/ && ends(s)) { pop(); delim = ""; print s; continue }
-    out = ""
-    for (i = 1; i <= length(s); i++) {
-      c = substr(s, i, 1)
-      q = top()
-      before = i > 1 ? substr(s, i - 1, 1) : " "
-      if (q == "Q") { put(s); break }
-      if (c == "\\" && q != "S") { put(substr(s, i++, 2)); continue }
-      if (c == "$" && substr(s, i + 1, 1) == "(" && q ~ /[UDH]/) { put("$("); i++; st = st "U"; continue }
-      if (q == "U" && c == "#" && before ~ /[ \t;&|(]/) { st = st "C"; put(substr(s, i)); pop(); break }
-      if (q == "U" && before != "<" && substr(s, i, 2) == "<<") announce(substr(s, i + 2))
-      put(c)
-      if (c == "\047" && q ~ /[SA]/ || c == "\"" && q == "D" || c == ")" && q == "U" && length(st) > 1) pop()
-      else if (q == "U" && c == "\047") st = st (before == "$" ? "A" : "S")
-      else if (q == "U" && c == "\"") st = st "D"
-      else if (q == "U" && c == "(") st = st "U"
-    }
-    print out
-    if (delim != "" && top() == "U" && st !~ /[HQ]/) st = st body
-  }
-}'
-
-# In a command that hands text to a shell, that text is code too, and nothing is
-# masked: the string of `sh -c` or `eval`, and a heredoc for `sh`.
-sh='(bash|dash|zsh|sh)'
-to_shell="(^|[^A-Za-z0-9_.-])(${sh}([[:space:]]([^|;&]*[[:space:]])?-[a-z]*c[[:space:]]|([[:space:]][^|;&]*)?<<)|eval[[:space:]])|[|][[:space:]]*${sh}([[:space:]]|\$)"
-
 # The raw text goes first: a call that does not match there costs no awk.
-if reads_state "$cmd" && {
-  printf '%s\n' "$cmd" | grep -Eq "$to_shell" ||
-    reads_state "$(printf '%s\n' "$cmd" | LC_ALL=C awk "$mask")"
-}; then
+mask=${BASH_SOURCE[0]%/*}/../lib/claude-hooks/mask.awk
+if reads_state "$cmd" &&
+  reads_state "$(printf '%s\n' "$cmd" | LC_ALL=C awk -f "$mask" 2>/dev/null)"; then
   {
     echo "pull request の CI と merge の状態は prq で読んでください: \`prq <N> [-R owner/repo]\`。"
     echo "今の branch なら \`prq\` だけで読めます。1 行で両方が分かり、次にすることは exit code が示します:"
