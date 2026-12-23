@@ -40,6 +40,12 @@
       # capture-pane, and at 80x24 each of 6 panes has only 6 to 8 rows.
       # Measurements: docs/agent-teams.md, "The separate tmux server".
       set -g default-size 200x200
+
+      # REX_BLOCK is the id of a pane of Rex, the terminal app. A tmux server
+      # started in Rex hands that id to every pane it opens. Without this line,
+      # Rex's SessionStart hook tells each Claude Code teammate that the lead's
+      # pane is its own, and a teammate's `rex send` goes to that pane by default.
+      set-environment -gr REX_BLOCK
     '';
   };
 }

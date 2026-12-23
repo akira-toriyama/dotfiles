@@ -39,7 +39,7 @@ wait4x exec "kill -0 $PID" --invert-check -q -t 300s
 wait4x tcp 127.0.0.1:8080 -q -t 60s && wait4x exec 'grep -q ready /path/app.log' -q -t 60s
 ```
 
-古い定石の `timeout 60 tail -F | grep -m1` は使わない: 素の macOS には `timeout(1)` が無く、一致した後も tail が生き続けて、pipeline が終わらない（SIGPIPE が働かないことを実証済み）。
+古い定石の `timeout 60 tail -F | grep -m1` は使わない: 一致した後も tail が生き続けて、pipeline は期限まで終わらない（実測）。
 
 ## 見張っているもの
 
