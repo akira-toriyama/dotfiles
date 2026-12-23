@@ -33,6 +33,13 @@
       # A session is named after its furrow epic, id and title, and tmux cuts
       # the name in the status bar at 10 columns by default.
       set -g status-left-length 60
+
+      # The size of a window that no terminal shows; tmux's own default is
+      # 80x24. A Claude Code lead outside tmux puts all its teammates in one
+      # such window and passes no size. The lead reads their screens with
+      # capture-pane, and at 80x24 each of 6 panes has only 6 to 8 rows.
+      # Measurements: docs/agent-teams.md, "The separate tmux server".
+      set -g default-size 200x200
     '';
   };
 }

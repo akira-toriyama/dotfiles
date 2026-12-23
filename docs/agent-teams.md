@@ -38,7 +38,7 @@ is not a teammate's own. Inside the sandbox, which refuses `ps`, the command pri
 | Agent teams are on for a Claude Code started from a shell | `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` in [`home/modules/default.nix`](../home/modules/default.nix) |
 | Every teammate is a pane teammate | `teammateMode`, item 24 of [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json) |
 | A teammate or subagent that is given no model runs on Opus, except Explore, Plan and a fork ([The model of a subagent](#the-model-of-a-subagent)) | `CLAUDE_CODE_SUBAGENT_MODEL` in the `env` of `~/.claude/settings.json`, item 30 of [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json) |
-| tmux, its prefix key and the lines Claude Code asks for | [`home/modules/tmux.nix`](../home/modules/tmux.nix) |
+| tmux, its prefix key, the lines Claude Code asks for, and the size of a window that no terminal shows | [`home/modules/tmux.nix`](../home/modules/tmux.nix) |
 
 The comments at those places give the reason for each value. To turn agent teams off, delete the line of
 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` and run `darwin-rebuild switch`.
@@ -460,8 +460,16 @@ The skill gives the commands with which the lead reads the panes. They follow fr
 (2026-12-23):
 
 - Inside the Bash sandbox, `tmux` cannot connect to the server: `Operation not permitted`.
-- The server's window is 80 columns by 24 rows, and all teammates share it. With 6 teammates a pane had 6 to 8
-  rows, and with 20 it had 3 or 4. After `resize-window` to 200 by 200, the screens of all 20 were readable.
+- All teammates share one window of 200 columns by 200 rows. Claude Code passes no size when it creates the
+  window, and the server loads the user's tmux configuration, so the size is the `default-size` in
+  [`home/modules/tmux.nix`](../home/modules/tmux.nix) (measured on 2.1.357, 2026-12-23). At 80 by 24, tmux's own
+  default, a pane had 6 to 8 rows with 6 teammates, and 3 or 4 with 20.
+- At 200 by 200, a pane has 98 rows or more with 3 teammates, and 49 columns by 38 rows or more with 20. The
+  screens of all 20 were readable. At a width of 48 or 49 columns, the box `Waiting for team lead approval` and
+  the prompt below it need 24 rows, and the question whether to trust a folder needs 14 (measured on 2.1.357,
+  2026-12-23).
+- A terminal that attaches gives the window its own size, and the window keeps that size after the terminal
+  detaches. `resize-window` to 200 by 200 then makes the panes large again (measured on 2.1.357, 2026-12-23).
 - A pane read right after `resize-window` may not be redrawn yet. One of 20 lacked its teammate's name, and none
   did after `sleep 1`.
 - `resize-window` fixes the size of the window. A terminal of 200 by 50 that attached then showed 4 of the 20
