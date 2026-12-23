@@ -11,7 +11,8 @@ experimental, so measure again after an update before you rely on a measured fac
 
 ## Before a teammate calls `EnterWorktree`
 
-A teammate runs in one of two ways. A **pane teammate** is its own process in its own tmux pane. An
+A teammate runs in one of two ways. A **pane teammate** is its own process in its own tmux pane, which no
+terminal shows when the lead runs outside tmux ([The separate tmux server](#the-separate-tmux-server)). An
 **in-process teammate** runs inside the lead's process.
 
 > [!WARNING]
@@ -35,7 +36,7 @@ is not a teammate's own. Inside the sandbox, which refuses `ps`, the command pri
 | What | Where |
 |---|---|
 | Agent teams are on for a Claude Code started from a shell | `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` in [`home/modules/default.nix`](../home/modules/default.nix) |
-| Teammates open in panes | `teammateMode`, item 24 of [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json) |
+| Every teammate is a pane teammate | `teammateMode`, item 24 of [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json) |
 | A teammate or subagent that is given no model runs on Opus, except Explore, Plan and a fork ([The model of a subagent](#the-model-of-a-subagent)) | `CLAUDE_CODE_SUBAGENT_MODEL` in the `env` of `~/.claude/settings.json`, item 30 of [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json) |
 | tmux, its prefix key and the lines Claude Code asks for | [`home/modules/tmux.nix`](../home/modules/tmux.nix) |
 
@@ -48,8 +49,16 @@ While agent teams are on, an Agent call with a `name` starts a teammate, unless 
 
 ## Pane teammates and in-process teammates
 
-With `teammateMode` at `auto`, teammates open in panes when the lead runs inside tmux or iTerm2, and run
-in-process anywhere else ([docs](https://code.claude.com/docs/en/settings-reference#teammatemode)).
+This repo sets `teammateMode` to `tmux`, which makes every teammate a pane teammate. A lead inside tmux opens
+the pane in its own window, and a lead outside tmux opens it on a separate tmux server (measured on 2.1.356,
+2026-12-23). A lead reads a changed value when it starts
+([docs](https://code.claude.com/docs/en/agent-teams#choose-a-display-mode)).
+
+The value `auto` does not fit a lead outside tmux: teammates open in panes when the lead runs inside tmux or
+iTerm2, and run in-process anywhere else
+([docs](https://code.claude.com/docs/en/settings-reference#teammatemode)). The terminal app Rex is such a place.
+A lead in Rex got an in-process teammate with `auto`, and with `tmux` a pane teammate that Rex did not show
+(measured on 2.1.356 and Rex 1.0.1, 2026-12-23).
 
 | | Pane teammate | In-process teammate | Source |
 |---|---|---|---|
@@ -171,8 +180,11 @@ variable too ([docs](https://code.claude.com/docs/en/env-vars)).
 - The human can type into a teammate's own session: in the pane of a pane teammate, or, for an in-process
   teammate, after selecting it in the lead's agent panel
   ([docs](https://code.claude.com/docs/en/agent-teams#talk-to-teammates-directly)). Unverified: that path on
-  this machine, and where a question that a teammate asks with `AskUserQuestion` appears. The planning
-  teammate of section 1 of projects' CLAUDE.md depends on both.
+  this machine.
+- A question that a pane teammate asks with `AskUserQuestion` appears on the lead's screen, and the answer given
+  there reaches the teammate. Until then the teammate's pane shows `Waiting for team lead approval`. Both a lead
+  inside tmux and one outside it showed the question (measured on 2.1.356, 2026-12-23). The planning teammate of
+  section 1 of projects' CLAUDE.md talks to the human directly, by this path or the one above.
 
 ### Permission prompts
 
@@ -204,9 +216,15 @@ the hook).
 
 ## The directory the lead starts in
 
-A teammate starts in the lead's directory (measured for both kinds). That directory decides in which repos a
-teammate can create a worktree, because `EnterWorktree` with a `name` uses the repo that the session's shell is
-in, and `cd` moves the shell only within the session's working directories:
+A lead always starts in `/Volumes/workspace/github.com/akira-toriyama`, the directory that holds the repos, even
+for an epic that changes one repo (the user's decision, 2026-12-23). A teammate starts in the lead's directory
+(measured for both kinds), and from there it can create a worktree in any of the repos. A teammate of a lead
+that started in one repo cannot leave that repo: `EnterWorktree` with a `name` uses the repo that the session's
+shell is in, and `cd` moves the shell only within the session's working directories.
+
+The choice gives up two protections. The Bash sandbox lets a command write under the start directory, so the
+lead and its teammates can write to every repo there (measured 2026-12-17). `claude-fanout-cwd-guard` allows
+every Agent call of such a lead ([What this repo's hooks do](#what-this-repos-hooks-do)).
 
 | Session started in | Before `EnterWorktree` | Result |
 |---|---|---|
@@ -217,8 +235,6 @@ in, and `cd` moves the shell only within the session's working directories:
 
 - After a `cd` alone, the `CLAUDE.md` of the repo it leads to was not loaded, by the account of the two pane
   teammates (measured). Unverified: whether `EnterWorktree` loads it.
-- The Bash sandbox lets a command write under the start directory, so a lead started above several repos can
-  write to all of them (measured 2026-12-17).
 - `EnterWorktree` with a `path` outside the repo's `.claude/worktrees/` asks the human each time, and no
   permission rule turns that prompt off
   ([docs](https://code.claude.com/docs/en/worktrees#ask-claude-to-create-a-worktree)).
@@ -233,6 +249,8 @@ cover the repos in it (measured,
   stopped there. Nothing about it appeared on the lead's screen or in the lead's conversation, and the teammate
   waited 1 hour 20 minutes, until the human answered (measured).
 - A lead started in one repo gets the question at its own start, so its teammates in that repo do not (measured).
+  A lead started in the directory that holds the repos is not asked about them, so it checks every repo that the
+  epic changes before it starts a teammate.
 - The auto mode classifier refused a Claude session that tried to answer the question for the human (measured).
 
 This command prints `true` for a trusted repo and `false` for any other. It runs inside the sandbox:
@@ -417,24 +435,37 @@ Measured in this subsection means counted in the transcripts of the leads of 202
 
 A lead that exits stops its teammates, and a lead that is killed leaves them running. `/exit` in a lead that
 has a teammate asks first, with three choices: `Exit and stop tasks`, `Move to background and exit` and
-`Stay`. The table was measured with one idle teammate.
+`Stay`. The table was measured with one idle teammate. On 2.1.356 (2026-12-23), `Exit and stop tasks` also
+ended 6 idle teammates of a lead inside tmux and 20 of a lead outside it, in 3 seconds or less.
 
-| What happens to the lead | Lead inside tmux | Lead outside tmux, `teammateMode` at `tmux` |
+| What happens to the lead | Lead inside tmux | Lead outside tmux |
 |---|---|---|
 | `/exit`, then `Exit and stop tasks` | the teammate's process and pane are gone | the teammate and its tmux server are gone |
 | `/exit`, then `Move to background and exit` | the lead goes on as a background session; the teammate's process and pane are gone | unverified |
 | Its tmux client detaches, or the client's terminal is closed | both go on, and still exchange messages after a new attach | does not apply |
+| Rex, the terminal app that shows it, quits and is opened again | does not apply | the lead, the teammate and its tmux server go on in the same processes, and the teammate answers a message (measured on 2.1.356 and Rex 1.0.1, 2026-12-23) |
 | Its pane or terminal window is closed | the teammate's process and pane are gone | the teammate and its tmux server are gone |
 | It is killed with `SIGKILL` | the teammate runs on until its pane is closed | the teammate and its tmux server run on |
 
-Unverified: `/exit` while a teammate is working, and with two or more teammates.
+Unverified: `/exit` while a teammate is working. For a lead in Rex, also unverified: closing its pane, an update
+or a restart of the Rex server, and a restart of the Mac.
 
 ### The separate tmux server
 
-A lead outside tmux whose `teammateMode` is `tmux` opens the panes on a tmux server of its own, named
-`claude-swarm-<pid>` after the lead's process id. The command that attaches to it is printed above the lead's
-prompt (measured). This repo sets another value, so this happens only in a session started with a different
-one, such as with `--teammate-mode tmux`.
+A lead outside tmux opens the panes on a tmux server of its own, named `claude-swarm-<pid>` after the lead's
+process id, which is `$PPID` in the lead's Bash calls. No terminal shows those panes until a person attaches. The
+command that attaches is printed above the lead's prompt (measured).
+
+The skill gives the commands with which the lead reads the panes. They follow from what was measured on 2.1.356
+(2026-12-23):
+
+- Inside the Bash sandbox, `tmux` cannot connect to the server: `Operation not permitted`.
+- The server's window is 80 columns by 24 rows, and all teammates share it. With 6 teammates a pane had 6 to 8
+  rows, and with 20 it had 3 or 4. After `resize-window` to 200 by 200, the screens of all 20 were readable.
+- A pane read right after `resize-window` may not be redrawn yet. One of 20 lacked its teammate's name, and none
+  did after `sleep 1`.
+- `resize-window` fixes the size of the window. A terminal of 200 by 50 that attached then showed 4 of the 20
+  teammates. It showed all of them once the window's `window-size` option was unset.
 
 After the lead was killed, find out whether its server is still running, and end it:
 

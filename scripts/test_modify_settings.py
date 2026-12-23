@@ -420,13 +420,13 @@ class Seeds(unittest.TestCase):
         got = json.loads(run(json.dumps(given)).stdout)
         self.assertEqual(got["env"], given["env"])
 
-    def test_it_holds_teammate_mode_at_auto(self) -> None:
+    def test_it_holds_teammate_mode_at_tmux(self) -> None:
         """Unlike model and effortLevel, this key is not the live file's to
-        change: the user wants agent teammates in tmux panes on every apply."""
-        for given in ({}, {"teammateMode": "in-process"}):
+        change: every apply gives a teammate a process of its own."""
+        for given in ({}, {"teammateMode": "auto"}, {"teammateMode": "in-process"}):
             with self.subTest(given=given):
                 got = json.loads(run(json.dumps(given)).stdout)
-                self.assertEqual(got["teammateMode"], "auto")
+                self.assertEqual(got["teammateMode"], "tmux")
 
     def test_it_seeds_the_focus_view_and_no_spinner_tips_when_absent(self) -> None:
         got = json.loads(run("{}").stdout)

@@ -51,12 +51,12 @@
 #      sandbox prompt then stood in for claude-epic-guard's question (item
 #      12). A furrow write touches only that .furrow directory: autocommit is
 #      opt-in, and the board config names no command to run.
-#  24. teammateMode "auto", set on every apply: the user wants agent
-#      teammates in tmux panes held on. Measured inside tmux on Claude Code
-#      2.1.353 (2026-12-20): with "auto" a teammate opened in its own pane,
-#      and with "in-process" it did not. With no key, 2.1.352 opened panes
-#      too (2026-12-18), but the docs name in-process as the default
-#      (code.claude.com/docs/en/settings-reference#teammatemode).
+#  24. teammateMode "tmux", set on every apply: a teammate must be a process of
+#      its own, because one that runs in the lead's process moves the lead too
+#      when it calls EnterWorktree (docs/agent-teams.md). Measured on Claude
+#      Code 2.1.356 (2026-12-23): with "tmux", a teammate is a process of its
+#      own inside tmux and outside it; with "auto", it ran in the lead's
+#      process in the terminal app Rex, which is not tmux.
 #      home/modules/default.nix turns agent teams on, for a Claude Code
 #      started from a shell.
 #  25. viewMode "focus", only if absent: every session starts in the focus
@@ -287,7 +287,7 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
   | (.effortLevel //= "xhigh")
   | (.env //= {})
   | (.env.CLAUDE_CODE_SUBAGENT_MODEL //= "opus")
-  | .teammateMode = "auto"
+  | .teammateMode = "tmux"
   | (.viewMode //= "focus")
   # `has`, not `//=`, which reads a live false as absent: harmless for the
   # seed of false, and wrong for the seed of true.
