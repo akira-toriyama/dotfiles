@@ -30,8 +30,8 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
 - **Agent の `name` は、CLAUDE.md の 1 節と 3 節の形にする。** teammate は、その末尾から自分の役割を読む。
 - **Agent の `model` は、task が agent `fable-architect` の description の条件に当たるときだけ付ける。** 値は
   `fable`。付けなければ、teammate は Opus で動く。
-- 指示に、対象の repo の worktree の path を書かない。teammate は、自分で作った worktree で作業する。親で起動した lead
-  では、hook の `claude-fanout-cwd-guard` はこれを止めない。
+- 指示に、対象の repo の worktree の path を書かない。teammate は、自分で作った worktree で作業する。上の場所で起動した
+  lead では、hook の `claude-fanout-cwd-guard` はこれを止めない。
 - Agent の呼び出しに `isolation` を付けない。teammate ではなく subagent になる。
 
 ## lead: 画面に出ない teammate の様子を見る
