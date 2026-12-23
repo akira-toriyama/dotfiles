@@ -173,6 +173,20 @@ class PrStateGuardTest(unittest.TestCase):
         for needle in ("exit code", "cifail wait", "CLAUDE_ALLOW_RAW_GH_PR=1"):
             self.assertIn(needle, p.stderr)
 
+    def test_the_reason_names_the_calls_that_pass(self) -> None:
+        # 通る形を言わない文では、印の要らない呼び出しにも escape marker が付いた
+        p = self.run_guard(bash_call("gh pr view 5 --json title,mergeStateStatus"))
+        self.assertEqual(p.returncode, 2)
+        for needle in ("`mergeStateStatus` を外せば", "`gh pr diff` は"):
+            self.assertIn(needle, p.stderr)
+        for command in (
+            "gh pr view 5 --json title",
+            "gh pr view 5 --comments",
+            "gh pr diff 5",
+        ):
+            with self.subTest(command):
+                self.assert_allowed(command)
+
     # --- 止めない側 ---
 
     def test_allow_view_of_other_fields(self) -> None:

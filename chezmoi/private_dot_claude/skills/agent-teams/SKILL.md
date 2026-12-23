@@ -114,6 +114,9 @@ task の進め方は、projects の [CLAUDE.md](https://github.com/akira-toriyam
      `headRefOid` と違えば、何も書き換えずに lead に返す。
 6. 2 で別の repo に移ったなら、worktree の中の `CLAUDE.md` を読む。`cd` しただけでは読み込まれない。
 
+worktree に入った後は、同じ repo の元の checkout やほかの worktree で git を動かさない。`git -C` でも `cd` の後でも、
+Claude Code がコマンドを丸ごと断る。`origin/main` は、worktree の中で読む（`git show origin/main:<path>`）。
+
 ### pull request の本文を渡す
 
 `gh pr create` と `gh pr edit` の本文は、標準入力（`--body-file - <<'EOF'`）か、自分の scratchpad に置いたファイルの
