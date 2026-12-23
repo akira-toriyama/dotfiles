@@ -95,8 +95,11 @@
 #      person writes in the live file survives.
 #  31. PostToolUse hook: claude-prose-lint runs Vale and textlint on the
 #      Markdown file that a Write or Edit changed, and hands the findings
-#      back. Timeout 20 s: the largest document for Claude in the fleet
-#      (82 KB) took 2.0 s, almost all of it textlint (2026-12-22).
+#      back. Timeout 60 s, set on every apply: a hook that is stopped at its
+#      timeout loses its findings, and Claude is told nothing (measured with
+#      `claude -p` 2.1.357, 2026-12-23). Under load, nearly all the time is
+#      textlint: at a load average near 100, four of these hooks at once took
+#      up to 24.8 s, and one alone 3.5 to 11.5 s at 97 to 162 (2026-12-23).
 #  32. remoteControlAtStartup true, only if absent: every interactive session
 #      connects to Remote Control when it starts, without `/remote-control`.
 #      Claude Code ignores a true in project and local settings, and honors
@@ -110,7 +113,7 @@
 # file: a removal is its own item, as 17 is.
 #
 # Idempotent: every merge is a set union, so re-apply never duplicates and the
-# user's own entries survive; item 24 alone replaces a live value. Hook
+# user's own entries survive; only items 24 and 31 replace a live value. Hook
 # commands keep a literal $HOME.
 #
 # Fail-safe: with no jq, unparseable input, or input the transform cannot take,
@@ -255,11 +258,12 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
         | (.hooks.PostToolUse //= [])
         | (.hooks.PostToolUse += [ { hooks: [ { type: "command", command: $contextnote, timeout: 10 } ] } ])
       end )
-  | ( if proselint_hook_present then .
+  | ( if proselint_hook_present then
+        (.hooks.PostToolUse[]?.hooks[]? | select(.command == $proselint) | .timeout) = 60
       else
           (.hooks //= {})
         | (.hooks.PostToolUse //= [])
-        | (.hooks.PostToolUse += [ { matcher: "Edit|Write|MultiEdit", hooks: [ { type: "command", command: $proselint, timeout: 20 } ] } ])
+        | (.hooks.PostToolUse += [ { matcher: "Edit|Write|MultiEdit", hooks: [ { type: "command", command: $proselint, timeout: 60 } ] } ])
       end )
   | ( if pipestatus_hook_present then .
       else

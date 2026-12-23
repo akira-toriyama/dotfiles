@@ -317,10 +317,36 @@ class Seeds(unittest.TestCase):
         self.assertIn(
             {
                 "matcher": "Edit|Write|MultiEdit",
-                "hooks": [{"type": "command", "command": PROSE_LINT, "timeout": 20}],
+                "hooks": [{"type": "command", "command": PROSE_LINT, "timeout": 60}],
             },
             got["hooks"]["PostToolUse"],
         )
+
+    def test_a_live_prose_lint_hook_gets_the_timeout_and_nothing_else_changes(
+        self,
+    ) -> None:
+        """Seeding only when absent would leave a live 20 s as it is, and a hook
+        that runs into its timeout loses its findings without a word."""
+
+        def settings(prose_lint: dict[str, Any]) -> dict[str, Any]:
+            group = {
+                "matcher": "Edit|Write|MultiEdit",
+                "hooks": [
+                    {"type": "command", "command": PROSE_LINT, **prose_lint},
+                    {"type": "command", "command": "mine", "timeout": 5},
+                ],
+            }
+            return {"hooks": {"PostToolUse": [group]}}
+
+        want = json.loads(run(json.dumps(settings({"timeout": 60}))).stdout)
+        self.assertIn(
+            settings({"timeout": 60})["hooks"]["PostToolUse"][0],
+            want["hooks"]["PostToolUse"],
+        )
+        for live in ({"timeout": 20}, {}):
+            with self.subTest(live=live):
+                got = json.loads(run(json.dumps(settings(live))).stdout)
+                self.assertEqual(got, want)
 
     def test_a_remote_ref_deletion_is_allowed_only_through_git_wo_delete(self) -> None:
         """An allow rule on `git push origin --delete wo/*` also matched a tag
