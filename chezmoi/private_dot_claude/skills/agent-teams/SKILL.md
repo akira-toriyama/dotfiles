@@ -62,8 +62,9 @@ tmux -L "claude-swarm-$PPID" resize-window -t claude-swarm -x 200 -y 200 \; set-
 ## lead: teammate が返してきたら
 
 1. 返ってきた結果を、task の本文と `origin` で確かめる。
-2. その teammate を `TaskStop` で止める。`task_id` には teammate の名前を渡す。止めるまで、teammate の pane とプロセスは
-   残る。Agent が `no space for a new pane` で失敗したら、結果を確かめた teammate を止めてから起こし直す。
+2. 作業を終えた teammate を `TaskStop` で止める。人間の答えを待っている teammate は止めない。`task_id` には teammate の
+   名前を渡す。止めるまで、teammate の pane とプロセスは残る。Agent が `no space for a new pane` で失敗したら、結果を
+   確かめた teammate を止めてから起こし直す。
 3. review 待ちなら、CLAUDE.md の 4 節に従って、同じ task の次の review 役を起こすか、人間に返す。review 役への指示は、
    実装役への指示と同じ形にする。pull request の URL と引き継ぐことは、返してきた teammate が task の本文に書いている。
 
