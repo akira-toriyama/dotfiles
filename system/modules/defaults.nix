@@ -61,6 +61,18 @@
         NSAppSleepDisabled = true;               # App Nap 無効
       };
     };
+
+    # === root's own domains (activation runs these as root, not as the user) ===
+    CustomSystemPreferences = {
+      # Exempts the subnet of the Tart VMs from Local Network privacy (Apple TN3179, macOS 15.5
+      # or later). Without it, macOS drops packets of established ssh connections to a VM:
+      # capsule's docs/design.md, `reason: NECP`. It takes effect after a restart of the Mac.
+      # Kept to this subnet, because it lets every app reach the addresses without asking.
+      "com.apple.network.local-network" = {
+        AllowedEthernetLocalNetworkAddresses = [ "192.168.64.0/24" ];
+        AllowedWiFiLocalNetworkAddresses = [ "192.168.64.0/24" ];
+      };
+    };
   };
 
   # ~/Library を Finder で見えるように（chflags nohidden）。
