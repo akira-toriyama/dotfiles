@@ -1,6 +1,6 @@
 ---
 name: agent-teams
-description: akira-toriyama の repo で、Claude Code の agent teams の teammate を起こす前（lead）と、teammate として起動されたときに使う — lead を起動する場所、teammate への指示の書き方、review 役の起こし方、lead の交代の仕方、実装役と review 役の手順、自分の worktree への入り方と片付け、結果の返し方。名前を付けない subagent と Workflow には使わない。
+description: akira-toriyama の repo で、Claude Code の agent teams の teammate を起こす前（lead）と、teammate として起動されたときに使う — lead を起動する場所、teammate への指示の書き方、画面に出ない teammate の様子の見方、review 役の起こし方、lead の交代の仕方、実装役と review 役の手順、自分の worktree への入り方と片付け、結果の返し方。名前を付けない subagent と Workflow には使わない。
 ---
 
 # agent teams
@@ -12,12 +12,13 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
 
 ## lead: teammate を起こす前に
 
-- 次の 4 つを確かめる。1 つでも違えば teammate を起こさない。初めの 2 つのどちらかが違うときは、正しい場所の tmux の
-  中で lead を起動し直すよう人間に頼む。
-  - **tmux の中にいる**（`$TMUX` が空でない）。外だと teammate は in-process になり、自分の worktree に入れない。
-  - **起動した場所が epic に合っている。** 1 つの repo で済む epic は、その repo の checkout。複数の repo を直す epic は、
-    `/Volumes/workspace/github.com/akira-toriyama/`。
-  - **複数の repo を直す epic なら、対象の repo がすべて信頼済みである。** docs の
+- 次の 4 つを確かめる。1 つでも違えば teammate を起こさない。初めの 2 つのどちらかが違うときは、lead を起動し直すよう
+  人間に頼む。
+  - **teammate が別のプロセスになる。** `jq -r .teammateMode ~/.claude/settings.json` が `tmux` を返す。ほかの値だと、
+    tmux の外の teammate は lead のプロセスの中で動き、自分の worktree に入れない。そのときは、起動し直す前に
+    `chezmoi apply` も頼む。
+  - **`/Volumes/workspace/github.com/akira-toriyama` で起動している。** 1 つの repo だけを直す epic でも同じ。
+  - **epic が直す repo が、すべて信頼済みである。** docs の
     [Trust in the target repos](https://github.com/akira-toriyama/dotfiles/blob/main/docs/agent-teams.md#trust-in-the-target-repos)
     のコマンドで確かめる。まだの repo があれば、その repo で一度 Claude Code を開いて信頼の確認に答えるよう、人間に
     頼む。Claude は代わりに答えない。
@@ -29,9 +30,33 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
 - **Agent の `name` は、CLAUDE.md の 1 節と 3 節の形にする。** teammate は、その末尾から自分の役割を読む。
 - **Agent の `model` は、task が agent `fable-architect` の description の条件に当たるときだけ付ける。** 値は
   `fable`。付けなければ、teammate は Opus で動く。
-- 指示に、同じ repo の別の worktree の path を書かない。1 つの repo で起動した lead では、hook の
-  `claude-fanout-cwd-guard` が起動を止める。
+- 指示に、対象の repo の worktree の path を書かない。teammate は、自分で作った worktree で作業する。親で起動した lead
+  では、hook の `claude-fanout-cwd-guard` はこれを止めない。
 - Agent の呼び出しに `isolation` を付けない。teammate ではなく subagent になる。
+
+## lead: 画面に出ない teammate の様子を見る
+
+tmux の外で起動した lead の teammate は、lead が作った別の tmux server の pane で動き、人間の画面には出ない。その pane
+にだけ出る質問には、lead が見るまで誰も気づかない。返ってくるのが遅い teammate がいたら、次をサンドボックスの外で
+実行する。1 行目は、pane が読める大きさになるように、server の window を広げる。
+
+```sh
+tmux -L "claude-swarm-$PPID" resize-window -t claude-swarm -x 200 -y 200
+sleep 1
+tmux -L "claude-swarm-$PPID" list-panes -a -F '#{pane_id}' | while read -r pane; do
+  echo "== $pane"
+  tmux -L "claude-swarm-$PPID" capture-pane -p -t "$pane" | grep -v '^ *$' | tail -n 20
+done
+```
+
+どの teammate の pane かは、入力欄の上の `@<名前>` で分かる。人間の答えが要る質問で止まっていたら、次をサンドボックスの
+外で実行し、window が人間の terminal の大きさに合うように戻す。出力されたコマンドを別の terminal で実行し、その pane で
+答えるよう、人間に頼む。
+
+```sh
+tmux -L "claude-swarm-$PPID" set-option -wu -t claude-swarm window-size
+echo "tmux -L claude-swarm-$PPID a"
+```
 
 ## lead: teammate が review 待ちで返してきたら
 
