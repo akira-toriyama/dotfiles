@@ -77,17 +77,28 @@ SSH 経由の合成キーの CGEvent は、VM の中のアプリに**届かな�
 
 ## 前提（TCC）
 
-- Accessibility + Screen Recording の許可は、**CLI 本体ではなく、ホストのアプリ（Terminal / IDE）に付与**する（TCC の responsible code の仕組み）。手元で build し直した binary でも、同じホストから動かす限り、付与し直す必要はない。
-- 確認: `peekaboo permissions status --all-sources`（`--json` も使える。`bridge` と `local` の 2 つの source が出る）。
-- **付与するのは「peekaboo」ではなく、責任を持つ親のアプリ**。peekaboo は CLI の formula だけで
-  `.app` の bundle が無いので、System Settings の一覧に peekaboo という項目は出ない。
-  実際に付与する対象は、プロセスツリーの祖先のアプリ（実測の例: `zsh ← claude ← Code Helper (Plugin) ← Visual Studio Code.app` なので **VS Code**）。特定するには、
-  `p=$$; ps -o ppid=,comm= -p $p` で親へ辿る。
+この節のコマンドは、Bash のサンドボックスの外で動かす。中では、付与済みの許可も `Not Granted` と出て、責任を持つ
+プロセスは空になる。Rex についての事実は、Rex 1.0.1、macOS 26.7.3、peekaboo 3.9.4 での実測（2026-12-23）。
+
+- **Accessibility と Screen Recording は、`Rex Server` に付与する。** macOS は、CLI の許可を、その CLI ではなく
+  責任を持つプロセス（responsible process）で判定する。Rex の中の lead と teammate では、どちらもそれが
+  `Rex Server`（`com.superlogical.rex.server`）で、`Rex` のアプリではない。peekaboo は `.app` の bundle が無い CLI
+  なので、System Settings の一覧に peekaboo という項目は出ない。手元で build し直した binary でも、付与し直す必要は
+  ない。
+- 責任を持つプロセスは、macOS に聞く。`ps` で親を辿ると、teammate では tmux で止まり、`Rex Server` に着かない:
+
+  ```sh
+  python3 -c 'import ctypes,os; l=ctypes.CDLL(None); b=ctypes.create_string_buffer(4096); l.proc_pidpath(l.responsibility_get_pid_responsible_for_pid(os.getpid()),b,4096); print(b.value.decode())'
+  ```
+
+- 許可の確認: `peekaboo permissions status --all-sources`（`--json` も使える。`bridge` と `local` の 2 つの source が出る）。
 - **付与はユーザーの手番**（macOS に、TCC を付与する API / CLI は無い。`tccutil` は `reset` だけで、
   `TCC.db` は SIP で守られている）。Claude の側にできるのは、**プロンプトを出させること**まで
-  ——「System Settings > プライバシーとセキュリティ > 画面収録 で <親アプリ> を ON」と伝える。
-- **画面収録は、付与した後にそのアプリを再起動するまで効かない**（Accessibility とは違う）。
-  IDE の中で動かしているなら、その IDE ごと再起動する＝セッションも切れることを、先に伝える。
+  ——「System Settings > プライバシーとセキュリティ > 画面収録 で Rex Server を ON」と伝える。
+- **付与した後に、`Rex Server` を再起動しない。** どちらの許可も、server を動かしたまま効いた。
+  `rex server stop` は、session の中のプログラムをすべて終わらせる（`rex server stop --help`）ので、すべての lead が
+  止まる。teammate も一緒に止まる見込み（未検証）。
+- 画面収録を付与した後の最初の撮影で、macOS の確認がユーザーの画面にもう一度出た。撮る前に、ユーザーに伝える。
 - AI provider の設定（API key）は、自動化の用途には要らない。
 
 ## 基本のループ（見る → 選ぶ → 押す）
