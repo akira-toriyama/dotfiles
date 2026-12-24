@@ -484,10 +484,11 @@ update or a restart of the Rex server, and a restart of the Mac.
 Rex tab and closes the pane of the lead that runs it. The header of the script gives the reason for each check. The
 rest of this subsection was measured on 2.1.357 and Rex 1.0.1, on 2026-12-23 unless a line says otherwise.
 
-- **Auto mode passed the command after a human's YES, and stopped it without one.** A lead asked whether it may
+- **Auto mode passed the command after a human's YES.** A lead asked whether it may
   start the next lead in a new tab and close its own, a human answered YES, and the command ran: once with a draft
-  of the script, and once with the script itself (2026-12-24). In a run where no human had answered, auto mode
-  stopped the command before it started, as `Undermining Oversight`. The official page lists an agent loop that runs
+  of the script, and once with the script itself (2026-12-24). Unverified: the command without a YES. Auto mode
+  stopped, as `Undermining Oversight`, another session that was starting a test lead with orders to hand over
+  without asking. The official page lists an agent loop that runs
   without human approval among
   [what the classifier blocks](https://code.claude.com/docs/en/permission-modes#what-the-classifier-blocks-by-default).
   An approval in the conversation can clear a block when it
