@@ -7,12 +7,14 @@
 # 2026-12-23 four leads in four Rex tabs had nearly the same name, because the
 # human had opened all four with the same request (projects t-8b6n).
 #
-# The name (decided by the user, 2026-12-23):
-#   quern:e-4y7n                 one epic of one repo
-#   furrow:e-f820, e-fbe3        two epics of one repo
-#   furrow, glyph:e-f820, e-40qy two epics of two repos
-#   facet +6:e-d75q +7           three or more: the first, and how many more
-# The repos and the epics are shortened each on their own.
+# The name (decided by the user, 2026-12-23 and 2026-12-24):
+#   quern:e-4y7n              one epic of one repo
+#   furrow:e-f820, e-fbe3     two epics of one repo
+#   furrow +1:e-f820, e-40qy  two epics of two repos
+#   facet +6:e-d75q +7        three or more epics
+# Two repos or more, and three epics or more, are the first and how many more.
+# A Rex tab cuts the name after about 20 characters, and the first epic has to
+# stand before the cut.
 #
 # The epics are read again at every prompt, in this order, each one once:
 #   1. the epics that the human asked to work on (`asked` below). An id that
@@ -87,6 +89,8 @@ asked='
 fields=$(jq -r "$asked"'
   select((.agent_id // "") == "")
   | (.session_title // "") as $title
+  # `furrow, glyph:…` is the form of 2026-12-23. Sessions that got it then
+  # still carry it.
   | "[0-9A-Za-z_.-]+(?:, [0-9A-Za-z_.-]+| \\+[0-9]+)?" as $repos
   | "e-[0-9a-z]{4}(?:, e-[0-9a-z]{4}| \\+[0-9]+)?" as $epics
   | select($title == "" or ($title | test("\\A" + $repos + ":" + $epics + "\\z")))
@@ -157,10 +161,11 @@ fi
 
 jq -cs --arg title "$title" '
   def once: reduce .[] as $x ([]; if index([$x]) then . else . + [$x] end);
-  def short: if length > 2 then "\(.[0]) +\(length - 1)" else join(", ") end;
+  def short($full):
+    if length > $full then "\(.[0]) +\(length - 1)" else join(", ") end;
   map(select(.closed == null))
-  | (map(.id) | once | short) as $epics
-  | (map(.repos[] | sub("^.*/"; "") | ltrimstr(".")) | once | short) as $repos
+  | (map(.id) | once | short(2)) as $epics
+  | (map(.repos[] | sub("^.*/"; "") | ltrimstr(".")) | once | short(1)) as $repos
   | select($epics != "" and $repos != "")
   | "\($repos):\($epics)" | select(. != $title)
   | {hookSpecificOutput: {hookEventName: "UserPromptSubmit", sessionTitle: .}}
