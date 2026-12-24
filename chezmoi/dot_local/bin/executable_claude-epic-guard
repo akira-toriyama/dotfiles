@@ -1,22 +1,28 @@
 #!/usr/bin/env bash
 # claude-epic-guard — PreToolUse guard for the board decisions that are the
-# human's: switching the active epic, closing an epic, and moving a task into
-# the lane `bin`.
+# human's: the lane of an epic, which says whether it is worked on, waits or is
+# closed, and moving a task into the lane `bin`.
 #
 # ASKS before a Bash call runs one of them against a board this machine is
-# configured to use: `furrow epic activate`, `furrow epic deactivate` or
-# `furrow epic done`, or a `furrow move`, `furrow set` or `furrow add` that
-# puts a task into `bin`. A `furrow epic done <epic> --activate <next>` closes
-# one epic and opens another in one call, and its line in the dialog names both
-# (furrow#584, projects t-q11z). The rule it carries (user decisions 2026-11-16,
-# projects t-9cby, and 2026-12-01, projects t-021m): Claude may APPLY for any of
-# them, and each runs only on the human's instruction naming that operation — a
-# bare "GO" is not one. The dialog shows the exact command, so the human's
-# approval of it IS that instruction; the rule therefore lives here and not as
-# prose in a CLAUDE.md. Before this guard the activate half was written in five
-# places that disagreed with each other, and the close half nowhere. When Claude
-# may apply is a judgment and stays prose: projects CLAUDE.md, section 2. What
-# `bin` means is its Lanes section.
+# configured to use:
+#   - `furrow epic move`, whatever the lane, and `furrow epic done`;
+#   - `furrow epic add` with a --lane other than the one new epics enter;
+#   - a `furrow move`, `furrow set` or `furrow add` that puts a task into `bin`.
+# A move or a done with --activate opens another epic in the same call, and its
+# line in the dialog names both (furrow#584, projects t-q11z). The rule it
+# carries (user decisions 2026-11-16, projects t-9cby, 2026-12-01, projects
+# t-021m, and 2026-12-21, projects t-3ykp): Claude may APPLY for any of them,
+# and each runs only on the human's instruction naming that operation — a bare
+# "GO" is not one. The dialog shows the exact command, so the human's approval
+# of it IS that instruction; the rule therefore lives here and not as prose in a
+# CLAUDE.md. Before this guard the half about opening an epic was written in
+# five places that disagreed with each other, and the half about closing one
+# nowhere. When Claude may apply is a judgment and stays prose: projects
+# CLAUDE.md, section 2. What `bin` means is its Lanes section.
+#
+# A board names its epic lanes itself, so the guard knows a lane by the role
+# `furrow board --json` gives it (epic_default_lane, epic_active_lane,
+# epic_closed_lanes) and holds no epic lane name.
 #
 # A subagent gets a DENY, not an ask. A non-interactive subagent has nobody to
 # answer a dialog and stops for good — measured on the first version of
@@ -26,7 +32,7 @@
 # A call that runs outside the sandbox (tool_input.dangerouslyDisableSandbox)
 # gets a DENY too. There the harness folds this guard's ask into the sandbox
 # prompt, and the human approves it as a sandbox question: measured on Claude
-# Code 2.1.351 (2026-12-17), `furrow sync && furrow epic activate e-hxdp`
+# Code 2.1.351 (2026-12-17), a `furrow sync` chained with a switch of the epic
 # outside the sandbox drew one prompt whose approval was recorded as
 # sandboxOverride, while `furrow epic done e-hxdp` inside it was recorded as
 # hook:PreToolUse. The deny reason asks for the same command inside the
@@ -38,11 +44,12 @@
 # exit 1 DENIES the close with the script's output as the reason, so the
 # session does the work the repo asks for first (projects t-58cx; the first
 # such repo is glyph, whose worked examples must catch up with a new minor or
-# major, glyph docs/examples-refresh.md). Where the clones live, and what a
-# hold is, are at the code below `epic_of`.
+# major, glyph docs/examples-refresh.md). A close is a done, or a move into a
+# lane the board has as closed. Where the clones live, and what a hold is, are
+# at the code that runs the script.
 #
 # Measured on Claude Code 2.1.318 (2026-11-16, the guard passed with
-# --settings): under auto mode all three commands raised the dialog, with Yes /
+# --settings): under auto mode the epic commands raised the dialog, with Yes /
 # No as the only choices; a decline ran nothing and ended the turn; and a
 # headless `claude -p` refused a command that --allowedTools had pre-allowed,
 # where the same run without the guard executed it.
@@ -50,7 +57,7 @@
 # This is a tripwire against a misread instruction, not a security boundary:
 # it favours never asking about text over catching every spelling.
 #
-# What counts as running one of the three commands. A lexer first reduces the
+# What counts as running one of the epic commands. A lexer first reduces the
 # command to its command positions, one codepoint for one, so a span found in
 # the reduced text is cut from the raw text for the dialog. Masked as data:
 # quoted text ('…', "…", $'…'), ${…} expansions, `#` comments and heredoc
@@ -62,10 +69,11 @@
 # …'` and about 15 commands of this machine's transcripts that only mention
 # one; masking heredocs and quotes in two separate passes then MISSED real
 # calls, because a `<<EOF` inside a quote or a comment hid the code after it.
-# The lexer writes two views. The outer one masks the substitutions too, so
-# `X="$(mktemp -d)/x" furrow …` keeps its assignment as one word; the inner
-# one shows only what is inside substitutions. A call is looked for in both.
-# In a view, a command is `furrow epic <verb>` at the start of a line or after
+# The lexer writes one view per depth of substitution, which masks every other
+# depth: `X="$(mktemp -d)/x" furrow …` keeps its assignment as one word, and in
+# `ID=$(furrow epic add "$(cat title)" --lane …)` the title is one word of the
+# call. A call is looked for in each view. In a view, a command is `furrow epic
+# <verb>` at the start of a line or after
 # one of | ; & ` ( ) {, behind any run of words. Those words are what a session
 # really puts there: VAR=value assignments, a redirection, a shell keyword
 # (then, do, if), command / exec / time / `xargs -I{}` / `timeout 30`, `go
@@ -74,41 +82,43 @@
 # closed an epic on 2026-11-05). echo and printf are not wrappers, and neither
 # is furrow itself (`furrow note <id> furrow epic …`). An occurrence carrying
 # --help / -h is a read and passes. Flags may stand between furrow, epic and
-# the verb, as `--name=value` and, for --activate and --note (the value flags
-# of the epic verbs), with the value as the next word too. A done is named as
-# a close and a switch when its words, read the way pflag reads them, give
-# --activate a value that is not empty: in front of the verb or after it, the
-# last one winning, never after `--`, nor as the value of --note. Measured
-# with furrow v10.3.0-17-g7d40427 on a scratch board (2026-12-11), when the
-# flag was --reason, and again with furrow v11 (da1de584) on a copy of the
-# board (2026-12-20): each of those spellings closed and switched, and the
-# ones left a close alone switched nothing.
+# the verb, as `--name=value` and, for the value flags of the epic verbs, with
+# the value as the next word too. The words are read the way pflag (furrow's
+# flag parser) reads them: the lane of a move is its LAST positional argument
+# and the epics are those in front of it, the lane of an add is the value of
+# --lane, and the call opens an epic when --activate has a value that is not
+# empty: in front of the verb or after it, the last one winning, never after
+# `--`, nor as the value of --note. Measured with furrow v12 (its v12 branch,
+# 2026-12-24) on a scratch board: `epic --activate <b> move <a> <lane>`,
+# `--activate <b> epic move …`, `move -- <a> <lane>`, `move --note --help <a>
+# <lane>` and `move <a> <lane> --help=false` move, `--lane <lane> epic add x`
+# and `epic -l x add y --lane <lane>` add into the lane, the last --lane wins, a
+# lane matches in its own letter case only, and an --activate that is empty or
+# comes with the active lane is refused. An epic call that furrow refuses is
+# asked about all the same.
 #
 # A move into bin is looked for the same way, as `furrow move`, `furrow set` or
-# `furrow add` behind the same run of words. The flags in front of the verb and
-# the words after it, up to the end of the command, are read the way pflag
-# (furrow's flag parser) reads them, for the lane alone. A call inside a `$( )`
-# or backticks is read in a view of its own depth, where a substitution nested
-# in its words is one word. A move writes the lane in its LAST positional
+# `furrow add` behind the same run of words, and its words are read the same
+# way, for the lane alone. A move writes the lane in its LAST positional
 # argument, a set or an add the value of --lane (--lane bin, --lane=bin; it
 # has no short form). When a word needs no expansion, it counts as the value
 # the shell passes, quotes and backslashes removed (`--lane 'bin'`, `$'bin'`,
 # `''bin`); a word that needs the shell (`--lane "$LANE"`) never counts as
-# bin. The flags that take a value are those of furrow v11 (`furrow move
+# bin. The flags that take a value are those of furrow v12 (`furrow move
 # --help` and its siblings): their values are not positional arguments, and
 # neither is a redirection, wherever it stands. --help or -h as a flag is a
 # read, and --yes takes pflag's boolean values. What furrow refuses or only
 # previews passes: a value flag left without its value, a selection with -q
 # that lacks --yes or comes with task ids, --yes with task ids, a move or a
 # set with no task, an add with no title and neither --stdin nor --batch.
-# Measured with furrow v11 (da1de584) on a copy of the board
-# (2026-12-20): --lane=bin, --lane='bin', '--lane' bin, `move -- <id> bin`,
+# Measured with furrow v12 (its v12 branch) on a scratch board
+# (2026-12-24): --lane=bin, --lane='bin', '--lane' bin, `move -- <id> bin`,
 # `move <id> bin --note why`, `move <id> --note why bin` and `furrow
 # --lane=bin set <id>` move into bin, the last --lane wins, `move bin` exits
 # 2, a selection without --yes or with --yes=false writes nothing, --yes with
 # ids exits 2, `set <id> --note --lane bin` exits 2, and `set <id> --lane bin
 # -h` and `set <id> --lane bin -hp 5` print help. The spellings furrow v10
-# took and v11 refuses (-s, --status, --expect-updated, -l and -r on a move
+# took and v11 dropped (-s, --status, --expect-updated, -l and -r on a move
 # or a set) exit 2 and write nothing.
 # The Bash tool runs commands with the user's shell, zsh on this machine, where
 # a `}` at the end of a word closes a `{ … }` group, so the lane is read from
@@ -161,12 +171,14 @@
 #     in a command with no other `bin` after a furrow and no `epic`: the
 #     substring check in front of the lexer (`*furrow*epic* | *furrow*bin*`)
 #     lets it through unread. An escape inside $'…' is not read either.
-#   - a value flag that furrow adds after v11: its value is read as an
+#   - a value flag that furrow adds after v12: its value is read as an
 #     argument, which can hide a move's lane (and can make a harmless call
 #     asked about). A flag value spaced from its flag in front of the verb
-#     (`furrow --lane bin set <id>`) stops the match, unless the flag is
-#     --activate or --note in front of an epic verb, and a call nested
-#     deeper than 8 substitutions is not read.
+#     (`furrow --lane bin set <id>`) stops the match, unless the verb is an
+#     epic one, and a call nested deeper than 8 substitutions is not read.
+#   - the close in a `furrow epic move <id> "$LANE"`: a lane the shell supplies
+#     has no role here, so the dialog names a move, and no repo of the epic is
+#     asked whether it holds the close.
 #   - a call behind a cd whose target needs the shell passes, as said above,
 #     also when that target is the real board (`cd "$REPO" && furrow epic
 #     done`). A cd that does not run before the call — in another case arm,
@@ -520,9 +532,9 @@ def clean:
 
 # Each step yields [codepoint, substitution depth]. outer masks what is
 # inside substitutions, inner masks what is outside them, and depths holds one
-# view per depth up to 8, each masking every other depth, newlines too: a move
-# into bin is read in the view of its own depth, where a substitution nested in
-# its words is one masked word. The input is the command as codepoints.
+# view per depth up to 8, each masking every other depth, newlines too: a call
+# is read in the view of its own depth, where a substitution nested in its
+# words is one masked word. The input is the command as codepoints.
 def lex:
   [foreach (.[], -1) as $c (
       {st: [{t: "N", d: 0}], sub: 0, lost: false, esc: false, dol: false, lparen: false,
@@ -556,15 +568,13 @@ def flag_word: "--?[A-Za-z][A-Za-z0-9-]*(?:=\\S*)?";
 def furrow_at($words; $flag):
   "(?:^|[|;&`(){\\n\u0001])[ \\t]*(" + $words + ")(?:[^\\s|;&`()\u0001]*/)?furrow/?((?:[ \\t]+(?:" + $flag + "))*)[ \\t]+";
 
-def is_help: test("[ \\t](?:--help|-h)(?:[ \\t]|$)");
-
 def op($m; $cp; $kind):
   cut($cp; $m.captures[0].offset; $m.captures[0].length) as $front
   | { at: $m.offset,
       kind: $kind,
       op: (cut($cp; $m.offset; $m.length)
            | sub("^[|;&`(){\\n\u0001]?[ \\t]*"; "") | gsub("[ \\t\\n]+"; " ")
-           | sub("(?: [0-9]*[<>])? ?$"; "")),
+           | sub("(?: [0-9]*[<>](?:&[0-9-]*)?)? ?$"; "")),
       own_config: ($front | test("(?:^|[ \\t])XDG_CONFIG_HOME=")),
       furrow_dir: ($front | env_value("FURROW_DIR")),
       furrow_board: ($front | env_value("FURROW_BOARD")) };
@@ -652,71 +662,76 @@ def bare_redirection:
 def truthy: IN("1", "t", "T", "true", "TRUE", "True");
 def falsy: IN("0", "f", "F", "false", "FALSE", "False");
 
-# The lane a move, set or add writes, or null when it writes none, read as
-# pflag reads the words. The flags that take a value are those of furrow v11
-# (`furrow <verb> --help`); a value flag furrow adds later is read as a
-# switch, and its value as an argument. Flags are read from the values, since
-# furrow gets --lane from a quoted --lane too; redirections from the view,
-# where a quoted `>` is masked. A short flag furrow does not know (-s, which
-# v10 took for the lane) is read as a switch: furrow refuses the call.
-def lane_written($verb):
+# The words of a call, read as pflag reads them: its positional arguments, its
+# flags in order with the value each was given, and whether the last one was
+# left without its value. $takes names the flags that take one: any other is a
+# switch, and the word behind it an argument. Flags are read from the values,
+# since furrow gets --lane from a quoted --lane too; redirections from the view,
+# where a quoted `>` is masked.
+def read_args($takes):
   {"-q": "--query", "-l": "--label", "-r": "--repo", "-e": "--epic", "-p": "--priority",
    "-h": "--help"} as $long
-  | (if $verb == "move" then ["--note", "--query"]
-     elif $verb == "set" then
-       ["--add-dep", "--add-label", "--add-ref", "--add-repo", "--after", "--assignee-repo",
-        "--before", "--due", "--due-shift", "--effort", "--epic", "--follows", "--lane", "--note",
-        "--priority", "--query", "--repeat", "--rm-dep", "--rm-label", "--rm-ref", "--rm-repo",
-        "--title", "--value"]
-     else
-       ["--assignee-repo", "--batch", "--body", "--body-file", "--check", "--dep", "--due",
-        "--effort", "--epic", "--follows", "--label", "--lane", "--priority", "--ref", "--repeat",
-        "--repo", "--value"]
-     end) as $takes
-  | (if $verb == "add" then [] else ["--query"] end) as $selects
   | reduce .[] as $w (
-      {pos: [], lane: null, pend: null, redir: false, rest: false, stop: false,
-       select: false, yes: false, help: false, bad: false, feed: false};
+      {pos: [], flags: [], pend: null, redir: false, rest: false, stop: false};
       if .stop then .
       elif .redir then .redir = false
       elif ($w.written | startswith("#")) then .stop = true
       elif ($w | redirection) then (if ($w | bare_redirection) then .redir = true else . end)
       elif $w.view == "}" then .stop = true
-      elif .pend != null then (if .pend == "--lane" then .lane = $w.value else . end) | .pend = null
+      elif .pend != null then .flags += [{name: .pend, value: $w.value, eq: false}] | .pend = null
       elif .rest or ($w.value | startswith("-") | not) or $w.value == "-" then .pos += [$w.value]
       elif $w.value == "--" then .rest = true
       else
         ($w.value | flag) as $f
         | ($long[$f.name] // $f.name) as $n
-        | (if ($n | IN($selects[])) then .select = true else . end)
-        | if $n == "--help" then
-            (if $f.inline == null or ($f.eq | not) or ($f.inline | truthy) then .help = true else . end)
-          elif $n == "--yes" then
-            (if $f.inline == null or ($f.inline | truthy) then .yes = true
-             elif ($f.inline | falsy) then .yes = false
-             else .bad = true end)
-          elif $n == "--stdin" then
-            (if $f.inline == null or ($f.inline | truthy) then .feed = true else . end)
-          elif ($n | IN($takes[])) then
-            (if $n == "--batch" then .feed = true else . end)
-            | (if $f.inline == null then .pend = $n
-               elif $n == "--lane" then .lane = $f.inline
-               else . end)
-          else . end
+        | if $f.inline == null and ($n | IN($takes[])) then .pend = $n
+          else .flags += [{name: $n, value: $f.inline, eq: $f.eq}] end
       end)
+  | {pos, flags, dangling: (.pend != null)};
+
+# The last value of a flag, which is the one pflag keeps; null without the flag.
+def last_value($name): [.flags[] | select(.name == $name) | .value] | last;
+
+# A call that asks for help prints it and does nothing else.
+def is_help:
+  any(.flags[]; .name == "--help" and (.value == null or (.eq | not) or (.value | truthy)));
+
+# The lane a move, set or add writes, or null when it writes none. The flags
+# that take a value are those of furrow v12 (`furrow <verb> --help`). A short
+# flag furrow does not know (-s, which v10 took for the lane) is read as a
+# switch: furrow refuses the call.
+def lane_written($verb):
+  (if $verb == "move" then ["--note", "--query"]
+   elif $verb == "set" then
+     ["--add-dep", "--add-label", "--add-ref", "--add-repo", "--after", "--assignee-repo",
+      "--before", "--due", "--due-shift", "--effort", "--epic", "--follows", "--lane", "--note",
+      "--priority", "--query", "--repeat", "--rm-dep", "--rm-label", "--rm-ref", "--rm-repo",
+      "--start", "--title", "--value"]
+   else
+     ["--assignee-repo", "--batch", "--body", "--body-file", "--check", "--dep", "--due",
+      "--effort", "--epic", "--follows", "--label", "--lane", "--priority", "--ref", "--repeat",
+      "--repo", "--start", "--value"]
+   end) as $takes
+  | read_args($takes)
+  | last_value("--lane") as $lane
+  | [.flags[] | select(.name == "--yes") | .value] as $yes
+  | ($yes | length > 0 and (last | . == null or truthy)) as $applied
+  | ($verb != "add" and any(.flags[]; .name == "--query")) as $selects
+  | any(.flags[]; .name == "--batch"
+                  or (.name == "--stdin" and (.value == null or (.value | truthy)))) as $feed
   # What furrow refuses or only previews writes nothing: a value flag left
   # without its value, an add with no title and neither --stdin nor --batch,
   # a set or a move with neither ids nor a selection, a selection without
   # --yes or with ids, and --yes with ids.
   | (if $verb == "move" then 1 else 0 end) as $lane_args
-  | if .help or .bad or .pend != null then null
-    elif $verb == "add" then (if (.pos | length) > 0 or .feed then .lane else null end)
-    elif .select then
-      (if .yes and (.pos | length) == $lane_args
-       then (if $verb == "move" then .pos[0] else .lane end)
+  | if is_help or .dangling or any($yes[]; . != null and (truthy or falsy | not)) then null
+    elif $verb == "add" then (if (.pos | length) > 0 or $feed then $lane else null end)
+    elif $selects then
+      (if $applied and (.pos | length) == $lane_args
+       then (if $verb == "move" then .pos[0] else $lane end)
        else null end)
-    elif .yes then null
-    elif $verb == "set" then (if (.pos | length) > 0 then .lane else null end)
+    elif $applied then null
+    elif $verb == "set" then (if (.pos | length) > 0 then $lane else null end)
     elif (.pos | length) >= 2 then .pos[-1]
     else null
     end;
@@ -729,42 +744,36 @@ def bin_calls($text; $cp; $words):
              | lane_written($m.captures[2].string) == "bin")
     | op($m; $cp; "bin") ];
 
-# Whether a close opens an epic too: the --activate furrow reads, as pflag
-# reads the words in front of the verb and after it. The last value wins, an
-# empty one is refused before anything is written, and a value the shell
-# supplies counts as an epic. After `--` the words are arguments, and --note
-# takes the next word as its value whatever it is.
-def opens_an_epic:
-  reduce .[] as $w ({on: false, pend: null, redir: false, stop: false};
-    if .stop then .
-    elif .redir then .redir = false
-    elif ($w.written | startswith("#")) then .stop = true
-    elif ($w | redirection) then (if ($w | bare_redirection) then .redir = true else . end)
-    elif $w.view == "}" then .stop = true
-    elif .pend != null then
-      (if .pend == "--activate" then .on = ($w.value != "") else . end) | .pend = null
-    elif $w.value == "--" then .stop = true
-    elif ($w.value | IN("--activate", "--note")) then .pend = $w.value
-    elif ($w.value | startswith("--activate=")) then .on = ($w.value != "--activate=")
-    else . end)
-  | .on;
-
-# The flags of the epic verbs that take a value — --activate of done, --note
-# of activate, deactivate and done (furrow v11) — may stand in front of the
-# verb with their value as the next word, and furrow still runs the call.
+# The flags of the epic verbs that take a value (furrow v12) may stand in front
+# of the verb with their value as the next word, and furrow still runs the call.
 # Groups: 1 the run of words, 2 the flags of furrow, 3 the flags of epic, 4 the
 # verb, 5 the words after it.
-def epic_flag: "--(?:activate|note)[ \\t]+[^\\s|;&`()\u0001]+|" + flag_word;
+def epic_flag:
+  "(?:--(?:activate|note|anchor|body|body-file|goal|label|lane|meta)|-l)[ \\t]+[^\\s|;&`()\u0001]+|"
+  + flag_word;
+
+# What an epic verb does: the epics it closes or moves, the lane it writes, and
+# whether it opens an epic too. An empty --activate is refused before anything
+# is written, and a value the shell supplies counts as an epic. The lane of a
+# close is null: the board names it. An add without --lane writes the lane that
+# new epics enter, which nobody has to decide, so it is no call at all.
+def epic_op($verb):
+  read_args(if $verb == "add"
+            then ["--anchor", "--body", "--body-file", "--goal", "--label", "--lane", "--meta"]
+            else ["--activate", "--note"] end)
+  | select(is_help | not)
+  | { opens: ((last_value("--activate") // "") != "") }
+    + (if $verb == "done" then {epics: .pos, lane: null}
+       elif $verb == "move" then {epics: .pos[:-1], lane: (.pos | last)}
+       else {epics: [], lane: last_value("--lane")} | select(.lane != null) end);
 
 def epic_calls($text; $cp; $words):
   [ $text
-    | match(furrow_at($words; epic_flag) + "epic((?:[ \\t]+(?:" + epic_flag + "))*)[ \\t]+(activate|deactivate|done)(?=[\\s|;&)`}<>\u0001]|$)([^|;&)`\\n\u0001]*)"; "g")
+    | match(furrow_at($words; epic_flag) + "epic((?:[ \\t]+(?:" + epic_flag + "))*)[ \\t]+(move|done|add)(?=[\\s|;&)`}<>\u0001]|$)((?:[<>]&|&>|[^|;&)`\\n\u0001])*)"; "g")
     | . as $m
-    | select($m.string | is_help | not)
-    | op($m; $cp;
-         if $m.captures[3].string != "done" then "switch"
-         elif [$m.captures[1, 2, 4] | arg_words(.; $cp)[]] | opens_an_epic then "close-switch"
-         else "close" end) ];
+    | $m.captures[3].string as $verb
+    | ([$m.captures[1, 2, 4] | arg_words(.; $cp)[]] | epic_op($verb)) as $does
+    | op($m; $cp; "epic " + $verb) + $does ];
 
 def calls($text; $cp; $words): epic_calls($text; $cp; $words) + bin_calls($text; $cp; $words);
 
@@ -839,9 +848,8 @@ def in_effect($ops; $moves; $texts):
 | ($cp | map(if . == 1 then 32 else . end)) as $safe
 | (if ($safe | length) > 200000 then null else ($safe | lex) end) as $views
 | (if $views != null
-   then { ops: (epic_calls($views.outer; $cp; $free) + epic_calls($views.inner; $cp; $free)
-                + ([$views.outer, $views.depths[]] | map(select(test("furrow")) | bin_calls(.; $cp; $free))
-                   | add // [])),
+   then { ops: ([$views.outer, $views.depths[]] | map(select(test("furrow")) | calls(.; $cp; $free))
+                | add // []),
           texts: [$views.outer, $views.inner] }
    else ($safe | implode) as $text | { ops: calls($text; $cp; $strict), texts: [$text] }
    end) as $found
@@ -927,25 +935,28 @@ EOF
 # Each call is judged against the board IT would write: from its own place and
 # with its own FURROW_DIR / FURROW_BOARD. Fields are joined on \x1f, not a tab:
 # tab is IFS whitespace, so `read` would collapse an empty field and shift the
-# rest. The stores already read are remembered by place and environment.
+# rest. The answers already read are remembered by place and environment. One
+# is two lines: the store, and the epic lanes that have a role on that board.
+# keep holds the lanes of each call that writes a configured board, as the
+# members of a JSON object keyed by the call.
 keep=
 kept_dir=()
 kept_fd=()
 kept_fb=()
 seen=0
 seen_keys=()
-seen_stores=()
+seen_boards=()
 while IFS=$'\x1f' read -r i own fd fb mv; do
   [ -n "$i" ] || continue
   [ "$own" = "false" ] || continue
   place "$mv" || continue
   key="$dir"$'\x1f'"$fd"$'\x1f'"$fb"
-  store=
+  answer=
   hit=0
   n=0
   while [ "$n" -lt "$seen" ]; do
     if [ "${seen_keys[$n]}" = "$key" ]; then
-      store=${seen_stores[$n]}
+      answer=${seen_boards[$n]}
       hit=1
       break
     fi
@@ -953,20 +964,24 @@ while IFS=$'\x1f' read -r i own fd fb mv; do
   done
   if [ "$hit" -eq 0 ]; then
     # shellcheck disable=SC2030,SC2031 # each subshell exports for its own furrow call only
-    store=$(
+    answer=$(
       cd "$dir" 2>/dev/null || exit 0
       [ -z "$fd" ] || export FURROW_DIR="$fd"
       [ -z "$fb" ] || export FURROW_BOARD="$fb"
-      furrow board --json 2>/dev/null | jq -r '.store // empty | strings' 2>/dev/null
+      furrow board --json 2>/dev/null | jq -r '
+        select(.store | type == "string") | .store,
+          ({new: .epic_default_lane, active: .epic_active_lane, closed: (.epic_closed_lanes // [])}
+           | tojson)' 2>/dev/null
     )
     seen_keys[seen]=$key
-    seen_stores[seen]=$store
+    seen_boards[seen]=$answer
     seen=$((seen + 1))
   fi
+  store=${answer%%$'\n'*}
   [ -n "$store" ] || continue
   while IFS= read -r board; do
     if [ -n "$board" ] && [ "$store" = "$board" ]; then
-      keep="$keep${keep:+,}$i"
+      keep="$keep${keep:+,}\"$i\":${answer#*$'\n'}"
       kept_dir[i]=$dir
       kept_fd[i]=$fd
       kept_fb[i]=$fb
@@ -984,51 +999,40 @@ $(printf '%s' "$plan" | jq -r '
 EOF
 [ -n "$keep" ] || exit 0
 
+# The decision each call is, which for an epic depends on the lane: a name means
+# what the board of the call gives it. A move into the active lane is a switch,
+# one into a closed lane a close, and an add into the lane new epics enter is no
+# decision. A lane the shell supplies has no role here, so its move is named as
+# a move.
+decided=$(printf '%s' "$plan" | jq -c --argjson boards "{$keep}" '
+  [ .ops | to_entries[] | $boards["\(.key)"] as $board | select($board != null)
+    | .value + {i: .key} | .lane as $lane
+    | if .kind == "epic done" then .kind = "close"
+      elif .kind == "epic add" then select($lane != $board.new)
+      elif .kind != "epic move" then .
+      elif $lane != null and $lane == $board.active then .kind = "switch" | .opens = false
+      elif $lane != null and ($lane | IN($board.closed[])) then .kind = "close"
+      else .kind = "move"
+      end ]' 2>/dev/null) || exit 0
+[ -n "$decided" ] && [ "$decided" != "[]" ] || exit 0
+
 agent=$(printf '%s' "$input" | jq -r '.agent_id // empty | strings' 2>/dev/null)
 outside=$(printf '%s' "$input" | jq -r 'if .tool_input.dangerouslyDisableSandbox == true then "yes" else "" end' 2>/dev/null)
 
-# The epic id of a close: the first word after `done` that is not a flag or
-# the value of --activate / --note. Quotes around it are dropped.
-epic_of() {
-  local w after=0 skip=0
-  set -f
-  # shellcheck disable=SC2086 # the words of the op, as the dialog shows them
-  for w in $1; do
-    if [ "$after" -eq 0 ]; then
-      [ "$w" = "done" ] && after=1
-      continue
-    fi
-    if [ "$skip" -eq 1 ]; then
-      skip=0
-      continue
-    fi
-    case $w in
-    --activate | --note) skip=1 ;;
-    -*) ;;
-    *)
-      w=${w#[\'\"]}
-      w=${w%[\'\"]}
-      set +f
-      printf '%s' "$w"
-      return 0
-      ;;
-    esac
-  done
-  set +f
-  return 1
-}
-
 # Before a close, a repo of the epic may hold the close back until work it
-# needs is in the epic. For each repo of the epic (owner/name) whose clone
-# under CLAUDE_EPIC_GUARD_CLONES (default /Volumes/workspace/github.com) holds
-# scripts/pre-epic-done.sh, the script runs with the epic id, from the place
-# and with the FURROW_DIR / FURROW_BOARD of the call, so that it reads the
-# same board. Its exit 1 holds the close: the call is denied, in the main
-# session too, and the reason carries the script's stdout. Any other exit, a
-# repo with no such script, or an epic furrow cannot show lets the close go on
-# to the dialog. The first such repo is glyph: its worked examples catch up
-# with a new minor or major of glyph before an epic of glyph closes (projects
-# t-58cx; glyph docs/examples-refresh.md).
+# needs is in the epic. For each epic of the close, and each repo it belongs to
+# (owner/name) whose clone under CLAUDE_EPIC_GUARD_CLONES (default
+# /Volumes/workspace/github.com) holds scripts/pre-epic-done.sh, the script runs
+# with the epic id, from the place and with the FURROW_DIR / FURROW_BOARD of the
+# call, so that it reads the same board. Its exit 1 holds the close: the call is
+# denied, in the main session too, and the reason carries the script's stdout.
+# Any other exit, a repo with no such script, or an epic furrow cannot show lets
+# the close go on to the dialog, and so does an epic that is closed already: a
+# move from one closed lane to another closes nothing. The repos are
+# member_repos, those of all the epic's tasks: `repos` leaves out the tasks that
+# are done, so it is empty when an epic is ready to close. The first such repo is
+# glyph: its worked examples catch up with a new minor or major of glyph before
+# an epic of glyph closes (projects t-58cx; glyph docs/examples-refresh.md).
 clones=${CLAUDE_EPIC_GUARD_CLONES:-/Volumes/workspace/github.com}
 held=
 # A clone with such a script at all, before any furrow call: most machines and
@@ -1037,16 +1041,16 @@ hooks=no
 for hook in "$clones"/*/*/scripts/pre-epic-done.sh; do
   [ -f "$hook" ] && hooks=yes && break
 done
-for i in $([ "$hooks" = yes ] && printf '%s' "$plan" | jq -r --argjson keep "[$keep]" '
-  $keep[] as $k | select(.ops[$k].kind == "close" or .ops[$k].kind == "close-switch") | $k' 2>/dev/null); do
-  op=$(printf '%s' "$plan" | jq -r --argjson k "$i" '.ops[$k].op' 2>/dev/null)
-  id=$(epic_of "$op") || continue
+while IFS=$'\x1f' read -r i id; do
+  [ -n "$id" ] || continue
   # shellcheck disable=SC2030,SC2031 # each subshell exports for its own furrow call only
   repos=$(
     cd "${kept_dir[$i]}" 2>/dev/null || exit 0
     [ -z "${kept_fd[$i]}" ] || export FURROW_DIR="${kept_fd[$i]}"
     [ -z "${kept_fb[$i]}" ] || export FURROW_BOARD="${kept_fb[$i]}"
-    furrow epic show "$id" --json --no-body 2>/dev/null | jq -r '.repos[]? | strings' 2>/dev/null
+    furrow epic show "$id" --json --no-body 2>/dev/null </dev/null |
+      jq -r --arg i "$i" --argjson boards "{$keep}" '
+        select(.lane | IN($boards[$i].closed[]) | not) | .member_repos[]? | strings' 2>/dev/null
   )
   while IFS= read -r repo; do
     case $repo in
@@ -1061,14 +1065,17 @@ for i in $([ "$hooks" = yes ] && printf '%s' "$plan" | jq -r --argjson keep "[$k
       cd "${kept_dir[$i]}" 2>/dev/null || exit 0
       [ -z "${kept_fd[$i]}" ] || export FURROW_DIR="${kept_fd[$i]}"
       [ -z "${kept_fb[$i]}" ] || export FURROW_BOARD="${kept_fb[$i]}"
-      sh "$hook" "$id" 2>/dev/null
+      sh "$hook" "$id" 2>/dev/null </dev/null
     )
     [ $? -eq 1 ] || continue
-    held="$held${held:+$'\n\n'}$repo:"$'\n'"$out"
+    held="$held${held:+$'\n\n'}$repo ($id):"$'\n'"$out"
   done <<EOF
 $repos
 EOF
-done
+done <<EOF
+$([ "$hooks" = yes ] && printf '%s' "$decided" | jq -r '
+  .[] | select(.kind == "close") | "\(.i)\u001f\(.epics[] | select(test("[\n\u001f]") | not))"' 2>/dev/null)
+EOF
 if [ -n "$held" ]; then
   jq -n --arg held "$held" '{
     hookSpecificOutput: {
@@ -1084,14 +1091,15 @@ fi
 
 # One line per command, each named as the one decision it is: a close that
 # opens an epic is one decision of the human's, and its line names both halves.
-printf '%s' "$plan" | jq --arg agent "$agent" --arg outside "$outside" --argjson keep "[$keep]" '
-  [.ops[$keep[]]] as $ops
+printf '%s' "$decided" | jq --arg agent "$agent" --arg outside "$outside" '
+  . as $ops
   | if $agent != "" then {
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
       permissionDecisionReason: ("subagent の中では実行できません: " + ($ops | map(.op) | join(" / ")) + "\n"
-        + "active epic の切り替え、epic の close、task を bin に移すことは、人間が決めます。"
+        + "epic を別の lane に移すこと（active epic の切り替えと close も）、既定でない lane に epic を作ること、"
+        + "task を bin に移すことは、人間が決めます。"
         + "人間がダイアログで、そのコマンドを承認した後にだけ実行できますが、"
         + "subagent はそのダイアログを受け取れません。"
         + "別の方法（スクリプト、alias、別のバイナリ）で同じ書き込みをしないでください。"
@@ -1115,10 +1123,11 @@ printf '%s' "$plan" | jq --arg agent "$agent" --arg outside "$outside" --argjson
       hookEventName: "PreToolUse",
       permissionDecision: "ask",
       permissionDecisionReason: (($ops
-          | map((if .kind == "close" then "epic の close です"
-                 elif .kind == "close-switch" then "epic の close と active epic の切り替えです"
-                 elif .kind == "bin" then "task を bin に入れる操作です"
-                 else "active epic の切り替えです" end) + ": " + .op)
+          | map((if .kind == "bin" then "task を bin に入れる操作"
+                 elif .kind == "epic add" then "既定でない lane に epic を作る操作"
+                 else ({close: "epic の close ", move: "epic の lane の移動", switch: "active epic の切り替え"}[.kind]
+                       + (if .opens then "と active epic の切り替え" else "" end))
+                 end) + "です: " + .op)
           | join("\n")) + "\n"
         + "これは人が決める操作で、Claude は申請までです。"
         + "この操作をあなたが指示したのなら許可、指示していなければ拒否してください。")
