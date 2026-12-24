@@ -33,8 +33,9 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
 - 指示に、対象の repo の worktree の path を書かない。teammate は、自分で作った worktree で作業する。上の場所で起動した
   lead では、hook の `claude-fanout-cwd-guard` はこれを止めない。
 - Agent の呼び出しに `isolation` を付けない。teammate ではなく subagent になる。
-- Agent が `Lock file is already being held` で失敗したら、同じ指示で起こし直す。1 つの応答で 10 人以上を起こすと、
-  一部がこれで失敗する。
+- Agent が次のどちらかで失敗したら、同じ指示で起こし直す。
+  - `Lock file is already being held`: 1 つの応答で 10 人以上を起こすと、一部がこれで失敗する。
+  - `respawn pane failed: fork failed: Device not configured`: 原因は不明。2 回続けて失敗し、3 回目で起きたことがある。
 
 ## lead: 画面に出ない teammate の様子を見る
 
@@ -130,11 +131,14 @@ Claude Code がコマンドを丸ごと断る。`origin/main` は、worktree の
 書いたファイルの絶対パスで渡す。`$TMPDIR` と `/tmp` のファイルはほかのセッションも書けるので、hook の
 `claude-shared-body-guard` が、そこから読むコマンドと、そこの Markdown を scratchpad に写すコマンドを止める。
 
-### 測定用の branch と tag を消す
+### 測定用の branch と tag、一時フォルダを消す
 
 - 測定のために push する branch も `wo/<topic>-<用途>` と名付け、`git-wo-delete` で消す。人間への確認は出ない。
 - tag や、`wo/` でない branch を `git push` で消すと、人間が答えるまで止まる。作業の最後に 1 回、その削除だけの
   コマンドで行う。ほかのコマンドと 1 つにすると、削除が断られたときに、ほかのコマンドも実行されない。
+- 一時フォルダは、`rm -rf "${S:?}"/<名前>` か、変数の無い絶対パスで消す。`rm -rf $S/<名前>` は、`$S` が空なら `/` の下を
+  消すので、Claude Code の安全確認で止まり、人間が答えなければ約 2 分で断られる。これも、task の本文への書き込みなど、
+  ほかのコマンドとは分けて打つ。
 
 ### review 役: review して、印を付ける
 
