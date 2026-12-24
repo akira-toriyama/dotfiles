@@ -10,6 +10,8 @@ What is pinned:
      refuses
   5. the second read counts, and `--wait` ends on a question, on the last
      teammate's end and on its deadline
+  6. a teammate that Claude Code is still starting ends neither, and one that
+     never gets its `isActive` is a config of another shape
 
 ps, tmux and furrow are stubs first on PATH. The screens are what Claude Code
 2.1.357 drew on 2026-12-24, with shorter rules.
@@ -134,6 +136,13 @@ def member(name: str, pane: str, active: Any = True) -> dict[str, Any]:
         "tmuxPaneId": pane,
         "isActive": active,
     }
+
+
+def new_member(name: str, pane: str = "", age: float = 0) -> dict[str, Any]:
+    """A teammate that joined `age` seconds ago and has no isActive yet."""
+    entry = member(name, pane)
+    del entry["isActive"]
+    return {**entry, "joinedAt": int((time.time() - age) * 1000)}
 
 
 def config(*members: dict[str, Any], pid: int = LEAD, at: int = 1) -> dict[str, Any]:
@@ -371,6 +380,9 @@ class Unreadable(Fixture):
             {**good, "isActive": "yes"},
             {**good, "tmuxPaneId": "in-process"},
             {**good, "tmuxPaneId": None},
+            {**good, "tmuxPaneId": ""},
+            {**new_member("t-aaaa-impl", "%0"), "tmuxPaneId": "in-process"},
+            {**new_member("t-aaaa-impl", "%0"), "joinedAt": "now"},
             "t-aaaa-impl",
         ]
         for case in cases:
@@ -408,6 +420,72 @@ class SecondRead(Fixture):
         self.one("t-aaaa-impl", working("t-aaaa-impl"))
         self.panes("%0 0 98;%1 0 98", "%0 0 98")
         self.assertEqual(self.run_tool().returncode, 0)
+
+
+class Starting(Fixture):
+    """The entry of a new teammate: first no pane, then no isActive."""
+
+    # What a pane shows before Claude Code has drawn its first frame.
+    SHELL = "$ claude --agent-id t-bbbb-impl@session-aaaaaaaa\n"
+
+    def team_with(self, new: dict[str, Any]) -> None:
+        self.team(config(member("t-aaaa-impl", "%0"), new))
+        self.panes("%0 0 98;%1 0 98")
+        self.write("screen0", working("t-aaaa-impl"))
+        self.write("screen1", self.SHELL)
+
+    def test_no_isActive_yet(self) -> None:
+        self.team_with(new_member("t-bbbb-impl", "%1"))
+        p = self.run_tool()
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        self.assertEqual(self.states(p), ["working", "starting"])
+
+    def test_no_pane_yet(self) -> None:
+        self.team_with(new_member("t-bbbb-impl"))
+        # With and without the pane that the config does not name yet.
+        for panes in ("%0 0 98;%1 0 98", "%0 0 98"):
+            with self.subTest(panes):
+                self.panes(panes)
+                p = self.run_tool()
+                self.assertEqual((p.returncode, p.stderr), (0, ""))
+                self.assertEqual(self.states(p), ["working", "starting"])
+                self.assertRegex(p.stdout, r"t-bbbb-impl +- +starting +\?\n")
+
+    def test_wait_goes_on(self) -> None:
+        for pane in ("", "%1"):
+            with self.subTest(pane):
+                (self.root / "tmux").unlink(missing_ok=True)
+                self.team_with(new_member("t-bbbb-impl", pane))
+                p = self.run_tool("--wait", "0.01")
+                self.assertEqual((p.returncode, p.stderr), (0, ""))
+                self.assertEqual(self.states(p), ["working", "starting"])
+                log = (self.root / "tmux").read_text(encoding="utf-8")
+                self.assertGreater(log.count("list-panes"), 1)
+
+    def test_a_process_that_ends_at_the_start_is_dead(self) -> None:
+        self.team_with(new_member("t-bbbb-impl", "%1"))
+        self.panes("%0 0 98;%1 1 98")
+        p = self.run_tool()
+        self.assertEqual((p.returncode, self.states(p)), (3, ["working", "dead"]))
+
+    def test_never_gets_its_isActive(self) -> None:
+        self.team_with(new_member("t-bbbb-impl", "%1", age=61))
+        self.write("screen1", working("t-bbbb-impl"))
+        words = ("known shape", "t-bbbb-impl has no isActive 60 seconds after")
+        self.assert_unreadable(self.run_tool(), *words)
+        self.assert_unreadable(self.run_tool("--wait", "5"), *words)
+
+    def test_never_gets_its_pane(self) -> None:
+        self.team_with(new_member("t-bbbb-impl", age=61))
+        words = ("known shape", "tmuxPaneId ''")
+        self.assert_unreadable(self.run_tool(), *words)
+        self.assert_unreadable(self.run_tool("--wait", "5"), *words)
+
+    def test_a_question_that_keeps_a_teammate_from_starting(self) -> None:
+        self.team_with(new_member("t-bbbb-impl", "%1", age=61))
+        self.write("screen1", TRUST)
+        p = self.run_tool("--wait", "5")
+        self.assertEqual((p.returncode, self.states(p)), (3, ["working", "asks-pane"]))
 
 
 class Wait(Fixture):
