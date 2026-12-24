@@ -20,4 +20,7 @@ if [ -x "$HOME/.local/bin/claude" ]; then
 fi
 
 echo "==> Claude Code CLI を公式 native installer で導入"
-curl -fsSL https://claude.ai/install.sh | bash
+# Not `curl … | bash`: sh has no pipefail, so a failed download would exit 0, and chezmoi
+# would record this script as done and not run it again.
+installer=$(curl -fsSL https://claude.ai/install.sh)
+printf '%s\n' "$installer" | bash
