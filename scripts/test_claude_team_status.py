@@ -26,6 +26,7 @@ import sys
 import tempfile
 import time
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -213,6 +214,33 @@ class Fixture(unittest.TestCase):
             check=False,
             env=self.env(env),
         )
+
+    def change_during_wait(self, change: Callable[[], None]) -> tuple[int, str]:
+        """Run `--wait`, make `change` after its third read; its exit and output."""
+        log = self.root / "tmux"
+        log.unlink(missing_ok=True)
+        # A timeout far above the run time: this machine is often overloaded.
+        with subprocess.Popen(
+            [sys.executable, str(SCRIPT), "--wait", "5"],
+            stdout=subprocess.PIPE,
+            encoding="utf-8",
+            env=self.env({}),
+        ) as tool:
+            limit = time.monotonic() + 60
+            while time.monotonic() < limit and tool.poll() is None:
+                if log.exists() and log.read_text().count("list-panes") >= 3:
+                    break
+                time.sleep(0.02)
+            self.assertIsNone(tool.poll())
+            change()
+            out, _ = tool.communicate(timeout=120)
+        return tool.returncode, out
+
+    def replace(self, path: Path, text: str) -> None:
+        """Change a file that the script can be reading."""
+        new = self.root / "new"
+        new.write_text(text, encoding="utf-8")
+        new.replace(path)
 
     def assert_unreadable(
         self, p: subprocess.CompletedProcess[str], *words: str
@@ -425,14 +453,19 @@ class SecondRead(Fixture):
 class Starting(Fixture):
     """The entry of a new teammate: first no pane, then no isActive."""
 
-    # What a pane shows before Claude Code has drawn its first frame.
-    SHELL = "$ claude --agent-id t-bbbb-impl@session-aaaaaaaa\n"
+    # What a pane showed on 2.1.358, a moment before the config had isActive.
+    FRAME = f"""
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Opus 5.6 · Claude Ultra
 
-    def team_with(self, new: dict[str, Any]) -> None:
-        self.team(config(member("t-aaaa-impl", "%0"), new))
+{RULE}
+"""
+
+    def team_with(self, new: dict[str, Any]) -> Path:
         self.panes("%0 0 98;%1 0 98")
         self.write("screen0", working("t-aaaa-impl"))
-        self.write("screen1", self.SHELL)
+        self.write("screen1", self.FRAME)
+        return self.team(config(member("t-aaaa-impl", "%0"), new))
 
     def test_no_isActive_yet(self) -> None:
         self.team_with(new_member("t-bbbb-impl", "%1"))
@@ -451,16 +484,18 @@ class Starting(Fixture):
                 self.assertEqual(self.states(p), ["working", "starting"])
                 self.assertRegex(p.stdout, r"t-bbbb-impl +- +starting +\?\n")
 
-    def test_wait_goes_on(self) -> None:
+    def test_wait_goes_on_until_the_teammate_asks(self) -> None:
+        def ask() -> None:
+            self.replace(self.root / "screen1", TRUST)
+            team = config(member("t-aaaa-impl", "%0"), member("t-bbbb-impl", "%1"))
+            self.replace(path, json.dumps(team))
+
         for pane in ("", "%1"):
             with self.subTest(pane):
-                (self.root / "tmux").unlink(missing_ok=True)
-                self.team_with(new_member("t-bbbb-impl", pane))
-                p = self.run_tool("--wait", "0.01")
-                self.assertEqual((p.returncode, p.stderr), (0, ""))
-                self.assertEqual(self.states(p), ["working", "starting"])
-                log = (self.root / "tmux").read_text(encoding="utf-8")
-                self.assertGreater(log.count("list-panes"), 1)
+                path = self.team_with(new_member("t-bbbb-impl", pane))
+                code, out = self.change_during_wait(ask)
+                self.assertEqual(code, 3)
+                self.assertIn("t-bbbb-impl waits for an answer in its own pane", out)
 
     def test_a_process_that_ends_at_the_start_is_dead(self) -> None:
         self.team_with(new_member("t-bbbb-impl", "%1"))
@@ -491,25 +526,10 @@ class Starting(Fixture):
 class Wait(Fixture):
     def test_ends_when_a_teammate_waits(self) -> None:
         self.one("t-aaaa-impl", working("t-aaaa-impl"))
-        # A timeout far above the run time: this machine is often overloaded.
-        with subprocess.Popen(
-            [sys.executable, str(SCRIPT), "--wait", "5"],
-            stdout=subprocess.PIPE,
-            encoding="utf-8",
-            env=self.env({}),
-        ) as tool:
-            log = self.root / "tmux"
-            limit = time.monotonic() + 60
-            while time.monotonic() < limit:
-                if log.exists() and log.read_text().count("list-panes") >= 3:
-                    break
-                time.sleep(0.02)
-            self.assertIsNone(tool.poll())
-            new = self.root / "new"
-            new.write_text(TRUST, encoding="utf-8")
-            new.replace(self.root / "screen0")
-            out, _ = tool.communicate(timeout=120)
-        self.assertEqual(tool.returncode, 3)
+        code, out = self.change_during_wait(
+            lambda: self.replace(self.root / "screen0", TRUST)
+        )
+        self.assertEqual(code, 3)
         self.assertIn("t-aaaa-impl waits for an answer in its own pane", out)
         # The lanes are read once, for the report.
         furrow = (self.root / "furrow").read_text(encoding="utf-8")

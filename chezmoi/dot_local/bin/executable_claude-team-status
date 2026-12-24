@@ -12,8 +12,8 @@ docs/agent-teams.md, "What tells that a teammate waits"):
   - working or idle: `isActive` in the team's config.json, which Claude Code
     writes for itself and documents nowhere.
   - starting: a member without `isActive`, which Claude Code writes last. Its
-    screen is not judged yet: any text without the input box would count as a
-    question.
+    screen is not judged yet: it can show a frame without the input box, which
+    would count as a question.
   - dead: tmux. The config of a killed teammate still says `isActive: true`.
   - waiting: the frame of the screen, not its words. A question in the pane
     takes the place of the input box, whose upper border ends in the teammate's
@@ -85,9 +85,9 @@ RULE = re.compile(r"─{10,}$")
 LEAD_BOX = re.compile(r"│ \S Waiting for team lead approval")
 # A lower pane can lack the lines that tell the states apart.
 MIN_ROWS = 8
-# How long a teammate may start: `isActive` came 1.3 seconds after `joinedAt`
-# (2.1.358, 2026-12-24). After this, a member without it is a file of another
-# shape, not a teammate that starts.
+# How long a teammate may start: `isActive` came 1.3 to 3.6 seconds after
+# `joinedAt` (2.1.358, 2026-12-24). After this, a member without it is a file of
+# another shape, not a teammate that starts.
 START_SECONDS = 60
 TASK = re.compile(r"(t-[0-9a-z]{4})(?:-|$)")
 
