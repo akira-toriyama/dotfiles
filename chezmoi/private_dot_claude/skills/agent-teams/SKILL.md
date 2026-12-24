@@ -15,8 +15,8 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
 - 次の 4 つを確かめる。1 つでも違えば teammate を起こさない。初めの 2 つのどちらかが違うときは、lead を起動し直すよう
   人間に頼む。
   - **teammate が別のプロセスになる。** `jq -r .teammateMode ~/.claude/settings.json` が `tmux` を返す。ほかの値だと、
-    tmux の外の teammate は lead のプロセスの中で動き、自分の worktree に入れない。そのときは、起動し直す前に
-    `chezmoi apply` も頼む。
+    teammate は lead のプロセスの中で動き、自分の worktree に入れない。そのときは、起動し直す前に `chezmoi apply` も
+    頼む。
   - **`/Volumes/workspace/github.com/akira-toriyama` で起動している。** 1 つの repo だけを直す epic でも同じ。
   - **epic が直す repo が、すべて信頼済みである。** docs の
     [Trust in the target repos](https://github.com/akira-toriyama/dotfiles/blob/main/docs/agent-teams.md#trust-in-the-target-repos)
@@ -38,30 +38,27 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
 
 ## lead: 画面に出ない teammate の様子を見る
 
-tmux の外で起動した lead の teammate は、lead が作った別の tmux server の pane で動き、人間の画面には出ない。その pane
-にだけ出る質問には、lead が見るまで誰も気づかない。返ってくるのが遅い teammate がいたら、次をサンドボックスの外で
-実行する。
+teammate は、lead が作った別の tmux server の pane で動き、人間の画面には出ない。その pane にだけ出る質問には、lead が
+見るまで誰も気づかない。`claude-team-status` は、teammate ごとに、名前、pane、状態、task の lane を 1 行ずつ出す。どの
+使い方でも、サンドボックスの外で実行する。
 
-```sh
-tmux -L "claude-swarm-$PPID" list-panes -a -F '#{pane_id}' | while read -r pane; do
-  echo "== $pane"
-  tmux -L "claude-swarm-$PPID" capture-pane -p -t "$pane" | grep -v '^ *$' | tail -n 20
-done
-```
+- **teammate を起こしたら、`claude-team-status --wait 60` を `run_in_background` で 1 つ動かしておく。** 人間の答えを
+  待つ teammate か、プロセスが落ちた teammate が出ると、そこで終わる。どちらも無いまま 60 分たっても終わるので、
+  動かし直す。
+- 今の様子だけを見るときは、引数なしで実行する。
 
-どの teammate の pane かは、入力欄の上の `@<名前>` で分かる。人間の答えが要る質問で止まっていたら、
-`echo "tmux -L claude-swarm-$PPID a"` が出力するコマンドを別の terminal で実行し、その pane で答えるよう、人間に頼む。
-pane に `Waiting for team lead approval` と出ていれば、答える場所は lead の画面になる。
+exit 3 は、次のどれかの teammate がいることを示す。Claude Code は失敗として伝えるが、command の失敗ではない。
+
+- `asks-pane`: 答える場所は、その teammate の pane になる。command が出した `tmux … attach …` の 1 行を別の terminal に
+  貼って答えるよう、人間に頼む。答えた後は、その terminal を閉じてよい。
+- `asks-lead`: 答える場所は lead の画面になる。
+- `dead`: teammate のプロセスが無い。`TaskStop` で止め、task の本文と worktree に残ったものを見てから起こし直す。
+
+exit 1 は、様子を読めなかったことを示す。理由は、エラーに書いてある。
 
 人間に頼むときは、会話に書き、同じ応答で `PushNotification` も 1 回呼ぶ。文面には、止まっている teammate の名前と、
-答える場所を書く。`Not sent` と返ったら（端末が使用中、通知が切ってある、など）、呼び直さず、会話だけでよい。
-
-人間が pane を開いた terminal を閉じた後も、window はその大きさのまま残る。pane が低くて読めないときは、次をサンドボックスの外で
-実行して window を広げ、1 秒待って読み直す。
-
-```sh
-tmux -L "claude-swarm-$PPID" resize-window -t claude-swarm -x 200 -y 200 \; set-option -wu -t claude-swarm window-size
-```
+答える場所を書く。`Not sent` と返ったら（端末が使用中、通知が切ってある、など）、呼び直さず、会話だけでよい。答えが
+済むまで `--wait` はすぐに終わるので、人間が答えた後に動かし直す。
 
 ## lead: teammate が返してきたら
 
