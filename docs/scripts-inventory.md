@@ -48,7 +48,7 @@ decides the `set` line:
   only, so a command whose failure must stop the script does not go on the left of a pipe. Assign its output to
   a variable first, as `run_onchange_after_install-claude-code.sh` does with the installer it downloads.
 
-A `run_onchange_` script in which every step is best-effort has `set -u` only and always exits 0
+A `run_onchange_` script in which every step is best-effort may have `set -u` only, if it always exits 0
 (`run_onchange_after_enable-git-hooks.sh`). When one script exits non-zero, `chezmoi apply` does not run the
 scripts after it.
 
