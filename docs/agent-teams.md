@@ -236,6 +236,12 @@ No single source holds all of them. Measured with two test leads in Rex 1.0.1 an
 - The team's file is `~/.claude/teams/session-<first 8 characters of the lead's session id>/config.json`. Its
   `leadProcess.pid` is the process id in the name of the lead's tmux server. The files of 12 leads on this machine, read
   on the same day, all had these keys. The file was gone after `rex kill` had ended the lead's session.
+- Claude Code writes a new teammate into that file in three steps: first the member with an empty `tmuxPaneId` and no
+  `isActive`, then its pane, and `isActive` last. The pane came 0.1 to 0.7 seconds after the first step, and `isActive`
+  1.3 to 3.6 seconds after it (5 teammates on 2.1.358, 2026-12-24, 4 of them under a load average above 200). Before
+  `isActive`, one pane showed a frame of Claude Code without the input box.
+- `claude-team-status` shows a teammate without `isActive` as `starting`. If `isActive` is still missing after 60 seconds,
+  it shows the question in the pane, and exits 1 if there is none.
 - The lead is not told that a teammate was killed. Its list of agents still showed the teammate 31 seconds later, and
   `TaskStop` then removed the teammate and its pane.
 - A question starts in the first column of the pane, and so do both borders of the input box. Text that a teammate

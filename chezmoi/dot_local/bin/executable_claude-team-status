@@ -11,6 +11,9 @@ Where each answer comes from (measured on Claude Code 2.1.357, 2026-12-24;
 docs/agent-teams.md, "What tells that a teammate waits"):
   - working or idle: `isActive` in the team's config.json, which Claude Code
     writes for itself and documents nowhere.
+  - starting: a member without `isActive`, which Claude Code writes last. Its
+    screen is not judged yet: it can show a frame without the input box, which
+    would count as a question.
   - dead: tmux. The config of a killed teammate still says `isActive: true`.
   - waiting: the frame of the screen, not its words. A question in the pane
     takes the place of the input box, whose upper border ends in the teammate's
@@ -20,10 +23,10 @@ docs/agent-teams.md, "What tells that a teammate waits"):
 
 It only reads. It never types into a pane, because the answer is the human's.
 
-A read that finds anything but working and idle teammates is done again after
-CLAUDE_TEAM_STATUS_SETTLE seconds (1), and the second one counts: a pane that is
-being redrawn lacks its input box for a moment. `--wait` reads every
-CLAUDE_TEAM_STATUS_POLL seconds (20). The tests shorten both.
+A read that finds anything but working, idle and starting teammates is done
+again after CLAUDE_TEAM_STATUS_SETTLE seconds (1), and the second one counts: a
+pane that is being redrawn lacks its input box for a moment. `--wait` reads
+every CLAUDE_TEAM_STATUS_POLL seconds (20). The tests shorten both.
 
 CLAUDE_CONFIG_DIR and FURROW_DIR name another ~/.claude and another board, as
 they do for Claude Code and furrow.
@@ -58,7 +61,7 @@ Run it from the lead, outside the Bash sandbox.
 states:
   working    in a turn
   idle       its turn has ended
-  starting   its pane is still empty
+  starting   Claude Code is still starting it, or its pane is still empty
   asks-lead  waits for an answer on the lead's screen
   asks-pane  waits for an answer in its own pane, which no terminal shows
   dead       its process is gone, and the lead was not told
@@ -82,11 +85,25 @@ RULE = re.compile(r"─{10,}$")
 LEAD_BOX = re.compile(r"│ \S Waiting for team lead approval")
 # A lower pane can lack the lines that tell the states apart.
 MIN_ROWS = 8
+# How long a teammate may start: `isActive` came 1.3 to 3.6 seconds after
+# `joinedAt` (2.1.358, 2026-12-24). After this, a member without it is a file of
+# another shape, not a teammate that starts.
+START_SECONDS = 60
 TASK = re.compile(r"(t-[0-9a-z]{4})(?:-|$)")
 
 
 class StatusFailed(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class Member:
+    """A teammate as config.json has it."""
+
+    name: str
+    pane: str  # empty until Claude Code has opened the pane
+    active: bool | None  # None until Claude Code has written `isActive`
+    starting: bool
 
 
 @dataclass(frozen=True)
@@ -151,22 +168,29 @@ def find_team(pids: list[int]) -> tuple[int, Path, dict[str, Any]]:
     )
 
 
-def members(path: Path, config: dict[str, Any]) -> list[tuple[str, str, bool]]:
-    """Name, pane and `isActive` of every member but the lead."""
+def other_shape(path: Path, why: str) -> StatusFailed:
+    return StatusFailed(
+        f"{path} is not in the known shape ({why}). Claude Code may have changed it."
+    )
+
+
+def members(path: Path, config: dict[str, Any]) -> list[Member]:
+    """Every member but the lead."""
     found = []
     try:
         for m in config["members"]:
             if m["agentId"] == config["leadAgentId"]:
                 continue
-            name, pane, active = m["name"], m["tmuxPaneId"], m["isActive"]
-            if not re.fullmatch(r"%\d+", pane) or not isinstance(active, bool):
+            name, pane, active = m["name"], m["tmuxPaneId"], m.get("isActive")
+            starting = (
+                active is None and time.time() - m["joinedAt"] / 1000 < START_SECONDS
+            )
+            known = re.fullmatch(r"%\d+", pane) or (starting and pane == "")
+            if not known or not isinstance(active, (bool, type(None))):
                 raise ValueError(f"tmuxPaneId {pane!r}, isActive {active!r}")
-            found.append((name, pane, active))
+            found.append(Member(name, pane, active, starting))
     except (KeyError, TypeError, ValueError) as err:
-        raise StatusFailed(
-            f"{path} is not in the known shape ({type(err).__name__}: {err})."
-            " Claude Code may have changed it."
-        ) from None
+        raise other_shape(path, f"{type(err).__name__}: {err}") from None
     return found
 
 
@@ -219,20 +243,30 @@ def read_once(pids: list[int]) -> tuple[str, list[Teammate]]:
     # is gone from both in the second read.
     known = members(path, config)
     alive = panes(socket)
-    stray = sorted(set(alive) - {pane for _, pane, _ in known})
-    if stray:
+    stray = sorted(set(alive) - {m.pane for m in known})
+    # tmux has the pane of a new teammate before the config names it.
+    if stray and all(m.pane for m in known):
         raise StatusFailed(
             f"{path} names no teammate for {', '.join(stray)} of the tmux server"
             f" {socket}."
         )
     team = []
-    for name, pane, active in known:
-        dead, rows = alive.get(pane, (True, 0))
-        if dead:
-            team.append(Teammate(name, pane, "dead"))
+    for m in known:
+        dead, rows = alive.get(m.pane, (True, 0))
+        if not m.pane:
+            team.append(Teammate(m.name, "-", "starting"))
+        elif dead:
+            team.append(Teammate(m.name, m.pane, "dead"))
+        elif m.starting:
+            team.append(Teammate(m.name, m.pane, "starting"))
         else:
-            state, question = judge(name, active, rows, screen(socket, pane))
-            team.append(Teammate(name, pane, state, question))
+            lines = screen(socket, m.pane)
+            state, question = judge(m.name, bool(m.active), rows, lines)
+            # A question can be what keeps a teammate from starting.
+            if m.active is None and state in QUIET:
+                why = f"{m.name} has no isActive {START_SECONDS} seconds after joinedAt"
+                raise other_shape(path, why)
+            team.append(Teammate(m.name, m.pane, state, question))
     return socket, team
 
 

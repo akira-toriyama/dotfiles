@@ -10,6 +10,8 @@ What is pinned:
      refuses
   5. the second read counts, and `--wait` ends on a question, on the last
      teammate's end and on its deadline
+  6. a teammate that Claude Code is still starting ends neither, and one that
+     never gets its `isActive` is a config of another shape
 
 ps, tmux and furrow are stubs first on PATH. The screens are what Claude Code
 2.1.357 drew on 2026-12-24, with shorter rules.
@@ -24,6 +26,7 @@ import sys
 import tempfile
 import time
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -136,6 +139,13 @@ def member(name: str, pane: str, active: Any = True) -> dict[str, Any]:
     }
 
 
+def new_member(name: str, pane: str = "", age: float = 0) -> dict[str, Any]:
+    """A teammate that joined `age` seconds ago and has no isActive yet."""
+    entry = member(name, pane)
+    del entry["isActive"]
+    return {**entry, "joinedAt": int((time.time() - age) * 1000)}
+
+
 def config(*members: dict[str, Any], pid: int = LEAD, at: int = 1) -> dict[str, Any]:
     # The lead's own entry has no isActive.
     lead = {"agentId": "team-lead@x", "name": "team-lead", "tmuxPaneId": "leader"}
@@ -204,6 +214,33 @@ class Fixture(unittest.TestCase):
             check=False,
             env=self.env(env),
         )
+
+    def change_during_wait(self, change: Callable[[], None]) -> tuple[int, str]:
+        """Run `--wait`, make `change` after its third read; its exit and output."""
+        log = self.root / "tmux"
+        log.unlink(missing_ok=True)
+        # A timeout far above the run time: this machine is often overloaded.
+        with subprocess.Popen(
+            [sys.executable, str(SCRIPT), "--wait", "5"],
+            stdout=subprocess.PIPE,
+            encoding="utf-8",
+            env=self.env({}),
+        ) as tool:
+            limit = time.monotonic() + 60
+            while time.monotonic() < limit and tool.poll() is None:
+                if log.exists() and log.read_text().count("list-panes") >= 3:
+                    break
+                time.sleep(0.02)
+            self.assertIsNone(tool.poll())
+            change()
+            out, _ = tool.communicate(timeout=120)
+        return tool.returncode, out
+
+    def replace(self, path: Path, text: str) -> None:
+        """Change a file that the script can be reading."""
+        new = self.root / "new"
+        new.write_text(text, encoding="utf-8")
+        new.replace(path)
 
     def assert_unreadable(
         self, p: subprocess.CompletedProcess[str], *words: str
@@ -371,6 +408,9 @@ class Unreadable(Fixture):
             {**good, "isActive": "yes"},
             {**good, "tmuxPaneId": "in-process"},
             {**good, "tmuxPaneId": None},
+            {**good, "tmuxPaneId": ""},
+            {**new_member("t-aaaa-impl", "%0"), "tmuxPaneId": "in-process"},
+            {**new_member("t-aaaa-impl", "%0"), "joinedAt": "now"},
             "t-aaaa-impl",
         ]
         for case in cases:
@@ -410,28 +450,86 @@ class SecondRead(Fixture):
         self.assertEqual(self.run_tool().returncode, 0)
 
 
+class Starting(Fixture):
+    """The entry of a new teammate: first no pane, then no isActive."""
+
+    # What a pane showed on 2.1.358, a moment before the config had isActive.
+    FRAME = f"""
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Opus 5.6 · Claude Ultra
+
+{RULE}
+"""
+
+    def team_with(self, new: dict[str, Any]) -> Path:
+        self.panes("%0 0 98;%1 0 98")
+        self.write("screen0", working("t-aaaa-impl"))
+        self.write("screen1", self.FRAME)
+        return self.team(config(member("t-aaaa-impl", "%0"), new))
+
+    def test_no_isActive_yet(self) -> None:
+        self.team_with(new_member("t-bbbb-impl", "%1"))
+        p = self.run_tool()
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        self.assertEqual(self.states(p), ["working", "starting"])
+
+    def test_no_pane_yet(self) -> None:
+        self.team_with(new_member("t-bbbb-impl"))
+        # With and without the pane that the config does not name yet.
+        for panes in ("%0 0 98;%1 0 98", "%0 0 98"):
+            with self.subTest(panes):
+                self.panes(panes)
+                p = self.run_tool()
+                self.assertEqual((p.returncode, p.stderr), (0, ""))
+                self.assertEqual(self.states(p), ["working", "starting"])
+                self.assertRegex(p.stdout, r"t-bbbb-impl +- +starting +\?\n")
+
+    def test_wait_goes_on_until_the_teammate_asks(self) -> None:
+        def ask() -> None:
+            self.replace(self.root / "screen1", TRUST)
+            team = config(member("t-aaaa-impl", "%0"), member("t-bbbb-impl", "%1"))
+            self.replace(path, json.dumps(team))
+
+        for pane in ("", "%1"):
+            with self.subTest(pane):
+                path = self.team_with(new_member("t-bbbb-impl", pane))
+                code, out = self.change_during_wait(ask)
+                self.assertEqual(code, 3)
+                self.assertIn("t-bbbb-impl waits for an answer in its own pane", out)
+
+    def test_a_process_that_ends_at_the_start_is_dead(self) -> None:
+        self.team_with(new_member("t-bbbb-impl", "%1"))
+        self.panes("%0 0 98;%1 1 98")
+        p = self.run_tool()
+        self.assertEqual((p.returncode, self.states(p)), (3, ["working", "dead"]))
+
+    def test_never_gets_its_isActive(self) -> None:
+        self.team_with(new_member("t-bbbb-impl", "%1", age=61))
+        self.write("screen1", working("t-bbbb-impl"))
+        words = ("known shape", "t-bbbb-impl has no isActive 60 seconds after")
+        self.assert_unreadable(self.run_tool(), *words)
+        self.assert_unreadable(self.run_tool("--wait", "5"), *words)
+
+    def test_never_gets_its_pane(self) -> None:
+        self.team_with(new_member("t-bbbb-impl", age=61))
+        words = ("known shape", "tmuxPaneId ''")
+        self.assert_unreadable(self.run_tool(), *words)
+        self.assert_unreadable(self.run_tool("--wait", "5"), *words)
+
+    def test_a_question_that_keeps_a_teammate_from_starting(self) -> None:
+        self.team_with(new_member("t-bbbb-impl", "%1", age=61))
+        self.write("screen1", TRUST)
+        p = self.run_tool("--wait", "5")
+        self.assertEqual((p.returncode, self.states(p)), (3, ["working", "asks-pane"]))
+
+
 class Wait(Fixture):
     def test_ends_when_a_teammate_waits(self) -> None:
         self.one("t-aaaa-impl", working("t-aaaa-impl"))
-        # A timeout far above the run time: this machine is often overloaded.
-        with subprocess.Popen(
-            [sys.executable, str(SCRIPT), "--wait", "5"],
-            stdout=subprocess.PIPE,
-            encoding="utf-8",
-            env=self.env({}),
-        ) as tool:
-            log = self.root / "tmux"
-            limit = time.monotonic() + 60
-            while time.monotonic() < limit:
-                if log.exists() and log.read_text().count("list-panes") >= 3:
-                    break
-                time.sleep(0.02)
-            self.assertIsNone(tool.poll())
-            new = self.root / "new"
-            new.write_text(TRUST, encoding="utf-8")
-            new.replace(self.root / "screen0")
-            out, _ = tool.communicate(timeout=120)
-        self.assertEqual(tool.returncode, 3)
+        code, out = self.change_during_wait(
+            lambda: self.replace(self.root / "screen0", TRUST)
+        )
+        self.assertEqual(code, 3)
         self.assertIn("t-aaaa-impl waits for an answer in its own pane", out)
         # The lanes are read once, for the report.
         furrow = (self.root / "furrow").read_text(encoding="utf-8")
