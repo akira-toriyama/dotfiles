@@ -51,8 +51,12 @@ done
 
 どの teammate の pane かは、入力欄の上の `@<名前>` で分かる。人間の答えが要る質問で止まっていたら、
 `echo "tmux -L claude-swarm-$PPID a"` が出力するコマンドを別の terminal で実行し、その pane で答えるよう、人間に頼む。
+pane に `Waiting for team lead approval` と出ていれば、答える場所は lead の画面になる。
 
-その terminal を閉じた後も、window は terminal の大きさのまま残る。pane が低くて読めないときは、次をサンドボックスの外で
+人間に頼むときは、会話に書き、同じ応答で `PushNotification` も 1 回呼ぶ。文面には、止まっている teammate の名前と、
+答える場所を書く。`Not sent` と返ったら（端末が使用中、通知が切ってある、など）、呼び直さず、会話だけでよい。
+
+人間が pane を開いた terminal を閉じた後も、window はその大きさのまま残る。pane が低くて読めないときは、次をサンドボックスの外で
 実行して window を広げ、1 秒待って読み直す。
 
 ```sh

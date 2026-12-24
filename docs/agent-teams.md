@@ -198,6 +198,27 @@ variable too ([docs](https://code.claude.com/docs/en/env-vars)).
   the sandbox, and no prompt reached the human (measured on 2.1.351, 2026-12-17).
 - Unverified: what a teammate does after the auto mode classifier refuses a call.
 
+### Notifications about a prompt
+
+The lead writes its request in the conversation and also calls `PushNotification`, because `sent` in the answer of
+that tool does not show that the Mac displayed anything. Measured with a test lead and one teammate in Rex 1.0.1,
+on 2.1.357, 2026-12-24:
+
+- **Rex learns of a prompt on the lead's screen.** The prompt of `claude-epic-guard` for a teammate's command
+  changed the `program_status` of the lead's pane to `blocked`, with the kind `permission`. The lead kept working
+  behind the prompt and could call `PushNotification`.
+- **Rex sends a macOS notification for that status only while Rex is in the background**
+  ([docs](https://www.superlogical.com/rex/docs/reference/mac-settings.md)). In the test in which the human was
+  asked to go to another app, the log of Rex holds one. In the two tests in which the human was asked to go to
+  another tab of Rex, it holds none.
+- **`PushNotification` returned `Not sent — this terminal is active`** in the test with another app, 95 seconds
+  after the human's last prompt. In the two tests with another tab it returned `Terminal notification sent. Mobile
+  push requested.`, 93 seconds after the last prompt. The log of macOS holds no notification from Rex in the
+  4 seconds after either call.
+- The human found the signals easy to notice, and did not remember which one came in which test. Unverified: what
+  the human saw in each test, whether the push reached the phone, and a prompt that comes while Rex is in the
+  background with another tab in front.
+
 ### What this repo's hooks do
 
 Four hooks treat an input that has an `agent_id` as the input of a subagent, so to them a pane teammate
