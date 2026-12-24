@@ -179,7 +179,9 @@ class GitStaleCheck(unittest.TestCase):
             self.assertLess(time.monotonic(), deadline, "the fetch never finished")
             time.sleep(0.02)
 
-        self.assertRegex(log.read_text(encoding="utf-8"), r"\Asleep \d+\nfetch 0\n\Z")
+        self.assertRegex(
+            log.read_text(encoding="utf-8"), r"\Asleep [1-9]\d*\nfetch 0\n\Z"
+        )
         self.assertFalse((self.repo / ".git" / "FETCH_HEAD").exists())
         self.assertIn(
             "origin/main より 1 commit 遅れています", self.run_check(self.repo).stdout
