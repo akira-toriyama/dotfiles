@@ -35,9 +35,10 @@ Applies to: `executable_git-stale-check` / `executable_zmk-log-capture.sh` /
 
 ### ② one-shot execution — `set -euo pipefail`
 
-`install.sh`, `chezmoi/run_onchange_*`, `system/modules/scripts/*.sh`, `.githooks/pre-push`.
+`install.sh`, `chezmoi/run_onchange_*`, `system/modules/scripts/*.sh`, `.githooks/pre-push`,
+`executable_claude-lead-handover`.
 
-Things a human or chezmoi runs explicitly, and which should stop when they fail partway. If you drop
+Things a human, Claude or chezmoi runs explicitly, and which should stop when they fail partway. If you drop
 `pipefail`, **write the reason on the spot** (see the exceptions below).
 
 ### ③ Nix built-in wrapper — leave it to `writeShellApplication`
@@ -85,6 +86,7 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 | `executable_claude-prose-lint` | `scripts/test_claude_prose_lint.py` |
 | `executable_claude-epic-title` | `scripts/test_claude_epic_title.py` |
 | `executable_claude-agent-usage` | `scripts/test_claude_agent_usage.py` |
+| `executable_claude-lead-handover` | `scripts/test_claude_lead_handover.py` |
 | `executable_git-wo-delete` | `scripts/test_git_wo_delete.py` |
 | `modify_settings.json` | `scripts/test_modify_settings.py` |
 | `brew-bundle-nonfatal.sh` | `scripts/test_brew_bundle_nonfatal.py` |
