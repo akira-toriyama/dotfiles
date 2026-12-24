@@ -1,0 +1,346 @@
+#!/usr/bin/env python3
+"""claude-team-status — the teammates of this Claude Code lead, one line each.
+
+WHY: the teammates of a lead in Rex run in panes that no terminal shows. A
+question that only such a pane shows reaches nobody: two teammates once waited
+19 hours at the question whether to trust a repo. Each lead wrote its own loop
+over `tmux capture-pane` to find them, 367 calls in 31 sessions (projects
+t-04ex).
+
+Where each answer comes from (measured on Claude Code 2.1.357, 2026-12-24;
+docs/agent-teams.md, "What tells that a teammate waits"):
+  - working or idle: `isActive` in the team's config.json, which Claude Code
+    writes for itself and documents nowhere.
+  - dead: tmux. The config of a killed teammate still says `isActive: true`.
+  - waiting: the frame of the screen, not its words. A question in the pane
+    takes the place of the input box, whose upper border ends in the teammate's
+    name; the box about the lead's approval starts in column 0. Text that a
+    teammate only shows is indented, so a page that quotes a prompt is no
+    prompt.
+
+It only reads. It never types into a pane, because the answer is the human's.
+
+A read that finds anything but working and idle teammates is done again after
+CLAUDE_TEAM_STATUS_SETTLE seconds (1), and the second one counts: a pane that is
+being redrawn lacks its input box for a moment. `--wait` reads every
+CLAUDE_TEAM_STATUS_POLL seconds (20). The tests shorten both.
+
+CLAUDE_CONFIG_DIR and FURROW_DIR name another ~/.claude and another board, as
+they do for Claude Code and furrow.
+
+Python 3.9, which is the `python3` of Claude's Bash calls (ruff.toml).
+
+Owned by dotfiles (chezmoi → ~/.local/bin/claude-team-status).
+Tests: scripts/test_claude_team_status.py (unittest, run in CI).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+PROG = "claude-team-status"
+BOARD = "/Volumes/workspace/github.com/akira-toriyama/projects/.furrow"
+
+DESCRIPTION = """\
+Print one line for each teammate of the Claude Code session that runs this: its
+name, its tmux pane, its state, and the lane of the furrow task in its name.
+Run it from the lead, outside the Bash sandbox.
+
+states:
+  working    in a turn
+  idle       its turn has ended
+  starting   its pane is still empty
+  asks-lead  waits for an answer on the lead's screen
+  asks-pane  waits for an answer in its own pane, which no terminal shows
+  dead       its process is gone, and the lead was not told
+  too-short  its pane has too few rows to tell
+
+Below the lines, each question is printed, with the command that opens the pane
+of an asks-pane teammate for the human. Do not answer for the human.
+"""
+EPILOG = """\
+exit status:
+  0  no teammate waits or is dead
+  1  the state of the team, or of one teammate, could not be read
+  2  wrong usage
+  3  a teammate waits for an answer or is dead
+"""
+
+QUIET = ("working", "idle", "starting")
+CALLS = ("asks-lead", "asks-pane", "dead")
+
+RULE = re.compile(r"─{10,}$")
+LEAD_BOX = re.compile(r"│ \S Waiting for team lead approval")
+# A lower pane can lack the lines that tell the states apart.
+MIN_ROWS = 8
+TASK = re.compile(r"(t-[0-9a-z]{4})(?:-|$)")
+
+
+class StatusFailed(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Teammate:
+    name: str
+    pane: str
+    state: str
+    question: tuple[str, ...] = ()
+
+
+def output(args: list[str]) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(args, capture_output=True, encoding="utf-8", check=False)
+    except OSError as err:
+        raise StatusFailed(
+            f"cannot run {args[0]} ({err.strerror}). The Bash sandbox blocks ps"
+            " and tmux: run this outside the sandbox."
+        ) from None
+
+
+def ancestors() -> list[int]:
+    """The processes above this one, the nearest first."""
+    ps = output(["ps", "-axo", "pid=,ppid="])
+    if ps.returncode != 0:
+        raise StatusFailed(
+            f"cannot read the processes ({ps.stderr.strip()}). The Bash sandbox"
+            " blocks ps: run this outside the sandbox."
+        )
+    parent = {}
+    for line in ps.stdout.splitlines():
+        pid, ppid = line.split()
+        parent[int(pid)] = int(ppid)
+    chain = [os.getppid()]
+    while parent.get(chain[-1], 0) > 1:
+        chain.append(parent[chain[-1]])
+    return chain
+
+
+def find_team(pids: list[int]) -> tuple[int, Path, dict[str, Any]]:
+    """The team that the nearest of `pids` leads: its pid, file and config."""
+    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    files = sorted(home.glob("teams/*/config.json"))
+    teams: dict[int, tuple[int, Path, dict[str, Any]]] = {}
+    unread = 0
+    for path in files:
+        try:
+            config = json.loads(path.read_text(encoding="utf-8"))
+            pid = config["leadProcess"]["pid"]
+            claimed = config["leadProcess"]["claimedAt"]
+            # A lead that has ended can leave its file, and its pid is used again.
+            if pid not in teams or claimed > teams[pid][0]:
+                teams[pid] = (claimed, path, config)
+        except (OSError, ValueError, KeyError, TypeError):
+            unread += 1
+    for pid in pids:
+        if pid in teams:
+            return pid, *teams[pid][1:]
+    raise StatusFailed(
+        f"no file {home}/teams/*/config.json names a process above this one as its"
+        f" lead ({len(files)} files, {unread} of them not in the known shape)."
+        " Only the lead of a team can ask."
+    )
+
+
+def members(path: Path, config: dict[str, Any]) -> list[tuple[str, str, bool]]:
+    """Name, pane and `isActive` of every member but the lead."""
+    found = []
+    try:
+        for m in config["members"]:
+            if m["agentId"] == config["leadAgentId"]:
+                continue
+            name, pane, active = m["name"], m["tmuxPaneId"], m["isActive"]
+            if not re.fullmatch(r"%\d+", pane) or not isinstance(active, bool):
+                raise ValueError(f"tmuxPaneId {pane!r}, isActive {active!r}")
+            found.append((name, pane, active))
+    except (KeyError, TypeError, ValueError) as err:
+        raise StatusFailed(
+            f"{path} is not in the known shape ({type(err).__name__}: {err})."
+            " Claude Code may have changed it."
+        ) from None
+    return found
+
+
+def panes(socket: str) -> dict[str, tuple[bool, int]]:
+    """Whether each pane of the server is dead, and its rows."""
+    fmt = "#{pane_id} #{pane_dead} #{pane_height}"
+    tmux = output(["tmux", "-L", socket, "list-panes", "-a", "-F", fmt])
+    if tmux.returncode != 0:
+        # The server ends with its last pane.
+        if re.search(r"no server running|No such file or directory", tmux.stderr):
+            return {}
+        raise StatusFailed(
+            f"cannot read the tmux server {socket} ({tmux.stderr.strip()}). The Bash"
+            " sandbox blocks tmux: run this outside the sandbox."
+        )
+    rows = (line.split() for line in tmux.stdout.splitlines())
+    return {pane: (dead == "1", int(height)) for pane, dead, height in rows}
+
+
+def screen(socket: str, pane: str) -> list[str]:
+    tmux = output(["tmux", "-L", socket, "capture-pane", "-p", "-t", pane])
+    if tmux.returncode != 0:
+        raise StatusFailed(f"cannot read the pane {pane} ({tmux.stderr.strip()}).")
+    return [line.rstrip() for line in tmux.stdout.splitlines() if line.strip()]
+
+
+def judge(
+    name: str, active: bool, rows: int, lines: list[str]
+) -> tuple[str, tuple[str, ...]]:
+    """The state that the screen of a living pane shows, and its question."""
+    box = [i for i, line in enumerate(lines) if LEAD_BOX.match(line)]
+    if box:
+        inner = [line.strip("│ ") for line in lines[box[-1] :] if line[0] == "│"]
+        return "asks-lead", tuple(line for line in inner if line)
+    border = re.compile(rf"─+ @{re.escape(name)} ─+$")
+    if any(border.match(line) for line in lines):
+        return ("working" if active else "idle"), ()
+    if not lines:
+        return "starting", ()
+    if rows < MIN_ROWS:
+        return "too-short", ()
+    rules = [i for i, line in enumerate(lines) if RULE.match(line)]
+    return "asks-pane", tuple(lines[rules[-1] + 1 :] if rules else lines)
+
+
+def read_once(pids: list[int]) -> tuple[str, list[Teammate]]:
+    pid, path, config = find_team(pids)
+    socket = f"claude-swarm-{pid}"
+    # The config first: a teammate that stops in between shows as dead here, and
+    # is gone from both in the second read.
+    known = members(path, config)
+    alive = panes(socket)
+    stray = sorted(set(alive) - {pane for _, pane, _ in known})
+    if stray:
+        raise StatusFailed(
+            f"{path} names no teammate for {', '.join(stray)} of the tmux server"
+            f" {socket}."
+        )
+    team = []
+    for name, pane, active in known:
+        dead, rows = alive.get(pane, (True, 0))
+        if dead:
+            team.append(Teammate(name, pane, "dead"))
+        else:
+            state, question = judge(name, active, rows, screen(socket, pane))
+            team.append(Teammate(name, pane, state, question))
+    return socket, team
+
+
+def read(pids: list[int]) -> tuple[str, list[Teammate]]:
+    try:
+        socket, team = read_once(pids)
+        if all(t.state in QUIET for t in team):
+            return socket, team
+    except StatusFailed:
+        pass
+    time.sleep(float(os.environ.get("CLAUDE_TEAM_STATUS_SETTLE", "1")))
+    return read_once(pids)
+
+
+def lanes(team: list[Teammate]) -> dict[str, str]:
+    """The lane of each teammate's task; `?` when furrow does not name one."""
+    task = {t.name: m[1] for t in team if (m := TASK.match(t.name))}
+    if not task:
+        return {}
+    query = "id:" + ",".join(sorted(set(task.values())))
+    env = {"FURROW_DIR": BOARD, **os.environ}
+    args = ["furrow", "ls", "--all-repos", "-q", query, "--json"]
+    lane: dict[str, str] = {}
+    try:
+        furrow = subprocess.run(
+            args, capture_output=True, encoding="utf-8", check=False, env=env
+        )
+        if furrow.returncode != 0:
+            raise ValueError(furrow.stderr.strip())
+        lane = {row["id"]: row["lane"] for row in json.loads(furrow.stdout)}
+    except (OSError, ValueError, KeyError, TypeError) as err:
+        print(f"{PROG}: no lanes, because furrow failed: {err}", file=sys.stderr)
+    return {name: lane.get(id_, "?") for name, id_ in task.items()}
+
+
+def report(socket: str, team: list[Teammate]) -> int:
+    """Print the team, and return the exit status."""
+    if not team:
+        print("no teammates")
+        return 0
+    lane = lanes(team)
+    table = [("NAME", "PANE", "STATE", "LANE")]
+    table += [(t.name, t.pane, t.state, lane.get(t.name, "-")) for t in team]
+    width = [max(len(row[i]) for row in table) for i in range(3)]
+    for row in table:
+        cells = [cell.ljust(n) for cell, n in zip(row, width)]
+        print("  ".join([*cells, row[3]]))
+    for t in team:
+        if t.state == "asks-lead":
+            print(f"\n{t.name} waits for an answer on the lead's screen:")
+        elif t.state == "asks-pane":
+            print(f"\n{t.name} waits for an answer in its own pane. To open it:")
+            print(f"  tmux -L {socket} attach -t {t.pane} \\; resize-pane -Z")
+            print("The pane shows:")
+        for line in t.question:
+            print(f"  {line}")
+    sys.stdout.flush()
+    short = [t.name for t in team if t.state == "too-short"]
+    if short:
+        print(
+            f"{PROG}: too few rows to read {', '.join(short)}. Widen the window, wait"
+            f" a second, and run this again:\n  tmux -L {socket} resize-window"
+            " -t claude-swarm -x 200 -y 200 \\; set-option -wu -t claude-swarm"
+            " window-size",
+            file=sys.stderr,
+        )
+    if any(t.state in CALLS for t in team):
+        return 3
+    return 1 if short else 0
+
+
+def minutes(text: str) -> float:
+    value = float(text)
+    if not 0 < value < float("inf"):
+        raise ValueError
+    return value
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        prog=PROG,
+        description=DESCRIPTION,
+        epilog=EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
+    )
+    parser.add_argument(
+        "--wait",
+        type=minutes,
+        metavar="MINUTES",
+        help="print nothing until a teammate waits, dies or cannot be read, until"
+        " no teammate is left, or until MINUTES have passed",
+    )
+    args = parser.parse_args()
+    poll = float(os.environ.get("CLAUDE_TEAM_STATUS_POLL", "20"))
+    deadline = time.monotonic() + (args.wait or 0) * 60
+    try:
+        pids = ancestors()
+        while True:
+            socket, team = read(pids)
+            left = deadline - time.monotonic()
+            if left <= 0 or not team or any(t.state not in QUIET for t in team):
+                return report(socket, team)
+            time.sleep(min(poll, left))
+    except StatusFailed as err:
+        print(f"{PROG}: {err}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

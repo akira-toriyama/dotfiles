@@ -219,6 +219,34 @@ on 2.1.357, 2026-12-24:
   the human saw in each test, whether the push reached the phone, and a prompt that comes while Rex is in the
   background with another tab in front.
 
+### What tells that a teammate waits
+
+[`claude-team-status`](../chezmoi/dot_local/bin/executable_claude-team-status) prints the state of each teammate.
+No single source holds all of them. Measured with two test leads in Rex 1.0.1 and three teammates each, on 2.1.357,
+2026-12-24:
+
+| Teammate | `isActive` in the team's `config.json` | `program_status` of the lead's pane | The teammate's pane |
+|---|---|---|---|
+| in a turn | `true` | `working` for the teammate | the input box, with `@<name>` in its upper border |
+| after its turn | `false` | still `working` for the teammate | the input box |
+| waits for an answer on the lead's screen | `true` | `blocked` for the lead, with the kind `permission` or `question`; still `working` for the teammate | the box `Waiting for team lead approval` above the input box |
+| waits for an answer in its own pane | `true` | does not change | the question in place of the input box |
+| killed with `SIGKILL` | `true` | does not change | the last screen; tmux reports `pane_dead` |
+
+- The team's file is `~/.claude/teams/session-<first 8 characters of the lead's session id>/config.json`. Its
+  `leadProcess.pid` is the process id in the name of the lead's tmux server. The files of 12 leads on this machine, read
+  on the same day, all had these keys. The file was gone after `rex kill` had ended the lead's session.
+- The lead is not told that a teammate was killed. Its list of agents still showed the teammate 31 seconds later, and
+  `TaskStop` then removed the teammate and its pane.
+- A question starts in the first column of the pane, and so do both borders of the input box. Text that a teammate
+  prints or quotes is indented. The words of a prompt alone therefore do not show that a teammate waits.
+- In a low pane, Claude Code cuts the box `Waiting for team lead approval` from its lower end. Its first line and the
+  upper border of the input box were both there in panes of 7 to 30 rows. A pane of 3 rows had no border.
+- `tmux -L <server> attach -t <pane> \; resize-pane -Z` showed that one pane alone, and the whole question whether to
+  trust a repo fitted into a terminal of 80 by 24. Closing the terminal left the teammates running.
+- A lead in auto mode ran `claude-team-status` outside the sandbox 4 times, once in the background, and no prompt
+  reached the human.
+
 ### What this repo's hooks do
 
 Four hooks treat an input that has an `agent_id` as the input of a subagent, so to them a pane teammate
@@ -533,8 +561,9 @@ A lead outside tmux opens the panes on a tmux server of its own, named `claude-s
 process id, which is `$PPID` in the lead's Bash calls. No terminal shows those panes until a person attaches. The
 command that attaches is printed above the lead's prompt (measured).
 
-The skill gives the commands with which the lead reads the panes. They follow from what was measured on 2.1.356
-(2026-12-23):
+The lead reads the panes with
+[`claude-team-status`](../chezmoi/dot_local/bin/executable_claude-team-status), which also prints the command that
+widens the window when a pane is too low to read. Both follow from what was measured on 2.1.356 (2026-12-23):
 
 - Inside the Bash sandbox, `tmux` cannot connect to the server: `Operation not permitted`.
 - All teammates share one window of 200 columns by 200 rows. Claude Code passes no size when it creates the
