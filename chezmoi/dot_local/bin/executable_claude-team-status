@@ -201,13 +201,13 @@ def judge(
     if box:
         inner = [line.strip("│ ") for line in lines[box[-1] :] if line[0] == "│"]
         return "asks-lead", tuple(line for line in inner if line)
-    border = re.compile(rf"─+ @{re.escape(name)} ─+$")
-    if any(border.match(line) for line in lines):
-        return ("working" if active else "idle"), ()
     if not lines:
         return "starting", ()
     if rows < MIN_ROWS:
         return "too-short", ()
+    border = re.compile(rf"─+ @{re.escape(name)} ─+$")
+    if any(border.match(line) for line in lines):
+        return ("working" if active else "idle"), ()
     rules = [i for i, line in enumerate(lines) if RULE.match(line)]
     return "asks-pane", tuple(lines[rules[-1] + 1 :] if rules else lines)
 
@@ -285,7 +285,9 @@ def report(socket: str, team: list[Teammate]) -> int:
             print(f"\n{t.name} waits for an answer on the lead's screen:")
         elif t.state == "asks-pane":
             print(f"\n{t.name} waits for an answer in its own pane. To open it:")
-            print(f"  tmux -L {socket} attach -t {t.pane} \\; resize-pane -Z")
+            # A closed terminal leaves the window zoomed, and -Z alone would undo that.
+            zoom = "if -F '#{window_zoomed_flag}' '' 'resize-pane -Z'"
+            print(f"  tmux -L {socket} attach -t {t.pane} \\; {zoom}")
             print("The pane shows:")
         for line in t.question:
             print(f"  {line}")

@@ -256,7 +256,7 @@ t-cccc-impl waits for an answer on the lead's screen:
   Permission request sent to team "session-ff3fb5b1" leader
 
 e-dddd-plan waits for an answer in its own pane. To open it:
-  tmux -L {SOCKET} attach -t %3 \\; resize-pane -Z
+  tmux -L {SOCKET} attach -t %3 \\; if -F '#{{window_zoomed_flag}}' '' 'resize-pane -Z'
 The pane shows:
    Claude Code wants to use a worktree of:
    /repos/probe
@@ -314,7 +314,7 @@ The pane shows:
         self.assertEqual((p.returncode, self.states(p)), (0, ["starting"]))
 
     def test_a_pane_with_too_few_rows_asks_for_a_larger_window(self) -> None:
-        self.one("t-aaaa-impl", "✽ Determining… (2m 27s)\n")
+        self.one("t-aaaa-impl", working("t-aaaa-impl"))
         self.panes("%0 0 3")
         p = self.run_tool()
         self.assertEqual((p.returncode, self.states(p)), (1, ["too-short"]))
