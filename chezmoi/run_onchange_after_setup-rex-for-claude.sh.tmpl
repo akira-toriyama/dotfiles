@@ -1,0 +1,27 @@
+#!/bin/sh
+# Installs what Rex, the terminal app, adds to Claude Code: a SessionStart hook in
+# ~/.claude/settings.json and the skill ~/.claude/skills/rex. The hook is what lets
+# Rex bring a conversation back to its pane after a restart of the Rex server
+# (docs/agent-teams.md, "A restart of the Rex server").
+#
+# Rex owns the text of both, and an update of Rex can change it. So neither is
+# copied into this source: a copy in modify_settings.json that no longer matched
+# would leave two hooks. modify_settings.json passes Rex's hook through.
+#
+# --session-naming=false: with naming on, each Claude Code renames the Rex session
+# after its own task, and the leads in the tabs of one session overwrite each
+# other's name.
+#
+# chezmoi runs this again when the hash below changes: once `rex` is there, and
+# after each update of Rex.
+# Info.plist of Rex: {{ $plist := "/Applications/Rex.app/Contents/Info.plist" }}{{ if and (stat "/opt/homebrew/bin/rex") (stat $plist) }}{{ include $plist | sha256sum }}{{ else }}(no rex){{ end }}
+set -eu
+
+# The full path: install.sh runs chezmoi without Homebrew on the PATH.
+REX=/opt/homebrew/bin/rex
+if [ ! -x "$REX" ]; then
+  echo "rex is not installed yet, so its hook and skill for Claude Code are skipped. Run chezmoi apply again after darwin-rebuild switch." >&2
+  exit 0
+fi
+
+"$REX" skill setup --agent claude --session-naming=false

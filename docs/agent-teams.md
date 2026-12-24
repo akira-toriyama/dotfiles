@@ -12,8 +12,8 @@ experimental, so measure again after an update before you rely on a measured fac
 ## Before a teammate calls `EnterWorktree`
 
 A teammate runs in one of two ways. A **pane teammate** is its own process in its own tmux pane, which no
-terminal shows when the lead runs outside tmux ([The separate tmux server](#the-separate-tmux-server)). An
-**in-process teammate** runs inside the lead's process.
+terminal shows ([The separate tmux server](#the-separate-tmux-server)). An **in-process teammate** runs inside
+the lead's process.
 
 > [!WARNING]
 > **An in-process teammate must not call `EnterWorktree`.** It shares the lead's process and working
@@ -29,7 +29,6 @@ args=$(ps -o args= -p $PPID) && printf '%s\n' "$args" | grep -c -- '--agent-id '
 `1` means a pane teammate: Claude Code starts its process with `--agent-id` (measured). `0` means the process
 is not a teammate's own. Inside the sandbox, which refuses `ps`, the command prints an error and no count
 (measured). Print only the count, because the arguments also hold a `--lead-verify-key` value.
-`$TMUX` does not answer the question: an in-process teammate has the environment of the lead's process.
 
 ## Where it is configured
 
@@ -38,7 +37,8 @@ is not a teammate's own. Inside the sandbox, which refuses `ps`, the command pri
 | Agent teams are on for a Claude Code started from a shell | `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` in [`home/modules/default.nix`](../home/modules/default.nix) |
 | Every teammate is a pane teammate | `teammateMode`, item 24 of [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json) |
 | A teammate or subagent that is given no model runs on Opus, except Explore, Plan and a fork ([The model of a subagent](#the-model-of-a-subagent)) | `CLAUDE_CODE_SUBAGENT_MODEL` in the `env` of `~/.claude/settings.json`, item 30 of [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json) |
-| tmux, its prefix key, the lines Claude Code asks for, and the size of a window that no terminal shows | [`home/modules/tmux.nix`](../home/modules/tmux.nix) |
+| tmux, and the size of a window that no terminal shows | [`home/modules/tmux.nix`](../home/modules/tmux.nix) |
+| Rex brings a lead's conversation back after a restart of its server ([A restart of the Rex server](#a-restart-of-the-rex-server)) | the `SessionStart` hook of Rex in `~/.claude/settings.json`, installed by [`run_onchange_after_setup-rex-for-claude.sh.tmpl`](../chezmoi/run_onchange_after_setup-rex-for-claude.sh.tmpl) |
 
 The comments at those places give the reason for each value. To turn agent teams off, delete the line of
 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` and run `darwin-rebuild switch`.
@@ -49,14 +49,14 @@ While agent teams are on, an Agent call with a `name` starts a teammate, unless 
 
 ## Pane teammates and in-process teammates
 
-This repo sets `teammateMode` to `tmux`, which makes every teammate a pane teammate. A lead inside tmux opens
-the pane in its own window, and a lead outside tmux opens it on a separate tmux server (measured on 2.1.356,
-2026-12-23). A lead reads a changed value when it starts
+This repo sets `teammateMode` to `tmux`, which makes every teammate a pane teammate. A lead starts in the
+terminal app Rex, outside tmux, and opens the panes on a separate tmux server (measured on 2.1.356, 2026-12-23).
+A lead reads a changed value when it starts
 ([docs](https://code.claude.com/docs/en/agent-teams#choose-a-display-mode)).
 
 The value `auto` does not fit a lead outside tmux: teammates open in panes when the lead runs inside tmux or
 iTerm2, and run in-process anywhere else
-([docs](https://code.claude.com/docs/en/settings-reference#teammatemode)). The terminal app Rex is such a place.
+([docs](https://code.claude.com/docs/en/settings-reference#teammatemode)). Rex is such a place.
 A lead in Rex got an in-process teammate with `auto`, and with `tmux` a pane teammate that Rex did not show
 (measured on 2.1.356 and Rex 1.0.1, 2026-12-23).
 
@@ -185,9 +185,9 @@ variable too ([docs](https://code.claude.com/docs/en/env-vars)).
   ([docs](https://code.claude.com/docs/en/agent-teams#talk-to-teammates-directly)). Unverified: that path on
   this machine.
 - A question that a pane teammate asks with `AskUserQuestion` appears on the lead's screen, and the answer given
-  there reaches the teammate. Until then the teammate's pane shows `Waiting for team lead approval`. Both a lead
-  inside tmux and one outside it showed the question (measured on 2.1.356, 2026-12-23). The planning teammate of
-  section 1 of projects' CLAUDE.md talks to the human directly, by this path or the one above.
+  there reaches the teammate. Until then the teammate's pane shows `Waiting for team lead approval` (measured on
+  2.1.356, 2026-12-23). The planning teammate of section 1 of projects' CLAUDE.md talks to the human directly, by
+  this path or the one above.
 
 ### Permission prompts
 
@@ -501,31 +501,46 @@ The counts come from the 692 Agent calls with a `name` in this machine's transcr
   (measured). Each of the 14 teammates started when the lead repeated the call (measured).
 - **An Agent call fails with `no space for a new pane` when tmux cannot split the window again.** In all four
   cases, the call worked after the lead had stopped finished teammates with `TaskStop` (measured).
-- **`TaskStop` with the teammate's name as its `task_id` ends the teammate's process and closes its pane.** For
-  a lead outside tmux, stopping the last teammate also ended the separate tmux server (measured on 2.1.357,
-  2026-12-23).
+- **`TaskStop` with the teammate's name as its `task_id` ends the teammate's process and closes its pane.**
+  Stopping the last teammate also ended the separate tmux server (measured on 2.1.357, 2026-12-23).
 
 ## How a team ends
 
 A lead that exits stops its teammates, and a lead that is killed leaves them running. `/exit` in a lead that
 has a teammate asks first, with three choices: `Exit and stop tasks`, `Move to background and exit` and
 `Stay`. The table was measured with one idle teammate. On 2.1.356 (2026-12-23), `Exit and stop tasks` also
-ended 6 idle teammates of a lead inside tmux and 20 of a lead outside it, in 3 seconds or less.
+ended 20 idle teammates in 3 seconds or less.
 
-| What happens to the lead | Lead inside tmux | Lead outside tmux |
-|---|---|---|
-| `/exit`, then `Exit and stop tasks` | the teammate's process and pane are gone | the teammate and its tmux server are gone |
-| `/exit`, then `Move to background and exit` | the lead goes on as a background session; the teammate's process and pane are gone | unverified |
-| Its tmux client detaches, or the client's terminal is closed | both go on, and still exchange messages after a new attach | does not apply |
-| Rex, the terminal app that shows it, quits and is opened again | does not apply | the lead, the teammate and its tmux server go on in the same processes, and the teammate answers a message (measured on 2.1.356 and Rex 1.0.1, 2026-12-23) |
-| Its pane or terminal window is closed | the teammate's process and pane are gone | the teammate and its tmux server are gone |
-| It is killed with `SIGKILL` | the teammate runs on until its pane is closed | the teammate and its tmux server run on |
+| What happens to the lead | What happens to its teammate and the tmux server |
+|---|---|
+| `/exit`, then `Exit and stop tasks` | both are gone |
+| Its terminal window is closed, in a terminal other than Rex | both are gone |
+| Its pane in Rex is closed with `rex block close` | both are gone 5 seconds later, and so is the lead (measured on 2.1.357 and Rex 1.0.1, 2026-12-23) |
+| The app Rex quits and is opened again | both go on in the same processes, and so does the lead; the teammate answers a message (measured on 2.1.356 and Rex 1.0.1, 2026-12-23) |
+| The Rex server stops and is started again | both are gone; the lead's conversation comes back ([below](#a-restart-of-the-rex-server)) |
+| It is killed with `SIGKILL` | both run on |
 
-For a lead in Rex, `rex block close` on its pane left neither the lead, nor its idle teammate, nor the tmux
-server 5 seconds later (measured on 2.1.357 and Rex 1.0.1, 2026-12-23).
+Unverified: `/exit` while a teammate is working, and `/exit`, then `Move to background and exit`. For a lead in
+Rex, also unverified: closing its pane (⌘W) or its window, an update of the Rex server, and a restart of the Mac.
 
-Unverified: `/exit` while a teammate is working. For a lead in Rex, also unverified: closing its pane with ⌘W, an
-update or a restart of the Rex server, and a restart of the Mac.
+### A restart of the Rex server
+
+When the Rex server stops, the leads in its panes end. When it starts again, it runs `claude --resume` in the
+pane of each lead, with its session id and any `--model` it was started with, and the conversation is back. Measured on
+2.1.357 and Rex 1.0.1: without a teammate on 2026-12-23, and with one idle teammate on 2026-12-24, on a second
+server with its own socket and state directory.
+
+- **It needs Rex's hook**, which tells Rex how to start the session again
+  ([docs](https://www.superlogical.com/rex/docs/features/session-restore#claude-code)). The hook runs only
+  when a session starts ([docs](https://www.superlogical.com/rex/docs/automate/agent-skill#debugging)), so start
+  a lead again if it was started before the hook was installed.
+- **The teammates do not come back.** The one teammate and its tmux server ended with the Rex server. The lead
+  that came back called `SendMessage`, which returned `No agent named 't-test-impl' is reachable.` (measured
+  2026-12-24).
+- `rex block call -b <pane> program_resume_records`, run outside the Bash sandbox, prints `"chosen":true` and
+  `"trusted":true` for a lead that would come back.
+
+Unverified: a lead with a teammate at work.
 
 ### Handing the lead over
 
