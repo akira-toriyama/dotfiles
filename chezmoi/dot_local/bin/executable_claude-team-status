@@ -31,7 +31,7 @@ every CLAUDE_TEAM_STATUS_POLL seconds (20). The tests shorten both.
 CLAUDE_CONFIG_DIR and FURROW_DIR name another ~/.claude and another board, as
 they do for Claude Code and furrow.
 
-Python 3.9, which is the `python3` of Claude's Bash calls (ruff.toml).
+Python 3.9: where mise's Python is missing, `python3` is the system's (ruff.toml).
 
 Owned by dotfiles (chezmoi → ~/.local/bin/claude-team-status).
 Tests: scripts/test_claude_team_status.py (unittest, run in CI).

@@ -1,4 +1,4 @@
-{ ... }:
+{ lib, ... }:
 
 {
   # asdf 後継の per-directory ランタイム切替。`.mise.toml` / `.tool-versions`
@@ -15,6 +15,22 @@
   # ・source-build ラッパ（packages.nix の furrow/pare/cifail 等）の build go も
   #   ここで宣言する mise の go（PATH の go）が primary。mise 未導入の窓でだけ
   #   `${pkgs.go}` に fallback（GOTOOLCHAIN=auto で floor 不足も自動回復。t-7t0w/t-cgcp）。
+  #
+  # The shims give the same tools to a shell that is not interactive. `mise
+  # activate zsh` is only in ~/.zshrc, which nothing reads for a Claude Code that
+  # Rex starts directly (`rex run -- claude`, as claude-lead-handover does) or for
+  # its teammates (measured 2026-12-24, projects t-4hzz). Not a PATH in Claude's
+  # settings.json, which is a fixed value, and not `rex run --interactive` in
+  # claude-lead-handover, which covers one launcher and keeps the versions that
+  # the start directory had.
+  # - mkBefore: ahead of Homebrew, where `mise activate` has its own directories in
+  #   an interactive shell. There they stay before the shims, so every tool keeps
+  #   its version (measured).
+  # - A shim reads the mise.toml of the current directory at every call (about
+  #   0.05 s). Where that file needs `mise trust` first (an [env] template does,
+  #   [tools] alone does not), every shim fails until then, `python3` too.
+  home.sessionPath = lib.mkBefore [ "$HOME/.local/share/mise/shims" ];
+
   programs.mise = {
     enable = true;
     globalConfig.tools = {
