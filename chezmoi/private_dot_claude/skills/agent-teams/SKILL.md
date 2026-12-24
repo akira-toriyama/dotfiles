@@ -143,17 +143,23 @@ Claude Code がコマンドを丸ごと断る。`origin/main` は、worktree の
 ### review 役: review して、印を付ける
 
 1. task の本文から、pull request の URL と、前の teammate が書いた引き継ぎを読む。上の手順で worktree に入る。
-2. pull request の bot のコメントと check を読む（次の節のコマンド）。
+2. `prq <番号>` で、pull request の check を読む（読み方は次の節）。
 3. `gh pr diff <番号>` と、変わったファイルを読む。task の本文の done の条件と照らして review する。
-4. bot のコメントが示すコマンドで、review の印を付ける。直すところがあれば、印を付けた後に commit して push する。
+4. `prq` の `annotations` が示すコマンドで、review の印を付ける。直すところがあれば、印を付けた後に commit して push
+   する。
 5. `cifail wait --pr <番号>` で 1 回待ち、次の節に進む。
 
 ### pull request の CI を待った後
 
-pull request の bot のコメントと check を読む: `gh pr view <番号> --comments` と `prq <番号>`。`gh pr checks` は、
-`claude-pr-state-guard` が止める。`prq` は、exit code だけでなく `non_blocking` も読む。review を求める check と
-そのコメントの形は、`.github` の
-[docs/review-gate.md](https://github.com/akira-toriyama/.github/blob/main/docs/review-gate.md) にある。
+`prq <番号>` を 1 回打つ。exit code だけでなく、次の 2 つも読む。`gh pr checks` は、`claude-pr-state-guard` が止める。
+
+- `blockers` と `non_blocking`: 赤い check。`non_blocking` に赤い check があっても、exit code は 0 になる。
+- `annotations`: check が赤い理由と、次に打つコマンド。review を求める check（`.github` の
+  [docs/review-gate.md](https://github.com/akira-toriyama/.github/blob/main/docs/review-gate.md)）の理由とコマンドも
+  ここに出るので、pull request のコメントは読まなくてよい。赤い check の理由がここに無ければ、その check の行にある
+  `cifail --run …` を打つ。
+
+次に進む先は、check が review を求めているかどうかで決まる。
 
 - **review を求めていない**: 「結果を返す」のとおり結果を書き、merge して、「merge の後に片付ける」に進む。
 - **review を求めている**: CLAUDE.md の 4 節に従って lead に返す。その前に、「merge の前に lead に返す」で片付ける。
