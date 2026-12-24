@@ -29,6 +29,7 @@ SELF = "scripts/lint"
 # Python that the ruff / mypy discovery misses for the same reason as SELF —
 # no .py suffix: chezmoi names a script after its command in $HOME.
 EXTENSIONLESS_PY = (
+    "chezmoi/dot_local/bin/executable_claude-task-check",
     "chezmoi/dot_local/bin/executable_claude-team-status",
     "chezmoi/dot_local/bin/executable_furrow-epic-table",
 )

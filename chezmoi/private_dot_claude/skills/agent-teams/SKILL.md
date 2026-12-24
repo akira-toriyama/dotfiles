@@ -63,12 +63,16 @@ exit 1 は、様子を読めなかったことを示す。理由は、エラー�
 
 ## lead: teammate が返してきたら
 
-1. 返ってきた結果を、task の本文と `origin` で確かめる。
+1. 返ってきた結果を、task の本文と `origin` で確かめる。`furrow sync && claude-task-check <id>` を、サンドボックスの外で
+   実行する。pull request とその merge commit が入った branch、残った worktree と branch、本文の結果と見つけたものの
+   行番号、`バグ:` の行、この task を待っていて今始められる task が出る。この command は判断をしないので、本文のその行は
+   自分で読む。exit 1 は、読めなかったものがあることを示す。
 2. 作業を終えた teammate を `TaskStop` で止める。人間の答えを待っている teammate は止めない。`task_id` には teammate の
    名前を渡す。止めるまで、teammate の pane とプロセスは残る。Agent が `no space for a new pane` で失敗したら、結果を
    確かめた teammate を止めてから起こし直す。
-3. review 待ちなら、CLAUDE.md の 4 節に従って、同じ task の次の review 役を起こすか、人間に返す。review 役への指示は、
-   実装役への指示と同じ形にする。pull request の URL と引き継ぐことは、返してきた teammate が task の本文に書いている。
+3. review 待ち（`pr` の行に `waits for a review` と出る）なら、CLAUDE.md の 4 節に従って、同じ task の次の review 役を
+   起こすか、人間に返す。review 役への指示は、実装役への指示と同じ形にする。pull request の URL と引き継ぐことは、
+   返してきた teammate が task の本文に書いている。
 
 ## lead: 交代する
 

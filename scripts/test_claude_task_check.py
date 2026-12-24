@@ -1,0 +1,494 @@
+"""Tests for claude-task-check.
+
+What is pinned:
+  1. a merged task: the merge commit, the branch that holds it, and one request
+     to GitHub, also when the board does not know the merge yet
+  2. a task that waits for a review: the gate is named apart from the other red
+     checks, whether or not the repo requires it
+  3. a task that stopped: its worktree and branch are found by the process that
+     holds the lock, by the name and by the body, and another task's are not
+  4. the body: the lines of the sections, and only the lines that start with `バグ:`
+  5. the tasks that can start: only those with no open dep left
+  6. what cannot be read is `unreadable` with exit 1, never `none`, and the rest
+     is still printed
+
+furrow, prq, gh and ps are stubs first on PATH. git is the real one, on
+repositories that the tests make. The answers of prq and gh are shortened from
+what they printed on 2026-12-24.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "chezmoi" / "dot_local" / "bin" / "executable_claude-task-check"
+
+# Each stub logs its arguments, and fails when its file with the answer is missing.
+STUB = """#!/bin/sh
+echo "$*" >>"$STUB/calls-{name}"
+[ -e "$STUB/{file}" ] || {{ cat "$STUB/error" >&2; exit 3; }}
+cat "$STUB/{file}"
+"""
+ERROR = '{"error":{"code":"network","message":"no route to the host"}}'
+
+HEAD = "a" * 40
+MERGE = "c" * 40
+PULL = "https://github.com/akira-toriyama/dotfiles/pull/545"
+OPENED = "- 🚧 `dotfiles#545` opened\n"
+MERGED = "- ✅ `dotfiles#545` merged → `done`\n"
+GATE = "check: 'review-gate / gate'"
+RED = f"{GATE} FAILING -> cifail --run 1 -R akira-toriyama/dotfiles"
+SAYS = f"{GATE} says: 76 changed lines exceed the threshold 10 — an agent reviews"
+
+
+def merged_pull(**change: Any) -> dict[str, Any]:
+    history = {"nodes": [{"oid": "d" * 40}, {"oid": MERGE}]}
+    return {
+        "state": "MERGED",
+        "headRefOid": HEAD,
+        "headRefName": "wo/topic",
+        "headRef": None,
+        "mergeCommit": {"oid": MERGE},
+        "baseRefName": "main",
+        "baseRef": {"target": {"history": history}},
+        **change,
+    }
+
+
+class Fixture(unittest.TestCase):
+    bindir: Path
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        # Once for all tests of a class: macOS checks each new executable when it
+        # first runs, which took most of the time of a test.
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.bindir = Path(tmp.name)
+        for name in ("prq", "gh", "ps", "furrow"):
+            path = cls.bindir / name
+            file = "furrow-$1" if name == "furrow" else name
+            path.write_text(STUB.format(name=name, file=file), encoding="utf-8")
+            path.chmod(0o755)
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        # git prints a worktree's real path.
+        self.root = Path(tmp.name).resolve()
+        self.write("error", ERROR)
+        self.write("ps", "1 /sbin/launchd\n")
+        self.write("furrow-ls", "[]")
+        self.task()
+        self.repo = self.root / "dotfiles"
+        self.git("init", "-q", "-b", "main", str(self.repo), cwd=self.root)
+        self.git("commit", "-q", "--allow-empty", "-m", "first")
+
+    def write(self, name: str, text: str) -> None:
+        (self.root / name).write_text(text, encoding="utf-8")
+
+    def task(self, body: str = "", **change: Any) -> None:
+        value = {
+            "id": "t-ab12",
+            "title": "dotfiles: a task",
+            "lane": "in-progress",
+            "epic": "e-aaaa",
+            "repos": ["akira-toriyama/dotfiles"],
+            "refs": [],
+            "body": body,
+            **change,
+        }
+        self.write("furrow-show", json.dumps(value))
+
+    def prq(self, **change: Any) -> None:
+        value = {"state": "CLEAN", "head": HEAD, "blockers": [], **change}
+        self.write("prq", json.dumps(value))
+
+    def github(self, pull: dict[str, Any], number: int = 545) -> None:
+        repo = {"defaultBranchRef": {"name": "main"}, f"p{number}": pull}
+        self.write("gh", json.dumps({"data": {"r0": repo}}))
+
+    def env(self) -> dict[str, str]:
+        return {
+            "PATH": f"{self.bindir}:{os.environ['PATH']}",
+            "HOME": str(self.root),
+            "STUB": str(self.root),
+            "FURROW_DIR": str(self.root / "projects" / ".furrow"),
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@example.com",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@example.com",
+        }
+
+    def git(self, *args: str, cwd: Path | None = None) -> str:
+        return subprocess.run(
+            ["git", *args],
+            cwd=cwd or self.repo,
+            env=self.env(),
+            capture_output=True,
+            encoding="utf-8",
+            check=True,
+        ).stdout.strip()
+
+    def worktree(self, name: str, branch: str, lock_pid: int = 0) -> Path:
+        path = self.repo / ".claude" / "worktrees" / name
+        self.git("worktree", "add", "-q", "--no-track", "-b", branch, str(path))
+        if lock_pid:
+            reason = f"claude session {name} (pid {lock_pid} start Thu Dec 24 2026)"
+            self.git("worktree", "lock", "--reason", reason, str(path))
+        return path
+
+    def run_tool(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), *(args or ("t-ab12",))],
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+            env=self.env(),
+        )
+
+    def rows(
+        self, p: subprocess.CompletedProcess[str], status: int = 0
+    ) -> dict[str, list[str]]:
+        """The rows by label, after checking the exit status."""
+        self.assertEqual(p.returncode, status, p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
+        if status == 0:
+            self.assertEqual(p.stderr, "")
+        found: dict[str, list[str]] = {}
+        label = ""
+        for line in p.stdout.splitlines():
+            label = line[:9].strip() or label
+            found.setdefault(label, []).append(line[10:])
+        return found
+
+    def calls(self, name: str) -> list[str]:
+        path = self.root / f"calls-{name}"
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+
+class Merged(Fixture):
+    def test_everything_about_a_finished_task(self) -> None:
+        self.task(OPENED + MERGED, lane="done")
+        self.github(merged_pull())
+        p = self.run_tool()
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        self.assertEqual(
+            p.stdout,
+            f"""\
+t-ab12    done  e-aaaa  dotfiles: a task
+pr        {PULL}  MERGED  head aaaaaaa  merge ccccccc on main
+worktree  none
+branch    none
+body      {self.root}/projects/.furrow/bodies/t-ab12.md
+bug       none
+next      none
+""",
+        )
+        self.assertEqual(self.calls("prq"), [])
+        self.assertEqual(sum("api graphql" in c for c in self.calls("gh")), 1)
+
+    def test_a_merge_that_the_board_does_not_know_yet(self) -> None:
+        self.task(OPENED)
+        self.prq(state="MERGED")
+        self.github(merged_pull())
+        rows = self.rows(self.run_tool())
+        self.assertEqual(
+            rows["pr"], [f"{PULL}  MERGED  head aaaaaaa  merge ccccccc on main"]
+        )
+        self.assertEqual(self.calls("prq"), ["akira-toriyama/dotfiles#545"])
+
+    def test_where_the_merge_commit_is(self) -> None:
+        gone = {"target": {"history": {"nodes": [{"oid": "d" * 40}]}}}
+        cases: list[tuple[dict[str, Any], str]] = [
+            ({"baseRefName": "v12"}, "on v12 (the default branch is main)"),
+            ({"baseRef": gone}, "NOT in the newest 100 commits of main"),
+            (
+                {"baseRefName": "wo/base", "baseRef": None},
+                "into wo/base, a branch that is gone (the default branch is main)",
+            ),
+        ]
+        self.task(MERGED)
+        for change, where in cases:
+            with self.subTest(where=where):
+                self.github(merged_pull(**change))
+                (row,) = self.rows(self.run_tool())["pr"]
+                self.assertTrue(row.endswith(f"  merge ccccccc {where}"), row)
+
+    def test_branches_that_are_left_here_and_on_github(self) -> None:
+        self.task(MERGED)
+        self.git("branch", "wo/topic")
+        self.git("branch", "worktree-topic-review")
+        self.git("branch", "wo/other")
+        self.github(merged_pull(headRef={"name": "wo/topic"}))
+        tip = self.git("rev-parse", "--short=7", "main")
+        self.assertEqual(
+            self.rows(self.run_tool())["branch"],
+            [
+                f"dotfiles wo/topic  here at {tip}",
+                f"dotfiles worktree-topic-review  here at {tip}",
+                "dotfiles wo/topic  on GitHub",
+            ],
+        )
+
+    def test_a_closed_pull_request_has_no_merge_commit(self) -> None:
+        self.task(OPENED)
+        self.prq(state="CLOSED")
+        rows = self.rows(self.run_tool())
+        self.assertEqual(rows["pr"], [f"{PULL}  CLOSED  head aaaaaaa"])
+
+
+class WaitsForReview(Fixture):
+    WAITS = "waits for a review (76 changed lines exceed the threshold 10)"
+
+    def test_a_required_gate(self) -> None:
+        self.task(OPENED)
+        self.prq(
+            state="BLOCKED",
+            draft=True,
+            blockers=[RED, "check: 'lint' FAILING -> cifail --run 2"],
+            annotations=["check: 'lint' says: a word", SAYS],
+            pending=["build"],
+        )
+        self.assertEqual(
+            self.rows(self.run_tool())["pr"],
+            [
+                f"{PULL}  BLOCKED draft  head aaaaaaa  {self.WAITS}",
+                "  check: 'lint' FAILING -> cifail --run 2",
+                "  pending: build",
+            ],
+        )
+        self.assertEqual(self.calls("gh"), [])
+
+    def test_a_gate_that_the_repo_does_not_require(self) -> None:
+        self.task(OPENED)
+        self.prq(state="UNSTABLE", non_blocking=[RED], annotations=[SAYS])
+        self.assertEqual(
+            self.rows(self.run_tool())["pr"],
+            [f"{PULL}  UNSTABLE  head aaaaaaa  {self.WAITS}"],
+        )
+
+    def test_a_gate_that_still_runs_asks_for_nothing(self) -> None:
+        self.task(OPENED)
+        self.prq(state="PENDING", blockers=[f"{GATE} PENDING"])
+        self.assertEqual(
+            self.rows(self.run_tool())["pr"], [f"{PULL}  PENDING  head aaaaaaa"]
+        )
+
+    def test_a_commit_that_was_not_pushed(self) -> None:
+        self.task(OPENED)
+        pushed = self.git("rev-parse", "main")
+        self.git("update-ref", "refs/remotes/origin/wo/topic", pushed)
+        self.git("switch", "-q", "-c", "wo/topic")
+        self.prq(head=pushed)
+        # The branch is found by the pull request's head alone.
+        (row,) = self.rows(self.run_tool())["branch"]
+        self.assertEqual(row, f"dotfiles wo/topic  here at {pushed[:7]}")
+        self.git("commit", "-q", "--allow-empty", "-m", "second")
+        tip = self.git("rev-parse", "--short=7", "HEAD")
+        (row,) = self.rows(self.run_tool())["branch"]
+        self.assertEqual(
+            row, f"dotfiles wo/topic  here at {tip}, not the head {pushed[:7]}"
+        )
+
+
+class Stopped(Fixture):
+    def test_the_worktree_of_a_teammate_that_still_runs(self) -> None:
+        self.write(
+            "ps",
+            "  70 claude --agent-id t-ab12-impl@session-1 --lead-verify-key k\n"
+            "  71 claude --agent-id t-zz99-impl@session-1 --lead-verify-key k\n",
+        )
+        mine = self.worktree("one", "wo/one", 70)
+        self.worktree("two", "wo/two", 71)
+        self.worktree("three", "wo/three", 72)
+        (mine / "new").write_text("x", encoding="utf-8")
+        p = self.run_tool()
+        rows = self.rows(p)
+        self.assertEqual(rows["pr"], ["none named in the body or the refs"])
+        self.assertEqual(
+            rows["worktree"],
+            [f"{mine}  wo/one  uncommitted files: 1  in use by t-ab12-impl"],
+        )
+        self.assertEqual(len(rows["branch"]), 1)
+        self.assertTrue(rows["branch"][0].startswith("dotfiles wo/one  here at "))
+        self.assertNotIn("key", p.stdout + p.stderr)
+
+    def test_a_name_that_holds_the_id_or_that_the_body_holds(self) -> None:
+        self.task("On `wo/said`, from `main`. See also `wo/long-name`.\n")
+        names = ("wo/ab12-fix", "t-ab12-old", "wo/said")
+        for name in (*names, "wo/said-not", "wo/long", "wo/xab12", "wo/other"):
+            self.git("branch", name)
+        rows = self.rows(self.run_tool())
+        self.assertEqual(
+            [row.split()[1] for row in rows["branch"]],
+            ["t-ab12-old", "wo/ab12-fix", "wo/said"],
+        )
+        self.assertEqual(rows["worktree"], ["none"])
+
+    def test_a_detached_worktree_and_one_whose_folder_is_gone(self) -> None:
+        kept = self.root / "facet-tab12-main"
+        lost = self.root / "facet-ab12"
+        for path in (kept, lost):
+            self.git("worktree", "add", "-q", "--detach", str(path))
+        (lost / ".git").unlink()
+        lost.rmdir()
+        self.assertEqual(
+            sorted(self.rows(self.run_tool())["worktree"]),
+            [
+                f"{lost}  detached  its folder is gone",
+                f"{kept}  detached  uncommitted files: 0",
+            ],
+        )
+
+    def test_a_repo_without_a_checkout(self) -> None:
+        self.task(repos=["akira-toriyama/elsewhere"])
+        self.assertEqual(
+            self.rows(self.run_tool())["worktree"],
+            [f"no checkout of akira-toriyama/elsewhere in {self.root}"],
+        )
+
+
+class Links(Fixture):
+    def test_urls_count_only_for_a_repo_without_a_line(self) -> None:
+        other = "https://github.com/akira-toriyama/quern/pull/45"
+        self.task(
+            f"{OPENED}[an old one]({PULL.replace('545', '9')}) and {other}, {other}\n"
+            "https://github.com/akira-toriyama/furrow/pull/1\n",
+            repos=["akira-toriyama/dotfiles", "akira-toriyama/quern"],
+        )
+        self.prq()
+        self.rows(self.run_tool())
+        self.assertEqual(
+            self.calls("prq"),
+            ["akira-toriyama/dotfiles#545", "akira-toriyama/quern#45"],
+        )
+
+    def test_a_ref_is_a_pull_request_of_the_task(self) -> None:
+        self.task(refs=[PULL, "https://example.com"])
+        self.prq()
+        self.rows(self.run_tool())
+        self.assertEqual(self.calls("prq"), ["akira-toriyama/dotfiles#545"])
+
+    def test_one_request_for_all_the_merged_ones(self) -> None:
+        self.task(MERGED + MERGED.replace("545", "546"))
+        repo = {"defaultBranchRef": {"name": "main"}}
+        pulls = {"p545": merged_pull(), "p546": merged_pull()}
+        self.write("gh", json.dumps({"data": {"r0": {**repo, **pulls}}}))
+        self.assertEqual(len(self.rows(self.run_tool())["pr"]), 2)
+        self.assertEqual(sum("api graphql" in c for c in self.calls("gh")), 1)
+
+
+class Body(Fixture):
+    def test_sections_and_bugs(self) -> None:
+        long = "x" * 200
+        lines = [
+            "# dotfiles: a task",  # 1
+            "The `バグ:` of another task is no bug here.",
+            "## 見つけたもの",  # 3, with nothing below it
+            "",
+            "## 結果の書き方",  # 5
+            "text",
+            "## 見つけたもの（実装役）",  # 7
+            "- バグ: the first",
+            "```sh",
+            "# a comment, not a heading",
+            "```",
+            "### more",
+            f"**バグ:** {long}",  # 13
+            "",
+            "## 結果",  # 15
+            "done",
+        ]
+        self.task("\n".join(lines) + "\n")
+        rows = self.rows(self.run_tool())
+        self.assertEqual(
+            rows["body"][1:], ["7-13  見つけたもの（実装役）", "15-16  結果"]
+        )
+        self.assertEqual(rows["bug"][0], "8  バグ: the first")
+        self.assertEqual(rows["bug"][1], f"13  {('**バグ:** ' + long)[:140]}…")
+        self.assertEqual(len(rows["bug"]), 2)
+
+
+class Next(Fixture):
+    def test_only_a_task_with_no_open_dep_left(self) -> None:
+        row = {"lane": "backlog", "epic": "e-aaaa", "title": "x", "blocked_by": []}
+        waits = {**row, "id": "t-bbbb", "blocked_by": ["t-cccc"]}
+        free = {**row, "id": "t-dddd", "epic": None}
+        self.write("furrow-ls", json.dumps([waits, free]))
+        rows = self.rows(self.run_tool())
+        self.assertEqual(rows["next"], ["t-dddd  backlog  no epic  x"])
+        self.assertEqual(
+            self.calls("furrow"),
+            ["show t-ab12 --json", "ls --all-repos -q depends-on:t-ab12 --json"],
+        )
+
+
+class Unreadable(Fixture):
+    def test_prq_fails_and_the_rest_is_printed(self) -> None:
+        self.task(OPENED + "## 結果\ntext\n")
+        p = self.run_tool()
+        rows = self.rows(p, 1)
+        self.assertEqual(rows["pr"], [f"{PULL}  unreadable"])
+        self.assertEqual(rows["branch"], ["unreadable in part"])
+        self.assertEqual(rows["body"][1:], ["2-3  結果"])
+        self.assertEqual(rows["next"], ["none"])
+        self.assertIn(f"{PULL}: prq failed: no route to the host\n", p.stderr)
+        self.assertIn("outside the sandbox", p.stderr)
+
+    def test_github_fails(self) -> None:
+        self.task(MERGED)
+        rows = self.rows(self.run_tool(), 1)
+        self.assertEqual(rows["pr"], [f"{PULL}  merge commit unreadable"])
+        self.assertEqual(rows["branch"], ["unreadable in part"])
+
+    def test_github_answers_in_another_shape(self) -> None:
+        self.task(MERGED)
+        self.write("gh", '{"data": {"r0": null}}')
+        rows = self.rows(self.run_tool(), 1)
+        self.assertEqual(rows["pr"], [f"{PULL}  merge commit unreadable"])
+
+    def test_the_processes_cannot_be_read(self) -> None:
+        (self.root / "ps").unlink()
+        rows = self.rows(self.run_tool(), 1)
+        self.assertEqual(rows["worktree"], ["unreadable in part"])
+        self.assertEqual(rows["branch"], ["none"])
+
+    def test_a_checkout_cannot_be_read(self) -> None:
+        (self.repo / ".git" / "HEAD").unlink()
+        rows = self.rows(self.run_tool(), 1)
+        self.assertEqual(rows["worktree"], ["unreadable in part"])
+        self.assertEqual(rows["branch"], ["unreadable in part"])
+
+    def test_the_dependents_cannot_be_read(self) -> None:
+        (self.root / "furrow-ls").unlink()
+        self.assertEqual(self.rows(self.run_tool(), 1)["next"], ["unreadable"])
+
+    def test_a_task_that_furrow_does_not_know(self) -> None:
+        (self.root / "furrow-show").unlink()
+        p = self.run_tool()
+        self.assertEqual((p.returncode, p.stdout), (1, ""))
+        self.assertEqual(
+            p.stderr,
+            "claude-task-check: t-ab12: furrow failed: no route to the host\n",
+        )
+
+    def test_wrong_usage(self) -> None:
+        for args in (("e-ab12",), ("t-ab12", "t-cd34"), ("t-ab12-impl",)):
+            with self.subTest(args=args):
+                p = self.run_tool(*args)
+                self.assertEqual((p.returncode, p.stdout), (2, ""))
+
+
+if __name__ == "__main__":
+    unittest.main()
