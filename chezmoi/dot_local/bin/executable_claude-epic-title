@@ -13,8 +13,8 @@
 #   furrow +1:e-f820, e-40qy  two epics of two repos
 #   facet +6:e-d75q +7        three or more epics
 # Two repos or more, and three epics or more, are the first and how many more.
-# A Rex tab cuts the name after about 20 characters, and the first epic has to
-# stand before the cut.
+# A Rex tab cuts the name after about 20 characters, so a second repo in full
+# would push the first epic past the cut.
 #
 # The epics are read again at every prompt, in this order, each one once:
 #   1. the epics that the human asked to work on (`asked` below). An id that
