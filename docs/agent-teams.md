@@ -514,19 +514,19 @@ ended 20 idle teammates in 3 seconds or less.
 | What happens to the lead | What happens to its teammate and the tmux server |
 |---|---|
 | `/exit`, then `Exit and stop tasks` | both are gone |
-| Its terminal window is closed | both are gone |
+| Its terminal window is closed, in a terminal other than Rex | both are gone |
 | Its pane in Rex is closed with `rex block close` | both are gone 5 seconds later, and so is the lead (measured on 2.1.357 and Rex 1.0.1, 2026-12-23) |
 | The app Rex quits and is opened again | both go on in the same processes, and so does the lead; the teammate answers a message (measured on 2.1.356 and Rex 1.0.1, 2026-12-23) |
 | The Rex server stops and is started again | both are gone; the lead's conversation comes back ([below](#a-restart-of-the-rex-server)) |
 | It is killed with `SIGKILL` | both run on |
 
 Unverified: `/exit` while a teammate is working, and `/exit`, then `Move to background and exit`. For a lead in
-Rex, also unverified: closing its pane with ⌘W, an update of the Rex server, and a restart of the Mac.
+Rex, also unverified: closing its pane (⌘W) or its window, an update of the Rex server, and a restart of the Mac.
 
 ### A restart of the Rex server
 
 When the Rex server stops, the leads in its panes end. When it starts again, it runs `claude --resume` in the
-pane of each lead, with the lead's session id and its `--model`, and the conversation is back. Measured on
+pane of each lead, with its session id and any `--model` it was started with, and the conversation is back. Measured on
 2.1.357 and Rex 1.0.1: without a teammate on 2026-12-23, and with one idle teammate on 2026-12-24, on a second
 server with its own socket and state directory.
 
