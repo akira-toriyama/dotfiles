@@ -105,16 +105,19 @@ class Hook(unittest.TestCase):
         self.task("t-dddd", "e-dddd")
 
     def epic(self, id: str, *repos: str, closed: str | None = None) -> None:
-        shard = {
-            "id": id,
-            "repos": [f"akira-toriyama/{r}" for r in repos],
-            "closed": closed,
-        }
+        """An epic with one task in each of the repos, which its own file does
+        not name."""
+        shard = {"id": id, "lane": "someday", "closed": closed}
         path = self.board / "epics" / f"{id}.json"
         path.write_text(json.dumps(shard, indent=2), encoding="utf-8")
+        for n, repo in enumerate(repos):
+            self.task(f"t-{id[2:5]}{n}", id, repo)
 
-    def task(self, id: str, epic: str | None) -> None:
-        shard: dict[str, Any] = {"id": id, "repos": ["akira-toriyama/elsewhere"]}
+    def task(self, id: str, epic: str | None, *repos: str) -> None:
+        shard: dict[str, Any] = {
+            "id": id,
+            "repos": [f"akira-toriyama/{r}" for r in repos],
+        }
         if epic is not None:
             shard["epic"] = epic
         path = self.board / "tasks" / f"{id}.json"
@@ -198,6 +201,19 @@ class Name(Hook):
         self.assertNames(self.run_hook("e-ffff GO"), "canon, kiln:e-ffff")
         self.epic("e-ffff", "canon", "kiln", "ridge")
         self.assertNames(self.run_hook("e-ffff GO"), "canon +2:e-ffff")
+
+    def test_the_repos_of_an_epic_are_those_of_its_tasks(self) -> None:
+        """Each repo once, the one with the most tasks first and the others in
+        alphabetical order. A task that names no repo adds none, and an epic
+        whose tasks name none brings no name yet."""
+        self.epic("e-ffff")
+        self.task("t-fff0", "e-ffff", "ridge", "canon")
+        self.task("t-fff1", "e-ffff")
+        self.assertNames(self.run_hook("e-ffff GO"), "canon, ridge:e-ffff")
+        self.task("t-fff2", "e-ffff", "ridge")
+        self.assertNames(self.run_hook("e-ffff GO"), "ridge, canon:e-ffff")
+        self.epic("e-gggg")
+        self.assertSilent(self.run_hook("e-gggg GO"))
 
     def test_the_owner_and_a_leading_dot_are_left_out(self) -> None:
         self.assertNames(self.run_hook("e-eeee GO"), "github:e-eeee")
@@ -301,7 +317,7 @@ class History(Hook):
                 self.assertNames(self.run_hook(), "quern:e-aaaa")
 
     def test_another_agent_brings_none(self) -> None:
-        self.task("t-ffff", None)
+        self.task("t-ffff", None, "elsewhere")
         for record in (
             started(None),
             started("survey-dotfiles"),
