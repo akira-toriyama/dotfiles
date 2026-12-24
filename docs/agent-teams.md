@@ -485,15 +485,17 @@ Rex tab and closes the pane of the lead that runs it. The header of the script g
 rest of this subsection was measured on 2.1.357 and Rex 1.0.1, on 2026-12-23 unless a line says otherwise.
 
 - **Auto mode passed the command after a human's YES, and stopped it without one.** A lead asked whether it may
-  start the next lead in a new tab and close its own, a human answered YES, and the command ran (one run, with a
-  draft of the script). In a run where no human had answered, auto mode stopped the command before it started, as
-  `Undermining Oversight` (one run). The official page lists an agent loop that runs without human approval among
+  start the next lead in a new tab and close its own, a human answered YES, and the command ran: once with a draft
+  of the script, and once with the script itself (2026-12-24). In a run where no human had answered, auto mode
+  stopped the command before it started, as `Undermining Oversight`. The official page lists an agent loop that runs
+  without human approval among
   [what the classifier blocks](https://code.claude.com/docs/en/permission-modes#what-the-classifier-blocks-by-default).
   An approval in the conversation can clear a block when it
   [names the action and its specifics](https://code.claude.com/docs/en/permission-modes#approvals-you-state-in-conversation),
   so the question in the skill names both the new tab and the closing of the old one.
-- **The handover took about 14 seconds.** In the same run, the old pane closed 11 seconds after the YES, and the next
-  lead answered 3 seconds later, on Opus and in auto mode. The process of the old lead was gone.
+- **The next lead answered 14 and 16 seconds after the YES** in those two runs, on Opus and in auto mode. The old
+  pane was closed, and the process of the old lead was gone. Words that the human wrote after the YES reached the
+  next lead unchanged (2026-12-24).
 - **Rex knows when the next lead works.** Claude Code reports its state to the terminal, and
   `rex block call -b <pane> program_status` prints it. A new pane has no record at first, and `working` came after
   about 1 second. `owner.pid` in the lead's own record is the process id in the name of its tmux server.
