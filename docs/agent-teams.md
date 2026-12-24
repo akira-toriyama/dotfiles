@@ -349,6 +349,11 @@ work.
 - `ExitWorktree` with `action: "remove"` deletes the worktree and the branch `worktree-<topic>`. A branch made
   with `git switch -c` stays. When the worktree has commits, the call needs `discard_changes: true` (measured).
   That flag also drops uncommitted files, according to the tool's own description.
+- The lock of a worktree names the process that uses it: `git worktree list --porcelain` prints
+  `locked claude session <topic> (pid <pid> start <time>)`. The arguments of a pane teammate's process hold
+  `--agent-id <name>@session-<id>`, so the lock leads to the teammate's name (measured on 2.1.358, 2026-12-24).
+  [`claude-task-check`](../chezmoi/dot_local/bin/executable_claude-task-check) uses this to find the worktree of a
+  task that has no pull request.
 - A teammate that ends without `ExitWorktree` leaves its worktree on disk, locked (measured). To remove it, run
   `git worktree unlock <path>` and then `git worktree remove <path>`, outside the sandbox
   ([docs](https://code.claude.com/docs/en/worktrees#clean-up-worktrees)).

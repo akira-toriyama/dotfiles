@@ -1,0 +1,514 @@
+#!/usr/bin/env python3
+"""claude-task-check — what a teammate left behind for one furrow task.
+
+WHY: a lead checks each result that a teammate returns against the task's body
+and origin. One lead did that 19 times in 2 hours, with 5 or 6 commands each time
+(projects t-g7bg).
+
+Where each answer comes from:
+  - pull requests: the lines that furrow's `apply` writes into the body (`- 🚧
+    `dotfiles#545` opened`), and the task's refs. Some repos never get such a
+    line, so for a repo of the task without one, the URLs in the body count.
+  - an open pull request: one `prq`. One that is merged: one GraphQL request for
+    all of them, because prq names neither the merge commit nor the branch.
+  - whether the merge arrived: the merge commit is among the newest commits of
+    the branch that the pull request was merged into. That branch is named,
+    because it is not always the default one.
+  - worktrees and branches: git in the checkouts beside the board's repo. Nothing
+    records which task they belong to, so `Owned` holds what counts as a sign.
+
+It only reads, and it does not judge: the exit status says whether everything
+could be read, not whether the work is good. What cannot be read is printed as
+unreadable, never as `none`.
+
+FURROW_DIR names another board, as it does for furrow.
+
+Python 3.9: where mise's Python is missing, `python3` is the system's (ruff.toml).
+
+Owned by dotfiles (chezmoi → ~/.local/bin/claude-task-check).
+Tests: scripts/test_claude_task_check.py (unittest, run in CI).
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+PROG = "claude-task-check"
+OWNER = "akira-toriyama"
+BOARD = f"/Volumes/workspace/github.com/{OWNER}/projects/.furrow"
+
+DESCRIPTION = """\
+Print what is known about one furrow task after a teammate returned it. Run
+`furrow sync` first, and run both outside the Bash sandbox.
+
+rows:
+  pr        each pull request: its state and head; the merge commit and the
+            branch that holds it; whether it waits for a review; what else is red
+  worktree  each worktree that is left, its uncommitted files, and the teammate
+            whose process still runs in it. One whose process is gone is printed
+            for every task of its repo, because its owner may be unknown
+  branch    each branch that is left, here or, after the merge, on GitHub
+  body      the file of the body, and the lines of each section with findings
+            or results
+  bug       each line that starts with `バグ:` or `バグ（…）:`, cut to one row
+  next      the tasks that waited for this one and can start now, without those
+            in `icebox` and `bin`
+"""
+EPILOG = """\
+exit status:
+  0  everything was read; this does not judge the work
+  1  the task or a part of the answer could not be read
+  2  wrong usage
+"""
+
+# How many of the newest commits of a branch are searched for the merge commit.
+NEWEST = 100
+CLIP = 140
+SECONDS = 60  # for one command; prq gives up on GitHub by itself after 30
+PARKED = ("icebox", "bin")
+GATE = "'review-gate / gate'"
+
+LINKED = re.compile(r"^- (🚧|✅|🔗) `([^`#\s]+)#(\d+)`", re.MULTILINE)
+URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+HEADING = re.compile(r"(#{1,6})\s+(.*)")
+SECTION = re.compile(r"見つけたもの|結果(?!の書き方|」)")
+BUG = re.compile(
+    r"\s*(?:(?:[-*]|\d+\.)\s+)?(?:\[[ x]\]\s+)?([*`]*バグ(?:（.*?）)?[*`]*:.*)"
+)
+LOCKED_BY = re.compile(r"\(pid (\d+)")
+TEAMMATE = re.compile(r"--agent-id (t-[0-9a-z]+-[^@\s]+)@")
+
+
+class CheckFailed(Exception):
+    pass
+
+
+@dataclass
+class Pull:
+    repo: str
+    number: int
+    merged: bool = False  # as far as the board knows
+    head: str = ""
+    branch: str = ""  # known only after the merge
+    on_github: bool = False  # the branch, after the merge
+
+
+class Report:
+    """The rows for stdout, and what could not be read."""
+
+    def __init__(self) -> None:
+        self.rows: list[tuple[str, str]] = []
+        self.problems: list[str] = []
+
+    def row(self, label: str, text: str) -> None:
+        self.rows.append((label, text))
+
+    def unreadable(self, label: str, what: str, why: object) -> None:
+        self.row(label, f"{what}  unreadable".strip())
+        self.problems.append(f"{what or label}: {why}")
+
+    def show(self) -> int:
+        last = ""
+        for label, text in self.rows:
+            print(f"{label if label != last else '':<9} {text}")
+            last = label
+        sys.stdout.flush()
+        for problem in self.problems:
+            print(f"{PROG}: {problem}", file=sys.stderr)
+        if self.problems:
+            print(
+                f"{PROG}: the Bash sandbox blocks ps and the network: run this"
+                " outside the sandbox.",
+                file=sys.stderr,
+            )
+        return 1 if self.problems else 0
+
+
+def run(args: list[str], env: dict[str, str] | None = None) -> str:
+    """The stdout of a command; CheckFailed when it fails."""
+    try:
+        p = subprocess.run(
+            args,
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+            env=env,
+            timeout=SECONDS,
+        )
+    except OSError as err:
+        raise CheckFailed(f"cannot run {args[0]} ({err.strerror})") from None
+    except subprocess.TimeoutExpired:
+        raise CheckFailed(f"{args[0]} did not end in {SECONDS} seconds") from None
+    # prq says with 1 and 2 that a pull request cannot merge now.
+    if p.returncode != 0 and not (args[0] == "prq" and p.returncode < 3):
+        why = p.stderr.strip() or f"exit {p.returncode}"
+        # prq and furrow print an error as JSON.
+        with contextlib.suppress(ValueError, KeyError, TypeError):
+            why = json.loads(why)["error"]["message"]
+        raise CheckFailed(f"{args[0]} failed: {why}")
+    return p.stdout
+
+
+def furrow(board: Path, *args: str) -> Any:
+    out = run(["furrow", *args, "--json"], {**os.environ, "FURROW_DIR": str(board)})
+    try:
+        return json.loads(out)
+    except ValueError as err:
+        raise CheckFailed(f"furrow {args[0]} printed no JSON ({err})") from None
+
+
+def short(sha: str) -> str:
+    return sha[:7]
+
+
+def find_pulls(task: dict[str, Any]) -> list[Pull]:
+    pulls: dict[tuple[str, int], Pull] = {}
+
+    def add(repo: str, number: str) -> Pull:
+        key = (repo, int(number))
+        return pulls.setdefault(key, Pull(*key))
+
+    for mark, name, number in LINKED.findall(task["body"]):
+        pull = add(name if "/" in name else f"{OWNER}/{name}", number)
+        pull.merged = pull.merged or mark != "🚧"
+    for ref in task["refs"]:
+        for repo, number in URL.findall(ref):
+            add(repo, number)
+    silent = set(task["repos"]) - {repo for repo, _ in pulls}
+    for repo, number in URL.findall(task["body"]):
+        if repo in silent:
+            add(repo, number)
+    return list(pulls.values())
+
+
+def label_of(pull: Pull) -> str:
+    return f"https://github.com/{pull.repo}/pull/{pull.number}"
+
+
+def read_open(pull: Pull, report: Report) -> None:
+    """One prq. A merge that the board does not know yet only sets `merged`."""
+    try:
+        got = json.loads(run(["prq", f"{pull.repo}#{pull.number}"]))
+        state, pull.head = got["state"], got["head"]
+    except (CheckFailed, ValueError, KeyError, TypeError) as err:
+        report.unreadable("pr", label_of(pull), err)
+        return
+    if state == "MERGED":
+        pull.merged = True
+        return
+    text = f"{state}{' draft' if got.get('draft') else ''}  head {short(pull.head)}"
+    red = [*got.get("blockers", []), *got.get("non_blocking", [])]
+    if any(GATE in line and "FAILING" in line for line in red):
+        says = [a for a in got.get("annotations", []) if GATE in a]
+        why = says[0].partition(" says: ")[2].partition(" — ")[0] if says else ""
+        text += "  waits for a review" + (f" ({why})" if why else "")
+    report.row("pr", f"{label_of(pull)}  {text}")
+    rest = [line for line in red if GATE not in line]
+    rest += [f"pending: {line}" for line in got.get("pending", [])]
+    rest += [f"prq could not read: {line}" for line in got.get("degraded", [])]
+    for line in rest:
+        report.row("pr", f"  {line}")
+
+
+def read_merged(pulls: list[Pull], report: Report) -> None:
+    """One GraphQL request for every merged pull request of the task."""
+    if not pulls:
+        return
+    repos = sorted({p.repo for p in pulls})
+    parts = []
+    for i, repo in enumerate(repos):
+        owner, name = repo.split("/")
+        wanted = " ".join(
+            f"p{p.number}: pullRequest(number: {p.number}) {{ ...pull }}"
+            for p in pulls
+            if p.repo == repo
+        )
+        parts.append(
+            f'r{i}: repository(owner: "{owner}", name: "{name}")'
+            f" {{ defaultBranchRef {{ name }} {wanted} }}"
+        )
+    query = f"""\
+fragment pull on PullRequest {{
+  state headRefOid headRefName headRef {{ name }} mergeCommit {{ oid }} baseRefName
+  baseRef {{ target {{ ... on Commit {{
+    history(first: {NEWEST}) {{ nodes {{ oid }} }}
+  }} }} }}
+}}
+query {{ {" ".join(parts)} }}"""
+    try:
+        got = json.loads(run(["gh", "api", "graphql", "-f", f"query={query}"]))["data"]
+        texts = []
+        for p in pulls:
+            repo = got[f"r{repos.index(p.repo)}"]
+            default = repo["defaultBranchRef"]["name"]
+            texts.append(describe_merged(p, repo[f"p{p.number}"], default))
+    except (CheckFailed, ValueError, KeyError, TypeError) as err:
+        texts = ["merge commit unreadable"] * len(pulls)
+        report.problems.append(f"the merged pull requests: {err}")
+    for p, text in zip(pulls, texts):
+        report.row("pr", f"{label_of(p)}  {text}")
+
+
+def describe_merged(pull: Pull, got: dict[str, Any], default: str) -> str:
+    pull.head, pull.branch = got["headRefOid"], got["headRefName"]
+    pull.on_github = got["headRef"] is not None
+    text = f"{got['state']}  head {short(pull.head)}"
+    if got["mergeCommit"]:
+        merge, base = got["mergeCommit"]["oid"], got["baseRefName"]
+        nodes = got["baseRef"]["target"]["history"]["nodes"] if got["baseRef"] else []
+        if not got["baseRef"]:
+            where = f"into {base}, a branch that is gone"
+        elif {"oid": merge} in nodes:
+            where = f"on {base}"
+        else:
+            where = f"NOT in the newest {NEWEST} commits of {base}"
+        if base != default:
+            where += f" (the default branch is {default})"
+        text += f"  merge {short(merge)} {where}"
+    return text
+
+
+class Owned:
+    """What counts as a sign that a worktree or a branch belongs to the task."""
+
+    def __init__(self, task: dict[str, Any], pulls: list[Pull]) -> None:
+        self.id: str = task["id"]
+        self.body: str = task["body"]
+        self.heads = {p.head for p in pulls if p.head}
+        self.branches: dict[tuple[str, str], set[str]] = {}
+        for p in pulls:
+            if p.branch:
+                self.branches.setdefault((p.repo, p.branch), set()).add(p.head)
+        # `wo/hcm3-fixes`, `facet-t190p-main` and `chord-t2yce` name their task.
+        tail = re.escape(self.id[2:])
+        self.named = re.compile(rf"(?<![0-9a-z])(?:t-?)?{tail}(?![0-9a-z])")
+
+    def branch(self, repo: str, name: str, tips: set[str]) -> bool:
+        """By its name, the body, a pull request, or a tip that is one's head."""
+        if name.startswith("worktree-"):  # EnterWorktree leaves this one
+            topic = re.sub(r"-review2?$", "", name[len("worktree-") :])
+            name = f"wo/{topic}"
+        if self.named.search(name) or (repo, name) in self.branches:
+            return True
+        # Not for every branch: a body also names `main`.
+        in_body = re.search(rf"(?<![\w/-]){re.escape(name)}(?![\w/-])", self.body)
+        return name.startswith("wo/") and bool(in_body or tips & self.heads)
+
+
+def processes() -> dict[str, str]:
+    """The pid of each running process, with the name of a teammate or ""."""
+    # The arguments also hold a key, so they are never printed.
+    found = {}
+    for line in run(["ps", "-axwwo", "pid=,args="]).splitlines():
+        pid, _, args = line.strip().partition(" ")
+        m = TEAMMATE.search(args)
+        found[pid] = m[1] if m else ""
+    return found
+
+
+def worktrees(checkout: Path) -> list[dict[str, str]]:
+    out = run(["git", "-C", str(checkout), "worktree", "list", "--porcelain"])
+    found = []
+    for block in out.split("\n\n"):
+        pairs = (line.partition(" ") for line in block.splitlines())
+        entry = {key: value for key, _, value in pairs}
+        if entry:
+            found.append(entry)
+    return found
+
+
+def read_checkout(
+    repo: str, checkout: Path, owned: Owned, running: dict[str, str]
+) -> tuple[list[str], list[str]]:
+    """The rows for the worktrees and for the branches of one repo."""
+    git = ["git", "--no-optional-locks", "-C"]
+    refs = run(
+        [*git, str(checkout), "for-each-ref", "--format=%(objectname) %(refname)"]
+        + ["refs/heads", "refs/remotes/origin"]
+    )
+    local: dict[str, str] = {}
+    tips: dict[str, set[str]] = {}
+    for line in refs.splitlines():
+        sha, _, ref = line.partition(" ")
+        name = re.sub(r"^refs/(heads|remotes/origin)/", "", ref)
+        tips.setdefault(name, set()).add(sha)
+        if ref.startswith("refs/heads/"):
+            local[name] = sha
+    mine = {name for name in local if owned.branch(repo, name, tips[name])}
+
+    trees = []
+    for entry in worktrees(checkout):
+        path = Path(entry["worktree"])
+        name = entry.get("branch", "").replace("refs/heads/", "", 1)
+        lock = LOCKED_BY.search(entry.get("locked", ""))
+        user = running.get(lock[1], "") if lock else ""
+        # Without its process, nothing leads from a worktree to its teammate.
+        gone = lock is not None and bool(running) and lock[1] not in running
+        by_teammate = user.startswith(f"{owned.id}-")
+        signed = name in mine or by_teammate or owned.named.search(path.name)
+        if not (signed or gone):
+            continue
+        if signed:  # `local` lacks a branch without a commit
+            mine |= {name, f"worktree-{path.name}"} & local.keys()
+        text = f"{path}  {name or 'detached'}"
+        # git does not call a locked worktree prunable.
+        if "prunable" in entry or not path.is_dir():
+            text += "  its folder is gone"
+        else:
+            changed = run([*git, str(path), "status", "--porcelain"]).splitlines()
+            text += f"  uncommitted files: {len(changed)}"
+            text += f"  in use by {user}" if user else ""
+        text += "  locked by a process that is gone" if gone else ""
+        text += "" if signed else ", and nothing names its task"
+        trees.append(text)
+
+    branches = []
+    for name in sorted(mine):
+        text = f"{repo.split('/')[1]} {name}  here at {short(local[name])}"
+        # A head among the tips of this name is the pull request's own branch.
+        # After the merge, `git fetch` can have removed the tip that says so.
+        theirs = tips[name] & owned.heads or owned.branches.get((repo, name), set())
+        if theirs and local[name] not in theirs:
+            text += f", not the head {short(min(theirs))}"
+        branches.append(text)
+    return trees, branches
+
+
+def read_places(
+    task: dict[str, Any], pulls: list[Pull], root: Path, report: Report
+) -> None:
+    owned = Owned(task, pulls)
+    trees: list[str] = []
+    branches: list[str] = []
+    # Without a pull request's head, its branch can go unnoticed.
+    blind = ["unreadable in part"] if any(not p.head for p in pulls) else []
+    try:
+        running = processes()
+    except CheckFailed as err:
+        running = {}
+        report.problems.append(f"the running teammates: {err}")
+        trees.append("unreadable in part")
+    for repo in sorted({*task["repos"], *(p.repo for p in pulls)}):
+        checkout = root / repo.split("/")[1]
+        if not (checkout / ".git").exists():
+            trees.append(f"no checkout of {repo} in {root}")
+            continue
+        try:
+            more = read_checkout(repo, checkout, owned, running)
+        except CheckFailed as err:
+            report.problems.append(f"{checkout}: {err}")
+            blind = ["unreadable in part"]
+            continue
+        trees += more[0]
+        branches += more[1]
+    branches += [
+        f"{p.repo.split('/')[1]} {p.branch}  on GitHub" for p in pulls if p.on_github
+    ]
+    for text in [*trees, *blind] or ["none"]:
+        report.row("worktree", text)
+    for text in [*branches, *blind] or ["none"]:
+        report.row("branch", text)
+
+
+def headings(lines: list[str]) -> list[tuple[int, int, str]]:
+    """The index, the level and the text of each heading outside a code fence."""
+    found = []
+    fence = ""
+    for i, line in enumerate(lines):
+        mark = line.lstrip()[:3]
+        if mark in ("```", "~~~") and fence in ("", mark):
+            fence = "" if fence else mark
+        elif not fence and (m := HEADING.match(line)):
+            found.append((i, len(m[1]), m[2]))
+    return found
+
+
+def read_body(body: str, path: Path, report: Report) -> None:
+    lines = body.splitlines()
+    report.row("body", str(path))
+    heads = headings(lines)
+    for n, (start, level, title) in enumerate(heads):
+        if level == 1 or not SECTION.search(title):
+            continue
+        ends = (i for i, other, _ in heads[n + 1 :] if other <= level)
+        end = next(ends, len(lines))
+        while end > start + 1 and not lines[end - 1].strip():
+            end -= 1
+        if end > start + 1:  # `furrow add` can seed a heading with nothing below it
+            report.row("body", f"{start + 1}-{end}  {title}")
+    bugs = [(i, m[1]) for i, line in enumerate(lines, 1) if (m := BUG.match(line))]
+    for i, text in bugs:
+        report.row("bug", f"{i}  {text[:CLIP]}{'…' if len(text) > CLIP else ''}")
+    if not bugs:
+        report.row("bug", "none")
+
+
+def read_next(task: dict[str, Any], board: Path, report: Report) -> None:
+    query = f"depends-on:{task['id']}"
+    try:
+        rows = furrow(board, "ls", "--all-repos", "-q", query)
+        free = [
+            f"{row['id']}  {row['lane']}  {row['epic'] or 'no epic'}  {row['title']}"
+            for row in rows
+            if not row["blocked_by"] and row["lane"] not in PARKED
+        ]
+    except (CheckFailed, KeyError, TypeError) as err:
+        report.unreadable("next", "", err)
+        return
+    for text in free or ["none"]:
+        report.row("next", text)
+
+
+def check(task_id: str, board: Path) -> int:
+    try:
+        task = furrow(board, "show", task_id)
+        report = Report()
+        report.row(
+            task["id"], f"{task['lane']}  {task['epic'] or 'no epic'}  {task['title']}"
+        )
+        pulls = find_pulls(task)
+    except (CheckFailed, KeyError, TypeError) as err:
+        print(f"{PROG}: {task_id}: {err}", file=sys.stderr)
+        return 1
+    for pull in pulls:
+        if not pull.merged:
+            read_open(pull, report)
+    read_merged([p for p in pulls if p.merged], report)
+    if not pulls:
+        report.row("pr", "none named in the body or the refs")
+    read_places(task, pulls, board.parent.parent, report)
+    read_body(task["body"], board / "bodies" / f"{task_id}.md", report)
+    read_next(task, board, report)
+    return report.show()
+
+
+def task_id(text: str) -> str:
+    if not re.fullmatch(r"t-[0-9a-z]+", text):
+        raise argparse.ArgumentTypeError(f"{text!r} is not a task id such as t-04ex")
+    return text
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        prog=PROG,
+        description=DESCRIPTION,
+        epilog=EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
+    )
+    parser.add_argument("task", type=task_id, help="the id of the furrow task")
+    args = parser.parse_args()
+    return check(args.task, Path(os.environ.get("FURROW_DIR") or BOARD))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
