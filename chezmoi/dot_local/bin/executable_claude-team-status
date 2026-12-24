@@ -23,10 +23,10 @@ docs/agent-teams.md, "What tells that a teammate waits"):
 
 It only reads. It never types into a pane, because the answer is the human's.
 
-A read that finds anything but working and idle teammates is done again after
-CLAUDE_TEAM_STATUS_SETTLE seconds (1), and the second one counts: a pane that is
-being redrawn lacks its input box for a moment. `--wait` reads every
-CLAUDE_TEAM_STATUS_POLL seconds (20). The tests shorten both.
+A read that finds anything but working, idle and starting teammates is done
+again after CLAUDE_TEAM_STATUS_SETTLE seconds (1), and the second one counts: a
+pane that is being redrawn lacks its input box for a moment. `--wait` reads
+every CLAUDE_TEAM_STATUS_POLL seconds (20). The tests shorten both.
 
 CLAUDE_CONFIG_DIR and FURROW_DIR name another ~/.claude and another board, as
 they do for Claude Code and furrow.
