@@ -28,7 +28,10 @@ ROOT = Path(__file__).resolve().parent.parent
 SELF = "scripts/lint"
 # Python that the ruff / mypy discovery misses for the same reason as SELF —
 # no .py suffix: chezmoi names a script after its command in $HOME.
-EXTENSIONLESS_PY = ("chezmoi/dot_local/bin/executable_furrow-epic-table",)
+EXTENSIONLESS_PY = (
+    "chezmoi/dot_local/bin/executable_claude-team-status",
+    "chezmoi/dot_local/bin/executable_furrow-epic-table",
+)
 
 # ゲート名 → グループ。ここが「何を走らせるべきか」の宣言（正本）で、
 # 実行後に ran 済みかを突き合わせる。scripts/test_lint.py がこの整合を守る。

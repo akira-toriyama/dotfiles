@@ -1,8 +1,9 @@
 """Fixture tests for claude-epic-title (UserPromptSubmit hook).
 
 What is pinned:
-  1. the name: `<repos>:<epics>`, one or two of each in full, three or more as
-     the first and a count; the owner and a leading `.` of a repo are left out
+  1. the name: `<repos>:<epics>`, one repo and up to two epics in full, more
+     as the first and a count; the owner and a leading `.` of a repo are left
+     out
   2. the epics: the ones the human asked to work on, then the ones of the
      tasks whose teammates the session started; an id that is only mentioned
      does not count, nor does a text that no human wrote
@@ -178,27 +179,31 @@ class Hook(unittest.TestCase):
 
 
 class Name(Hook):
-    def test_one_or_two_of_each_are_written_in_full(self) -> None:
+    def test_one_repo_and_two_epics_are_written_in_full(self) -> None:
         for prompt, name in (
             ("e-aaaa GO", "quern:e-aaaa"),
             ("e-bbbb GO\ne-cccc GO", "furrow:e-bbbb, e-cccc"),
-            ("e-bbbb GO\ne-dddd GO", "furrow, glyph:e-bbbb, e-dddd"),
         ):
             with self.subTest(name=name):
                 self.assertNames(self.run_hook(prompt), name)
 
-    def test_three_or_more_are_the_first_and_a_count(self) -> None:
+    def test_two_repos_are_the_first_and_a_count(self) -> None:
+        self.assertNames(
+            self.run_hook("e-bbbb GO\ne-dddd GO"), "furrow +1:e-bbbb, e-dddd"
+        )
+
+    def test_three_epics_are_the_first_and_a_count(self) -> None:
         self.assertNames(
             self.run_hook("e-dddd GO\ne-aaaa GO\ne-bbbb GO"), "glyph +2:e-dddd +2"
         )
         self.assertNames(
             self.run_hook("e-bbbb GO\ne-cccc GO\ne-dddd GO"),
-            "furrow, glyph:e-bbbb +2",
+            "furrow +1:e-bbbb +2",
         )
 
     def test_the_repos_of_one_epic_follow_the_same_rule(self) -> None:
         self.epic("e-ffff", "canon", "kiln")
-        self.assertNames(self.run_hook("e-ffff GO"), "canon, kiln:e-ffff")
+        self.assertNames(self.run_hook("e-ffff GO"), "canon +1:e-ffff")
         self.epic("e-ffff", "canon", "kiln", "ridge")
         self.assertNames(self.run_hook("e-ffff GO"), "canon +2:e-ffff")
 
@@ -209,9 +214,9 @@ class Name(Hook):
         self.epic("e-ffff")
         self.task("t-fff0", "e-ffff", "ridge", "canon")
         self.task("t-fff1", "e-ffff")
-        self.assertNames(self.run_hook("e-ffff GO"), "canon, ridge:e-ffff")
+        self.assertNames(self.run_hook("e-ffff GO"), "canon +1:e-ffff")
         self.task("t-fff2", "e-ffff", "ridge")
-        self.assertNames(self.run_hook("e-ffff GO"), "ridge, canon:e-ffff")
+        self.assertNames(self.run_hook("e-ffff GO"), "ridge +1:e-ffff")
         self.epic("e-gggg")
         self.assertSilent(self.run_hook("e-gggg GO"))
 
@@ -246,7 +251,7 @@ class Asked(Hook):
             "furrow:e-bbbb、glyph:e-dddd GO",
         ):
             with self.subTest(prompt=prompt):
-                self.assertNames(self.run_hook(prompt), "furrow, glyph:e-bbbb, e-dddd")
+                self.assertNames(self.run_hook(prompt), "furrow +1:e-bbbb, e-dddd")
 
     def test_an_id_that_is_only_mentioned_does_not_count(self) -> None:
         for prompt in (
@@ -333,13 +338,13 @@ class History(Hook):
 
     def test_what_the_human_asked_for_comes_first(self) -> None:
         self.history(started("t-dddd-impl"), said("e-bbbb GO"), started("t-bbbb-impl"))
-        self.assertNames(self.run_hook(), "furrow, glyph:e-bbbb, e-dddd")
+        self.assertNames(self.run_hook(), "furrow +1:e-bbbb, e-dddd")
         self.history(started("t-dddd-impl"))
-        self.assertNames(self.run_hook("e-bbbb GO"), "furrow, glyph:e-bbbb, e-dddd")
+        self.assertNames(self.run_hook("e-bbbb GO"), "furrow +1:e-bbbb, e-dddd")
 
     def test_the_earliest_request_comes_first(self) -> None:
         self.history(said("e-bbbb GO"))
-        self.assertNames(self.run_hook("e-dddd GO"), "furrow, glyph:e-bbbb, e-dddd")
+        self.assertNames(self.run_hook("e-dddd GO"), "furrow +1:e-bbbb, e-dddd")
 
     def test_without_a_request_the_first_teammate_comes_first(self) -> None:
         self.history(
@@ -359,7 +364,7 @@ class Closed(Hook):
         self.history(said("e-bbbb GO"), started("t-dddd-impl"))
         self.epic("e-bbbb", "furrow", closed="2026-12-23T00:00:00Z")
         self.assertNames(
-            self.run_hook(session_title="furrow, glyph:e-bbbb, e-dddd"), "glyph:e-dddd"
+            self.run_hook(session_title="furrow +1:e-bbbb, e-dddd"), "glyph:e-dddd"
         )
 
     def test_with_every_epic_closed_the_name_stays(self) -> None:
@@ -386,17 +391,28 @@ class NeverTouched(Hook):
         for title in (
             "quern:e-aaaa",
             "furrow:e-bbbb, e-cccc",
-            "furrow, glyph:e-bbbb, e-dddd",
+            "furrow +1:e-bbbb, e-dddd",
             "facet +6:e-aaaa +7",
-            "canon +2:e-aaaa",
         ):
             with self.subTest(title=title):
                 self.assertNames(
                     self.run_hook("e-eeee GO", session_title=title), "github:e-eeee"
                 )
 
+    def test_a_name_in_the_form_of_2026_12_23_takes_the_new_one(self) -> None:
+        self.history(said("e-bbbb GO"), said("e-dddd GO"))
+        self.assertNames(
+            self.run_hook(session_title="furrow, glyph:e-bbbb, e-dddd"),
+            "furrow +1:e-bbbb, e-dddd",
+        )
+
     def test_a_name_that_is_right_already_is_not_set_again(self) -> None:
-        self.assertSilent(self.run_hook("e-aaaa GO", session_title="quern:e-aaaa"))
+        for prompt, title in (
+            ("e-aaaa GO", "quern:e-aaaa"),
+            ("e-bbbb GO\ne-dddd GO", "furrow +1:e-bbbb, e-dddd"),
+        ):
+            with self.subTest(title=title):
+                self.assertSilent(self.run_hook(prompt, session_title=title))
 
     def test_the_session_of_a_teammate(self) -> None:
         self.assertSilent(self.run_hook("e-aaaa GO", env={"STUB_PS": TEAMMATE}))
