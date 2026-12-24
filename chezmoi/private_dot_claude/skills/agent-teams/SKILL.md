@@ -53,7 +53,8 @@ exit 3 は、次のどれかの teammate がいることを示す。Claude Code 
 - `asks-pane`: 答える場所は、その teammate の pane になる。command が出した `tmux … attach …` の 1 行を別の terminal に
   貼って答えるよう、人間に頼む。答えた後は、その terminal を閉じてよい。
 - `asks-lead`: 答える場所は lead の画面になる。
-- `dead`: teammate のプロセスが無い。`TaskStop` で止め、task の本文と worktree に残ったものを見てから起こし直す。
+- `dead`: teammate のプロセスが無い。`TaskStop` で止め、task の本文と、`claude-task-check <id>` が出す worktree に残った
+  ものを見てから起こし直す。
 
 exit 1 は、様子を読めなかったことを示す。理由は、エラーに書いてある。
 

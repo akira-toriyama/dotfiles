@@ -54,12 +54,14 @@ rows:
   pr        each pull request: its state and head; the merge commit and the
             branch that holds it; whether it waits for a review; what else is red
   worktree  each worktree that is left, its uncommitted files, and the teammate
-            whose process still runs in it
+            whose process still runs in it. One whose process is gone is printed
+            for every task of its repo, because its owner may be unknown
   branch    each branch that is left, here or, after the merge, on GitHub
   body      the file of the body, and the lines of each section with findings
             or results
   bug       each line of the body that starts with `バグ:`, cut to one row
-  next      the tasks that waited for this one and can start now
+  next      the tasks that waited for this one and can start now, without those
+            in `icebox` and `bin`
 """
 EPILOG = """\
 exit status:
@@ -71,13 +73,15 @@ exit status:
 # How many of the newest commits of a branch are searched for the merge commit.
 NEWEST = 100
 CLIP = 140
+SECONDS = 60  # for one command; prq gives up on GitHub by itself after 30
+PARKED = ("icebox", "bin")
 GATE = "'review-gate / gate'"
 
 LINKED = re.compile(r"^- (🚧|✅|🔗) `([^`#\s]+)#(\d+)`", re.MULTILINE)
 URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 HEADING = re.compile(r"(#{1,6})\s+(.*)")
-SECTION = re.compile(r"見つけたもの|結果(?![の」])")
-BUG = re.compile(r"\s*(?:[-*]\s+)?(?:\[[ x]\]\s+)?(\**バグ[::].*)")
+SECTION = re.compile(r"見つけたもの|結果(?!の書き方|」)")
+BUG = re.compile(r"\s*(?:(?:[-*]|\d+\.)\s+)?(?:\[[ x]\]\s+)?([*`]*バグ[*`]*[::].*)")
 LOCKED_BY = re.compile(r"\(pid (\d+)")
 TEAMMATE = re.compile(r"--agent-id (t-[0-9a-z]+-[^@\s]+)@")
 
@@ -131,10 +135,17 @@ def run(args: list[str], env: dict[str, str] | None = None) -> str:
     """The stdout of a command; CheckFailed when it fails."""
     try:
         p = subprocess.run(
-            args, capture_output=True, encoding="utf-8", check=False, env=env
+            args,
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+            env=env,
+            timeout=SECONDS,
         )
     except OSError as err:
         raise CheckFailed(f"cannot run {args[0]} ({err.strerror})") from None
+    except subprocess.TimeoutExpired:
+        raise CheckFailed(f"{args[0]} did not end in {SECONDS} seconds") from None
     # prq says with 1 and 2 that a pull request cannot merge now.
     if p.returncode != 0 and not (args[0] == "prq" and p.returncode < 3):
         why = p.stderr.strip() or f"exit {p.returncode}"
@@ -271,7 +282,10 @@ class Owned:
         self.id: str = task["id"]
         self.body: str = task["body"]
         self.heads = {p.head for p in pulls if p.head}
-        self.branches = {(p.repo, p.branch) for p in pulls if p.branch}
+        self.branches: dict[tuple[str, str], set[str]] = {}
+        for p in pulls:
+            if p.branch:
+                self.branches.setdefault((p.repo, p.branch), set()).add(p.head)
         # `wo/hcm3-fixes`, `facet-t190p-main` and `chord-t2yce` name their task.
         tail = re.escape(self.id[2:])
         self.named = re.compile(rf"(?<![0-9a-z])(?:t-?)?{tail}(?![0-9a-z])")
@@ -288,14 +302,14 @@ class Owned:
         return name.startswith("wo/") and bool(in_body or tips & self.heads)
 
 
-def teammates() -> dict[str, str]:
-    """The name of each running teammate, by its pid."""
+def processes() -> dict[str, str]:
+    """The pid of each running process, with the name of a teammate or ""."""
     # The arguments also hold a key, so they are never printed.
     found = {}
     for line in run(["ps", "-axwwo", "pid=,args="]).splitlines():
         pid, _, args = line.strip().partition(" ")
-        if m := TEAMMATE.search(args):
-            found[pid] = m[1]
+        m = TEAMMATE.search(args)
+        found[pid] = m[1] if m else ""
     return found
 
 
@@ -335,27 +349,34 @@ def read_checkout(
         name = entry.get("branch", "").replace("refs/heads/", "", 1)
         lock = LOCKED_BY.search(entry.get("locked", ""))
         user = running.get(lock[1], "") if lock else ""
+        # Without its process, nothing leads from a worktree to its teammate.
+        gone = lock is not None and bool(running) and lock[1] not in running
         by_teammate = user.startswith(f"{owned.id}-")
-        if not (name in mine or by_teammate or owned.named.search(path.name)):
+        signed = name in mine or by_teammate or owned.named.search(path.name)
+        if not (signed or gone):
             continue
-        if name in local:  # not so for a branch without a commit
-            mine.add(name)
+        if signed:  # `local` lacks a branch without a commit
+            mine |= {name, f"worktree-{path.name}"} & local.keys()
         text = f"{path}  {name or 'detached'}"
-        if "prunable" in entry:
+        # git does not call a locked worktree prunable.
+        if "prunable" in entry or not path.is_dir():
             text += "  its folder is gone"
         else:
             changed = run([*git, str(path), "status", "--porcelain"]).splitlines()
             text += f"  uncommitted files: {len(changed)}"
             text += f"  in use by {user}" if user else ""
+        text += "  locked by a process that is gone" if gone else ""
+        text += "" if signed else ", and nothing names its task"
         trees.append(text)
 
     branches = []
     for name in sorted(mine):
         text = f"{repo.split('/')[1]} {name}  here at {short(local[name])}"
         # A head among the tips of this name is the pull request's own branch.
-        theirs = tips[name] & owned.heads
+        # After the merge, `git fetch` can have removed the tip that says so.
+        theirs = tips[name] & owned.heads or owned.branches.get((repo, name), set())
         if theirs and local[name] not in theirs:
-            text += f", not the head {short(theirs.pop())}"
+            text += f", not the head {short(min(theirs))}"
         branches.append(text)
     return trees, branches
 
@@ -369,7 +390,7 @@ def read_places(
     # Without a pull request's head, its branch can go unnoticed.
     blind = ["unreadable in part"] if any(not p.head for p in pulls) else []
     try:
-        running = teammates()
+        running = processes()
     except CheckFailed as err:
         running = {}
         report.problems.append(f"the running teammates: {err}")
@@ -436,7 +457,7 @@ def read_next(task: dict[str, Any], board: Path, report: Report) -> None:
         free = [
             f"{row['id']}  {row['lane']}  {row['epic'] or 'no epic'}  {row['title']}"
             for row in rows
-            if not row["blocked_by"]
+            if not row["blocked_by"] and row["lane"] not in PARKED
         ]
     except (CheckFailed, KeyError, TypeError) as err:
         report.unreadable("next", "", err)

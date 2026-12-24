@@ -235,10 +235,21 @@ next      none
         self.assertEqual(
             self.rows(self.run_tool())["branch"],
             [
-                f"dotfiles wo/topic  here at {tip}",
+                f"dotfiles wo/topic  here at {tip}, not the head aaaaaaa",
                 f"dotfiles worktree-topic-review  here at {tip}",
                 "dotfiles wo/topic  on GitHub",
             ],
+        )
+
+    def test_a_commit_that_the_merge_left_out(self) -> None:
+        self.task(MERGED)
+        self.github(merged_pull())
+        # The branch is gone on GitHub, and `fetch.prune` took its remote ref.
+        self.git("switch", "-q", "-c", "wo/topic")
+        tip = self.git("rev-parse", "--short=7", "HEAD")
+        self.assertEqual(
+            self.rows(self.run_tool())["branch"],
+            [f"dotfiles wo/topic  here at {tip}, not the head aaaaaaa"],
         )
 
     def test_a_closed_pull_request_has_no_merge_commit(self) -> None:
@@ -307,7 +318,8 @@ class Stopped(Fixture):
         self.write(
             "ps",
             "  70 claude --agent-id t-ab12-impl@session-1 --lead-verify-key k\n"
-            "  71 claude --agent-id t-zz99-impl@session-1 --lead-verify-key k\n",
+            "  71 claude --agent-id t-zz99-impl@session-1 --lead-verify-key k\n"
+            "  72 claude\n",
         )
         mine = self.worktree("one", "wo/one", 70)
         self.worktree("two", "wo/two", 71)
@@ -323,6 +335,35 @@ class Stopped(Fixture):
         self.assertEqual(len(rows["branch"]), 1)
         self.assertTrue(rows["branch"][0].startswith("dotfiles wo/one  here at "))
         self.assertNotIn("key", p.stdout + p.stderr)
+
+    def test_a_worktree_whose_process_is_gone(self) -> None:
+        self.task("On `wo/one`.\n")
+        one = self.worktree("one", "wo/one", 70)
+        two = self.worktree("two", "wo/two", 71)
+        three = self.worktree("three", "wo/three", 72)
+        (three / ".git").unlink()
+        three.rmdir()
+        gone = "locked by a process that is gone"
+        unknown = "and nothing names its task"
+        rows = self.rows(self.run_tool())
+        self.assertEqual(
+            sorted(rows["worktree"]),
+            [
+                f"{one}  wo/one  uncommitted files: 0  {gone}",
+                f"{three}  wo/three  its folder is gone  {gone}, {unknown}",
+                f"{two}  wo/two  uncommitted files: 0  {gone}, {unknown}",
+            ],
+        )
+        self.assertEqual([row.split()[1] for row in rows["branch"]], ["wo/one"])
+
+    def test_the_branch_that_enterworktree_made(self) -> None:
+        self.write("ps", "70 claude --agent-id t-ab12-impl@session-1\n")
+        path = self.worktree("one", "worktree-one", 70)
+        self.git("switch", "-q", "-c", "wo/one", cwd=path)
+        self.assertEqual(
+            [row.split()[1] for row in self.rows(self.run_tool())["branch"]],
+            ["wo/one", "worktree-one"],
+        )
 
     def test_a_name_that_holds_the_id_or_that_the_body_holds(self) -> None:
         self.task("On `wo/said`, from `main`. See also `wo/long-name`.\n")
@@ -409,15 +450,23 @@ class Body(Fixture):
             "",
             "## 結果",  # 15
             "done",
+            "- `バグ:` in a code span",  # 17
+            "2. **バグ**: in a numbered list",
+            "## 結果の続き",  # 19
+            "more",
         ]
         self.task("\n".join(lines) + "\n")
         rows = self.rows(self.run_tool())
         self.assertEqual(
-            rows["body"][1:], ["7-13  見つけたもの（実装役）", "15-16  結果"]
+            rows["body"][1:],
+            ["7-13  見つけたもの（実装役）", "15-18  結果", "19-20  結果の続き"],
         )
         self.assertEqual(rows["bug"][0], "8  バグ: the first")
         self.assertEqual(rows["bug"][1], f"13  {('**バグ:** ' + long)[:140]}…")
-        self.assertEqual(len(rows["bug"]), 2)
+        self.assertEqual(
+            rows["bug"][2:],
+            ["17  `バグ:` in a code span", "18  **バグ**: in a numbered list"],
+        )
 
 
 class Next(Fixture):
@@ -425,7 +474,8 @@ class Next(Fixture):
         row = {"lane": "backlog", "epic": "e-aaaa", "title": "x", "blocked_by": []}
         waits = {**row, "id": "t-bbbb", "blocked_by": ["t-cccc"]}
         free = {**row, "id": "t-dddd", "epic": None}
-        self.write("furrow-ls", json.dumps([waits, free]))
+        parked = [{**free, "id": f"t-{x}", "lane": x} for x in ("bin", "icebox")]
+        self.write("furrow-ls", json.dumps([waits, free, *parked]))
         rows = self.rows(self.run_tool())
         self.assertEqual(rows["next"], ["t-dddd  backlog  no epic  x"])
         self.assertEqual(
