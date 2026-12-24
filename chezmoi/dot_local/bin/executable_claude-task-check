@@ -59,7 +59,7 @@ rows:
   branch    each branch that is left, here or, after the merge, on GitHub
   body      the file of the body, and the lines of each section with findings
             or results
-  bug       each line of the body that starts with `バグ:`, cut to one row
+  bug       each line that starts with `バグ:` or `バグ（…）:`, cut to one row
   next      the tasks that waited for this one and can start now, without those
             in `icebox` and `bin`
 """
@@ -81,7 +81,9 @@ LINKED = re.compile(r"^- (🚧|✅|🔗) `([^`#\s]+)#(\d+)`", re.MULTILINE)
 URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 HEADING = re.compile(r"(#{1,6})\s+(.*)")
 SECTION = re.compile(r"見つけたもの|結果(?!の書き方|」)")
-BUG = re.compile(r"\s*(?:(?:[-*]|\d+\.)\s+)?(?:\[[ x]\]\s+)?([*`]*バグ[*`]*[::].*)")
+BUG = re.compile(
+    r"\s*(?:(?:[-*]|\d+\.)\s+)?(?:\[[ x]\]\s+)?([*`]*バグ(?:（.*?）)?[*`]*:.*)"
+)
 LOCKED_BY = re.compile(r"\(pid (\d+)")
 TEAMMATE = re.compile(r"--agent-id (t-[0-9a-z]+-[^@\s]+)@")
 

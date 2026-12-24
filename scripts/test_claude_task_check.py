@@ -441,7 +441,7 @@ class Body(Fixture):
             "## 結果の書き方",  # 5
             "text",
             "## 見つけたもの（実装役）",  # 7
-            "- バグ: the first",
+            "- バグ（sill、直した）: the first",
             "```sh",
             "# a comment, not a heading",
             "```",
@@ -461,7 +461,7 @@ class Body(Fixture):
             rows["body"][1:],
             ["7-13  見つけたもの（実装役）", "15-18  結果", "19-20  結果の続き"],
         )
-        self.assertEqual(rows["bug"][0], "8  バグ: the first")
+        self.assertEqual(rows["bug"][0], "8  バグ（sill、直した）: the first")
         self.assertEqual(rows["bug"][1], f"13  {('**バグ:** ' + long)[:140]}…")
         self.assertEqual(
             rows["bug"][2:],
