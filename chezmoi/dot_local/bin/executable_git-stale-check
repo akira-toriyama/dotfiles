@@ -3,9 +3,9 @@
 #
 # The behind check is LOCAL and instant (compares HEAD to the last-fetched
 # remote-tracking ref). The `git fetch` that refreshes that ref is THROTTLED
-# (~600s/repo) and runs DETACHED in the background, so this never blocks the
-# shell prompt or a Claude session. Silent when: not a git repo / no upstream /
-# detached HEAD. Always exits 0 (advisory only, never an error).
+# (~600s/repo) and runs DETACHED in the background after a delay, so this never
+# blocks the shell prompt or a Claude session. Silent when: not a git repo / no
+# upstream / detached HEAD. Always exits 0 (advisory only, never an error).
 #
 # Owned by dotfiles (chezmoi → ~/.local/bin/git-stale-check). Wired from the zsh
 # chpwd hook (humans) and the Claude SessionStart hook (agents). The warning is
@@ -24,6 +24,7 @@ upstream=$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/
 # 2) throttled, backgrounded fetch — refreshes the remote-tracking ref so the
 #    LOCAL check below is current on a later invocation. Keyed per repo.
 throttle_secs=600
+fetch_delay_secs=30
 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/git-stale-check"
 key=${repo_root//\//_} # pure-bash, no subprocess (chpwd hot path)
 stamp="$cache_dir/${key:-root}"
@@ -35,8 +36,13 @@ if [ "$((now - last))" -ge "$throttle_secs" ]; then
   if mkdir -p "$cache_dir" 2>/dev/null; then
     printf '%s' "$now" >"$stamp" 2>/dev/null || true
   fi
-  # detach: subshell + background so neither prompt nor agent session waits
-  (git -C "$repo_root" fetch --quiet >/dev/null 2>&1 &) >/dev/null 2>&1
+  # detach: subshell + background so neither prompt nor agent session waits.
+  # A `git pull` that overlaps this fetch can fail in two ways: both list the
+  # branch in FETCH_HEAD ("Cannot fast-forward to multiple branches"), or this
+  # fetch moves the remote-tracking ref first ("cannot lock ref").
+  # --no-write-fetch-head prevents the first; the delay keeps the fetch away
+  # from the pull in `cd <repo> && git pull`, which prevents the second there.
+  (sleep "$fetch_delay_secs" && git -C "$repo_root" fetch --quiet --no-write-fetch-head &) >/dev/null 2>&1
 fi
 
 # 3) local behind-count (no network) against the last-known upstream ref

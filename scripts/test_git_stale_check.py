@@ -8,10 +8,10 @@ SessionStart）ので、壊れ方は「誤警告でうるさい」か「黙る�
   出す   : upstream より behind のときだけ、件数と upstream 名つきで 1 行
   出さない: git 管理外 / upstream 無し / detached HEAD / 最新 / ahead のみ
 
-fetch は throttle + 背景実行なのでテストでは触らない。XDG_CACHE_HOME を tmpdir へ
-逃がして throttle stamp が $HOME を汚さないようにし、setUp が stamp を「今」に
-seed して fetch 分岐を閉じる。remote は fetch 不要なローカル bare repo で作る
-（ネットワーク非依存）。
+fetch は throttle + 背景実行なので、fetch を見る 1 つの test のほかでは触らない。
+XDG_CACHE_HOME を tmpdir へ逃がして throttle stamp が $HOME を汚さないようにし、
+setUp が stamp を「今」に seed して fetch 分岐を閉じる。remote は fetch 不要な
+ローカル bare repo で作る（ネットワーク非依存）。
 
 seed は必須: detached な fetch は tempdir より長生きし、cleanup が
 "Directory not empty: …/work/.git" で落ちる（CI は git 2.55.0 まで緑、
@@ -22,6 +22,7 @@ seed は必須: detached な fetch は tempdir より長生きし、cleanup が
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -82,14 +83,16 @@ class GitStaleCheck(unittest.TestCase):
         stamp.write_text(str(int(time.time())), encoding="utf-8")
         return stamp
 
-    def run_check(self, cwd: Path) -> subprocess.CompletedProcess[str]:
+    def run_check(
+        self, cwd: Path, env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             ["bash", str(SCRIPT)],
             cwd=cwd,
             capture_output=True,
             text=True,
             check=False,
-            env={**os.environ, "XDG_CACHE_HOME": str(self.cache)},
+            env={**os.environ, "XDG_CACHE_HOME": str(self.cache), **(env or {})},
         )
 
     def make_behind(self, n: int) -> None:
@@ -136,6 +139,51 @@ class GitStaleCheck(unittest.TestCase):
         p = self.run_check(self.repo)
         self.assertIn("遅れています", p.stdout, "the local check still runs")
         self.assertEqual(self.stamp.read_text(encoding="utf-8"), before)
+
+    def test_background_fetch_stays_out_of_the_way_of_a_pull(self) -> None:
+        """A `git pull` right after the script failed when the fetch moved the
+        upstream ref or wrote FETCH_HEAD meanwhile. So the fetch waits first,
+        and never writes FETCH_HEAD.
+
+        Shims on PATH log the sleep and the fetch. The fetch's log line is the
+        last write to the tempdir, so cleanup is safe.
+        """
+        real_git = shutil.which("git")
+        assert real_git is not None
+        shims, log = self.root / "shims", self.root / "log"
+        shims.mkdir()
+        for name, body in {
+            "sleep": f'echo "sleep $1" >>"{log}"',
+            "git": f'"{real_git}" "$@"; rc=$?\n'
+            f'case " $* " in *" fetch "*) echo "fetch $rc" >>"{log}" ;; esac\n'
+            "exit $rc",
+        }.items():
+            (shims / name).write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+            (shims / name).chmod(0o755)
+        commit(self.seed, "ahead")
+        git(self.seed, "push", "-q", "origin", "main")
+        self.stamp.unlink()
+
+        self.run_check(
+            self.repo,
+            {
+                "PATH": f"{shims}:{os.environ['PATH']}",
+                # Automatic maintenance would detach and outlive the fetch.
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "maintenance.auto",
+                "GIT_CONFIG_VALUE_0": "false",
+            },
+        )
+        deadline = time.monotonic() + 10
+        while not (log.exists() and "fetch" in log.read_text(encoding="utf-8")):
+            self.assertLess(time.monotonic(), deadline, "the fetch never finished")
+            time.sleep(0.02)
+
+        self.assertRegex(log.read_text(encoding="utf-8"), r"\Asleep \d+\nfetch 0\n\Z")
+        self.assertFalse((self.repo / ".git" / "FETCH_HEAD").exists())
+        self.assertIn(
+            "origin/main より 1 commit 遅れています", self.run_check(self.repo).stdout
+        )
 
     def test_silent_without_an_upstream(self) -> None:
         git(self.repo, "checkout", "-q", "-b", "no-upstream")
