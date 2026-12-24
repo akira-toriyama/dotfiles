@@ -508,10 +508,14 @@ in
     # ~/.cache/sprite-sender as the clone last fetched it (the wrapper never
     # fetches: a merge reaches the morning run once the clone has fetched
     # it), where package.sh builds and signs
-    # SpriteSender.app, and execs the bundle's executable from there: macOS
-    # keys the Bluetooth permission to the signature and the bundle id, not to
-    # the path. swift, git, codesign and security come from /usr/bin, which a
-    # LaunchAgent's PATH has (CommandLineTools suffices; no Xcode).
+    # SpriteSender.app, and execs the bundle's executable from there. macOS
+    # judged the morning run's Bluetooth permission by its responsible
+    # process, this wrapper's bash, and not by the app (zmk-vfx-beacon's
+    # CLAUDE.md, the TCC log of 2026-11-09). SIGN_IDENTITY names chord-dev,
+    # the identity in this Mac's login keychain, so that the app keeps its
+    # signature whatever package.sh's default is. swift, git, codesign and
+    # security come from /usr/bin, which a LaunchAgent's PATH has
+    # (CommandLineTools suffices; no Xcode).
     (writeShellApplication {
       name = "sprite-sender";
       text = ''
@@ -538,7 +542,7 @@ in
           tree="$(mktemp -d "$cache/src.XXXXXX")"
           trap 'rm -rf "$tree"' EXIT
           srcgit archive --format=tar "$rev" tools | tar -x -C "$tree"
-          ( cd "$tree/tools/sprite-sender" && ./package.sh >/dev/null ) >&2
+          ( cd "$tree/tools/sprite-sender" && SIGN_IDENTITY=chord-dev ./package.sh >/dev/null ) >&2
           rm -rf "$app"
           mv "$tree/tools/sprite-sender/SpriteSender.app" "$app"
           printf '%s\n' "$rev" > "$cache/rev"

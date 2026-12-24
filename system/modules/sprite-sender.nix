@@ -28,8 +28,8 @@
   # left checked out there across 06:00 is that morning's config. The colours go
   # no further than the log in ~/Library/Logs, which only the
   # user reads (it was /tmp/sprite-sender.log, readable by every account,
-  # until canon t-a0c6). macOS asks once for Bluetooth, for the app's
-  # persistent signature.
+  # until canon t-a0c6). macOS judges this run's Bluetooth permission by the
+  # wrapper's bash, its responsible process, and not by the app (packages.nix).
   #
   # By hand: bash <repo>/system/modules/scripts/sprite-daily.sh /etc/profiles/per-user/<user>/bin <sender.json>
   launchd.user.agents.sprite-sender = {
