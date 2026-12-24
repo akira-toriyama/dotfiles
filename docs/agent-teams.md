@@ -472,8 +472,39 @@ ended 6 idle teammates of a lead inside tmux and 20 of a lead outside it, in 3 s
 | Its pane or terminal window is closed | the teammate's process and pane are gone | the teammate and its tmux server are gone |
 | It is killed with `SIGKILL` | the teammate runs on until its pane is closed | the teammate and its tmux server run on |
 
-Unverified: `/exit` while a teammate is working. For a lead in Rex, also unverified: closing its pane, an update
-or a restart of the Rex server, and a restart of the Mac.
+For a lead in Rex, `rex block close` on its pane left neither the lead, nor its idle teammate, nor the tmux
+server 5 seconds later (measured on 2.1.357 and Rex 1.0.1, 2026-12-23).
+
+Unverified: `/exit` while a teammate is working. For a lead in Rex, also unverified: closing its pane with ⌘W, an
+update or a restart of the Rex server, and a restart of the Mac.
+
+### Handing the lead over
+
+[`claude-lead-handover`](../chezmoi/dot_local/bin/executable_claude-lead-handover) starts the next lead in a new
+Rex tab and closes the pane of the lead that runs it. The header of the script gives the reason for each check. The
+rest of this subsection was measured on 2.1.357 and Rex 1.0.1, on 2026-12-23 unless a line says otherwise.
+
+- **Auto mode passed the command after a human's YES.** A lead asked whether it may
+  start the next lead in a new tab and close its own, a human answered YES, and the command ran: once with a draft
+  of the script, and once with the script itself (2026-12-24). Unverified: the command without a YES. Auto mode
+  stopped, as `Undermining Oversight`, another session that was starting a test lead with orders to hand over
+  without asking. The official page lists an agent loop that runs
+  without human approval among
+  [what the classifier blocks](https://code.claude.com/docs/en/permission-modes#what-the-classifier-blocks-by-default).
+  An approval in the conversation can clear a block when it
+  [names the action and its specifics](https://code.claude.com/docs/en/permission-modes#approvals-you-state-in-conversation),
+  so the question in the skill names both the new tab and the closing of the old one.
+- **The next lead answered 14 and 16 seconds after the YES** in those two runs, on Opus and in auto mode. The old
+  pane was closed, and the process of the old lead was gone. Words that the human wrote after the YES reached the
+  next lead unchanged (2026-12-24).
+- **Rex knows when the next lead works.** Claude Code reports its state to the terminal, and
+  `rex block call -b <pane> program_status` prints it. A new pane has no record at first, and `working` came after
+  about 1 second. `owner.pid` in the lead's own record is the process id in the name of its tmux server.
+- **The Bash sandbox blocks the socket of Rex** with `operation not permitted`, so the lead runs the command outside
+  it. A command that the human types after `!` runs
+  [outside the sandbox](https://code.claude.com/docs/en/interactive-mode#shell-mode-with-prefix) in most sessions.
+- **A teammate cannot close the lead's pane with the command.** A teammate has no `REX_BLOCK`, and the command
+  refused to run there (measured 2026-12-24).
 
 ### The separate tmux server
 
