@@ -33,8 +33,9 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
 - 指示に、対象の repo の worktree の path を書かない。teammate は、自分で作った worktree で作業する。上の場所で起動した
   lead では、hook の `claude-fanout-cwd-guard` はこれを止めない。
 - Agent の呼び出しに `isolation` を付けない。teammate ではなく subagent になる。
-- Agent が `Lock file is already being held` で失敗したら、同じ指示で起こし直す。1 つの応答で 10 人以上を起こすと、
-  一部がこれで失敗する。
+- Agent が次のどちらかで失敗したら、同じ指示で起こし直す。
+  - `Lock file is already being held`: 1 つの応答で 10 人以上を起こすと、一部がこれで失敗する。
+  - `respawn pane failed: fork failed: Device not configured`: 原因は不明。2 回続けて失敗し、3 回目で起きたことがある。
 
 ## lead: 画面に出ない teammate の様子を見る
 
@@ -130,26 +131,35 @@ Claude Code がコマンドを丸ごと断る。`origin/main` は、worktree の
 書いたファイルの絶対パスで渡す。`$TMPDIR` と `/tmp` のファイルはほかのセッションも書けるので、hook の
 `claude-shared-body-guard` が、そこから読むコマンドと、そこの Markdown を scratchpad に写すコマンドを止める。
 
-### 測定用の branch と tag を消す
+### 測定用の branch と tag、一時フォルダを消す
 
 - 測定のために push する branch も `wo/<topic>-<用途>` と名付け、`git-wo-delete` で消す。人間への確認は出ない。
 - tag や、`wo/` でない branch を `git push` で消すと、人間が答えるまで止まる。作業の最後に 1 回、その削除だけの
   コマンドで行う。ほかのコマンドと 1 つにすると、削除が断られたときに、ほかのコマンドも実行されない。
+- 一時フォルダは、`rm -rf "${S:?}"/<名前>` か、変数の無い絶対パスで消す。`rm -rf $S/<名前>` は、`$S` が空なら `/` の下を
+  消すので、Claude Code の安全確認で止まり、人間が答えなければ約 2 分で断られる。これも、task の本文への書き込みなど、
+  ほかのコマンドとは分けて打つ。
 
 ### review 役: review して、印を付ける
 
 1. task の本文から、pull request の URL と、前の teammate が書いた引き継ぎを読む。上の手順で worktree に入る。
-2. pull request の bot のコメントと check を読む（次の節のコマンド）。
+2. `prq <番号>` で、pull request の check を読む（読み方は次の節）。
 3. `gh pr diff <番号>` と、変わったファイルを読む。task の本文の done の条件と照らして review する。
-4. bot のコメントが示すコマンドで、review の印を付ける。直すところがあれば、印を付けた後に commit して push する。
+4. `prq` の `annotations` が示すコマンドで、review の印を付ける。直すところがあれば、印を付けた後に commit して push
+   する。
 5. `cifail wait --pr <番号>` で 1 回待ち、次の節に進む。
 
 ### pull request の CI を待った後
 
-pull request の bot のコメントと check を読む: `gh pr view <番号> --comments` と `prq <番号>`。`gh pr checks` は、
-`claude-pr-state-guard` が止める。`prq` は、exit code だけでなく `non_blocking` も読む。review を求める check と
-そのコメントの形は、`.github` の
-[docs/review-gate.md](https://github.com/akira-toriyama/.github/blob/main/docs/review-gate.md) にある。
+`prq <番号>` を 1 回打つ。exit code だけでなく、次の 2 つも読む。`gh pr checks` は、`claude-pr-state-guard` が止める。
+
+- `blockers` と `non_blocking`: 赤い check。`non_blocking` に赤い check があっても、exit code は 0 になる。
+- `annotations`: check が赤い理由と、次に打つコマンド。review を求める check（`.github` の
+  [docs/review-gate.md](https://github.com/akira-toriyama/.github/blob/main/docs/review-gate.md)）の理由とコマンドも
+  ここに出るので、pull request のコメントは読まなくてよい。赤い check の理由がここに無ければ、その check の行にある
+  `cifail --run …` を打つ。
+
+次に進む先は、check が review を求めているかどうかで決まる。
 
 - **review を求めていない**: 「結果を返す」のとおり結果を書き、merge して、「merge の後に片付ける」に進む。
 - **review を求めている**: CLAUDE.md の 4 節に従って lead に返す。その前に、「merge の前に lead に返す」で片付ける。
