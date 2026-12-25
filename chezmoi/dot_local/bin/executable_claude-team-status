@@ -11,24 +11,37 @@ Where each answer comes from (measured on Claude Code 2.1.357, 2026-12-24;
 docs/agent-teams.md, "What tells that a teammate waits"):
   - working or idle: `isActive` in the team's config.json, which Claude Code
     writes for itself and documents nowhere.
+  - starting: a member without `isActive`, which Claude Code writes last. Its
+    screen is not judged yet: it can show a frame without the input box, which
+    would count as a question.
   - dead: tmux. The config of a killed teammate still says `isActive: true`.
   - waiting: the frame of the screen, not its words. A question in the pane
     takes the place of the input box, whose upper border ends in the teammate's
     name; the box about the lead's approval starts in column 0. Text that a
     teammate only shows is indented, so a page that quotes a prompt is no
     prompt.
+  - the usage: `cachedUsageUtilization` in ~/.claude.json, which Claude Code
+    writes for itself and documents nowhere. When it is older than 10 minutes,
+    `claude -p /usage` renews it, in 6 seconds (2.1.358, 2026-12-25). --safe-mode
+    keeps the hooks of the settings out of that run.
+
+WHY the usage: on 2026-12-25 Fable's share of the week reached 100%, and three
+teammates stopped in the middle of their work. The marks and the reason for them
+are in docs/agent-teams.md, "The week's usage limit".
 
 It only reads. It never types into a pane, because the answer is the human's.
 
-A read that finds anything but working and idle teammates is done again after
-CLAUDE_TEAM_STATUS_SETTLE seconds (1), and the second one counts: a pane that is
-being redrawn lacks its input box for a moment. `--wait` reads every
-CLAUDE_TEAM_STATUS_POLL seconds (20). The tests shorten both.
+A read that finds anything but working, idle and starting teammates is done
+again after CLAUDE_TEAM_STATUS_SETTLE seconds (1), and the second one counts: a
+pane that is being redrawn lacks its input box for a moment. `--wait` reads
+every CLAUDE_TEAM_STATUS_POLL seconds (20), and the usage at every third read.
+The tests shorten both.
 
 CLAUDE_CONFIG_DIR and FURROW_DIR name another ~/.claude and another board, as
-they do for Claude Code and furrow.
+they do for Claude Code and furrow. With CLAUDE_CONFIG_DIR set, .claude.json is in
+that directory too.
 
-Python 3.9, which is the `python3` of Claude's Bash calls (ruff.toml).
+Python 3.9: where mise's Python is missing, `python3` is the system's (ruff.toml).
 
 Owned by dotfiles (chezmoi → ~/.local/bin/claude-team-status).
 Tests: scripts/test_claude_team_status.py (unittest, run in CI).
@@ -44,6 +57,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -58,11 +72,15 @@ Run it from the lead, outside the Bash sandbox.
 states:
   working    in a turn
   idle       its turn has ended
-  starting   its pane is still empty
+  starting   Claude Code is still starting it, or its pane is still empty
   asks-lead  waits for an answer on the lead's screen
   asks-pane  waits for an answer in its own pane, which no terminal shows
   dead       its process is gone, and the lead was not told
   too-short  its pane has too few rows to tell
+
+The line `usage` is the share of the week's allowance that is used, by all
+sessions of the account: `week` for all models, and `Fable` for Fable's own
+share. No line means that it could not be read, and the reason is on stderr.
 
 Below the lines, each question is printed, with the command that opens the pane
 of an asks-pane teammate for the human. Do not answer for the human.
@@ -70,9 +88,14 @@ of an asks-pane teammate for the human. Do not answer for the human.
 EPILOG = """\
 exit status:
   0  no teammate waits or is dead
-  1  the state of the team, or of one teammate, could not be read
+  1  the state of the team, or of one teammate, could not be read; or --wait
+     could not read the usage 3 times in a row
   2  wrong usage
   3  a teammate waits for an answer or is dead
+  4  the usage is at 98% or more, or has passed 95% during --wait; with
+     --until-usage, it is at PERCENT or more. Fable's share counts only while a
+     teammate runs on Fable.
+When several apply, the status is the first of 3, 1, 4.
 """
 
 QUIET = ("working", "idle", "starting")
@@ -82,6 +105,17 @@ RULE = re.compile(r"─{10,}$")
 LEAD_BOX = re.compile(r"│ \S Waiting for team lead approval")
 # A lower pane can lack the lines that tell the states apart.
 MIN_ROWS = 8
+# How long a teammate may start: `isActive` came 1.3 to 3.6 seconds after
+# `joinedAt` (2.1.358, 2026-12-24). After this, a member without it is a file of
+# another shape, not a teammate that starts.
+START_SECONDS = 60
+# In percent. From SERIAL on, the lead runs one teammate at a time, and from STOP
+# on it starts none.
+SERIAL = 95
+STOP = 98
+USAGE_MAX_AGE = 600
+USAGE_POLLS = 3
+USAGE_MISSES = 3
 TASK = re.compile(r"(t-[0-9a-z]{4})(?:-|$)")
 
 
@@ -89,12 +123,37 @@ class StatusFailed(Exception):
     pass
 
 
+class UsageFailed(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Member:
+    """A teammate as config.json has it."""
+
+    name: str
+    pane: str  # empty until Claude Code has opened the pane
+    active: bool | None  # None until Claude Code has written `isActive`
+    starting: bool
+    fable: bool
+
+
 @dataclass(frozen=True)
 class Teammate:
     name: str
     pane: str
     state: str
-    question: tuple[str, ...] = ()
+    question: tuple[str, ...]
+    fable: bool
+
+
+@dataclass(frozen=True)
+class Usage:
+    """How much of the week's allowance is used, in percent."""
+
+    week: float
+    fable: float | None  # None when Claude Code names no share of Fable's
+    resets: datetime
 
 
 def output(args: list[str]) -> subprocess.CompletedProcess[str]:
@@ -151,22 +210,31 @@ def find_team(pids: list[int]) -> tuple[int, Path, dict[str, Any]]:
     )
 
 
-def members(path: Path, config: dict[str, Any]) -> list[tuple[str, str, bool]]:
-    """Name, pane and `isActive` of every member but the lead."""
+def other_shape(path: Path, why: str) -> StatusFailed:
+    return StatusFailed(
+        f"{path} is not in the known shape ({why}). Claude Code may have changed it."
+    )
+
+
+def members(path: Path, config: dict[str, Any]) -> list[Member]:
+    """Every member but the lead."""
     found = []
     try:
         for m in config["members"]:
             if m["agentId"] == config["leadAgentId"]:
                 continue
-            name, pane, active = m["name"], m["tmuxPaneId"], m["isActive"]
-            if not re.fullmatch(r"%\d+", pane) or not isinstance(active, bool):
+            name, pane, active = m["name"], m["tmuxPaneId"], m.get("isActive")
+            starting = (
+                active is None and time.time() - m["joinedAt"] / 1000 < START_SECONDS
+            )
+            known = re.fullmatch(r"%\d+", pane) or (starting and pane == "")
+            if not known or not isinstance(active, (bool, type(None))):
                 raise ValueError(f"tmuxPaneId {pane!r}, isActive {active!r}")
-            found.append((name, pane, active))
+            # `fable`, or the full name of the model.
+            fable = "fable" in str(m.get("model")).lower()
+            found.append(Member(name, pane, active, starting, fable))
     except (KeyError, TypeError, ValueError) as err:
-        raise StatusFailed(
-            f"{path} is not in the known shape ({type(err).__name__}: {err})."
-            " Claude Code may have changed it."
-        ) from None
+        raise other_shape(path, f"{type(err).__name__}: {err}") from None
     return found
 
 
@@ -219,20 +287,31 @@ def read_once(pids: list[int]) -> tuple[str, list[Teammate]]:
     # is gone from both in the second read.
     known = members(path, config)
     alive = panes(socket)
-    stray = sorted(set(alive) - {pane for _, pane, _ in known})
-    if stray:
+    stray = sorted(set(alive) - {m.pane for m in known})
+    # tmux has the pane of a new teammate before the config names it.
+    if stray and all(m.pane for m in known):
         raise StatusFailed(
             f"{path} names no teammate for {', '.join(stray)} of the tmux server"
             f" {socket}."
         )
     team = []
-    for name, pane, active in known:
-        dead, rows = alive.get(pane, (True, 0))
-        if dead:
-            team.append(Teammate(name, pane, "dead"))
+    for m in known:
+        dead, rows = alive.get(m.pane, (True, 0))
+        question: tuple[str, ...] = ()
+        if not m.pane:
+            state = "starting"
+        elif dead:
+            state = "dead"
+        elif m.starting:
+            state = "starting"
         else:
-            state, question = judge(name, active, rows, screen(socket, pane))
-            team.append(Teammate(name, pane, state, question))
+            lines = screen(socket, m.pane)
+            state, question = judge(m.name, bool(m.active), rows, lines)
+            # A question can be what keeps a teammate from starting.
+            if m.active is None and state in QUIET:
+                why = f"{m.name} has no isActive {START_SECONDS} seconds after joinedAt"
+                raise other_shape(path, why)
+        team.append(Teammate(m.name, m.pane or "-", state, question, m.fable))
     return socket, team
 
 
@@ -245,6 +324,81 @@ def read(pids: list[int]) -> tuple[str, list[Teammate]]:
         pass
     time.sleep(float(os.environ.get("CLAUDE_TEAM_STATUS_SETTLE", "1")))
     return read_once(pids)
+
+
+def cached_usage() -> Usage:
+    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home())
+    path = home / ".claude.json"
+    try:
+        cache = json.loads(path.read_text(encoding="utf-8"))["cachedUsageUtilization"]
+        age = time.time() - cache["fetchedAtMs"] / 1000
+        week, fable = None, None
+        for limit in cache["utilization"]["limits"]:
+            if limit["kind"] == "weekly_all":
+                week = limit
+            elif limit["kind"] == "weekly_scoped":
+                model = limit["scope"].get("model") or {}
+                if model.get("display_name") == "Fable":
+                    fable = float(limit["percent_precise"])
+        if week is None:
+            raise ValueError("no limit weekly_all")
+        resets = datetime.fromisoformat(week["resets_at"]).astimezone()
+        usage = Usage(float(week["percent_precise"]), fable, resets)
+    except OSError as err:
+        raise UsageFailed(f"{path} cannot be read ({err.strerror})") from None
+    except (AttributeError, KeyError, TypeError, ValueError) as err:
+        why = f"{type(err).__name__}: {err}"
+        raise UsageFailed(f"{path} is not in the known shape ({why})") from None
+    if age > USAGE_MAX_AGE:
+        raise UsageFailed(
+            f"`claude -p /usage` did not renew the usage in {path}, which is"
+            f" {age / 60:.0f} minutes old"
+        )
+    return usage
+
+
+def read_usage() -> Usage:
+    try:
+        return cached_usage()
+    except UsageFailed:
+        pass
+    args = ["claude", "-p", "/usage", "--safe-mode", "--no-session-persistence"]
+    try:
+        claude = subprocess.run(
+            args,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+            timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired) as err:
+        raise UsageFailed(f"`claude -p /usage` failed: {err}") from None
+    if claude.returncode != 0:
+        said = (claude.stderr.strip() or claude.stdout.strip()).splitlines()
+        why = said[-1] if said else f"exit {claude.returncode}"
+        raise UsageFailed(f"`claude -p /usage` failed: {why}")
+    return cached_usage()
+
+
+def usage_or_reason() -> Usage | None:
+    try:
+        return read_usage()
+    except UsageFailed as err:
+        print(f"{PROG}: no usage, because {err}", file=sys.stderr, flush=True)
+        return None
+
+
+def at_mark(
+    first: Usage, now: Usage, team: list[Teammate], until: float | None
+) -> bool:
+    """Whether the usage calls the lead. `first` is that of the first read."""
+    shares = [(first.week, now.week)]
+    if any(t.fable for t in team):
+        shares.append((first.fable or 0, now.fable or 0))
+    if until is not None:
+        return any(share >= until for _, share in shares)
+    return any(b >= STOP or a < SERIAL <= b for a, b in shares)
 
 
 def lanes(team: list[Teammate]) -> dict[str, str]:
@@ -268,18 +422,22 @@ def lanes(team: list[Teammate]) -> dict[str, str]:
     return {name: lane.get(id_, "?") for name, id_ in task.items()}
 
 
-def report(socket: str, team: list[Teammate]) -> int:
-    """Print the team, and return the exit status."""
-    if not team:
+def report(socket: str, team: list[Teammate], usage: Usage | None) -> int:
+    """Print the team and the usage, and return the exit status of the team."""
+    if team:
+        lane = lanes(team)
+        table = [("NAME", "PANE", "STATE", "LANE")]
+        table += [(t.name, t.pane, t.state, lane.get(t.name, "-")) for t in team]
+        width = [max(len(row[i]) for row in table) for i in range(3)]
+        for row in table:
+            cells = [cell.ljust(n) for cell, n in zip(row, width)]
+            print("  ".join([*cells, row[3]]))
+    else:
         print("no teammates")
-        return 0
-    lane = lanes(team)
-    table = [("NAME", "PANE", "STATE", "LANE")]
-    table += [(t.name, t.pane, t.state, lane.get(t.name, "-")) for t in team]
-    width = [max(len(row[i]) for row in table) for i in range(3)]
-    for row in table:
-        cells = [cell.ljust(n) for cell, n in zip(row, width)]
-        print("  ".join([*cells, row[3]]))
+    if usage:
+        fable = "-" if usage.fable is None else f"{usage.fable:g}%"
+        resets = f"{usage.resets:%m-%d %H:%M}"
+        print(f"\nusage  week {usage.week:g}%  Fable {fable}  resets {resets}")
     for t in team:
         if t.state == "asks-lead":
             print(f"\n{t.name} waits for an answer on the lead's screen:")
@@ -313,6 +471,13 @@ def minutes(text: str) -> float:
     return value
 
 
+def percent(text: str) -> float:
+    value = float(text)
+    if not 0 < value <= 100:
+        raise ValueError
+    return value
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         prog=PROG,
@@ -326,18 +491,35 @@ def main() -> int:
         type=minutes,
         metavar="MINUTES",
         help="print nothing until a teammate waits, dies or cannot be read, until"
-        " no teammate is left, or until MINUTES have passed",
+        " no teammate is left, until the usage passes 95 or 98 percent, or until"
+        " MINUTES have passed. At 98 percent or more, it ends at once",
+    )
+    parser.add_argument(
+        "--until-usage",
+        type=percent,
+        metavar="PERCENT",
+        help="look for PERCENT instead of 95 and 98, to wait on after 98",
     )
     args = parser.parse_args()
     poll = float(os.environ.get("CLAUDE_TEAM_STATUS_POLL", "20"))
     deadline = time.monotonic() + (args.wait or 0) * 60
+    first: Usage | None = None
+    polls = misses = 0
     try:
         pids = ancestors()
         while True:
             socket, team = read(pids)
             left = deadline - time.monotonic()
-            if left <= 0 or not team or any(t.state not in QUIET for t in team):
-                return report(socket, team)
+            ends = left <= 0 or not team or any(t.state not in QUIET for t in team)
+            if ends or polls % USAGE_POLLS == 0:
+                usage = usage_or_reason()
+                misses = 0 if usage else misses + 1
+                first = first or usage
+                mark = first and usage and at_mark(first, usage, team, args.until_usage)
+                if ends or mark or misses == USAGE_MISSES:
+                    status = report(socket, team, usage)
+                    return status or (4 if mark else int(misses == USAGE_MISSES))
+            polls += 1
             time.sleep(min(poll, left))
     except StatusFailed as err:
         print(f"{PROG}: {err}", file=sys.stderr)

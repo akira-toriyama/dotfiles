@@ -33,13 +33,24 @@ Applies to: `executable_git-stale-check` / `executable_zmk-log-capture.sh` /
 `modify_settings.json` is the extreme case of this category: on failure it **passes stdin through and exits 0**
 (doing nothing is cheaper than writing a broken settings.json).
 
-### ② one-shot execution — `set -euo pipefail`
+### ② one-shot execution — stops at the first failure
 
 `install.sh`, `chezmoi/run_onchange_*`, `system/modules/scripts/*.sh`, `.githooks/pre-push`,
 `executable_claude-lead-handover`.
 
-Things a human, Claude or chezmoi runs explicitly, and which should stop when they fail partway. If you drop
-`pipefail`, **write the reason on the spot** (see the exceptions below).
+Things a human, Claude or chezmoi runs explicitly, and which should stop when they fail partway. The shebang
+decides the `set` line:
+
+- **bash** — `set -euo pipefail`. If you drop `errexit` or `pipefail`, **write the reason on the spot** (see the
+  exceptions below).
+- **`#!/bin/sh`** — `set -eu` in a new script, and `set -e` at the least. There is no `pipefail`: `shellcheck`
+  refuses it in `sh` (SC3040), and `dash` exits 2 on it. The exit code of a pipe is that of its last command
+  only, so a command whose failure must stop the script does not go on the left of a pipe. Assign its output to
+  a variable first, as `run_onchange_after_install-claude-code.sh` does with the installer it downloads.
+
+A `run_onchange_` script in which every step is best-effort may have `set -u` only, if it always exits 0
+(`run_onchange_after_enable-git-hooks.sh`). When one script exits non-zero, `chezmoi apply` does not run the
+scripts after it.
 
 ### ③ Nix built-in wrapper — leave it to `writeShellApplication`
 
@@ -106,7 +117,8 @@ No tests: `.githooks/pre-push` / `executable_op-sa` / `executable_zmk-log` /
 `run_onchange_after_configure-azookey.sh` /
 `run_onchange_after_enable-git-hooks.sh` / `run_onchange_after_install-claude-code.sh` /
 `run_onchange_after_install-xcode.sh` / `run_onchange_after_provision-op-sa-token.sh` /
-`run_onchange_after_register-claude-mcp.sh` / `run_onchange_install-vscode-extensions.sh` /
+`run_onchange_after_register-claude-mcp.sh` / `run_onchange_after_setup-rex-for-claude.sh.tmpl` /
+`run_onchange_install-vscode-extensions.sh` /
 `install.sh` / `add-homebrew.sh` / `check-dotfiles-drift.sh` / `sprite-daily.sh`.
 
 Only `install.sh` is indirectly guarded — CI's `darwin-rebuild switch smoke` effectively serves as its

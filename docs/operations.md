@@ -316,7 +316,9 @@ also comes from `home.packages`, so forgetting to add it to the devShell still g
 
 ### 5.7 run_onchange_ scripts
 
-`chezmoi/run_onchange_*` is the mechanism **"re-run when the hash of the rendered body changes"**. The `.tmpl` suffix is optional (only when it is needed). Current state:
+`chezmoi/run_onchange_*` is the mechanism **"re-run when the hash of the rendered body changes"**. `ls chezmoi/run_onchange_*` lists the scripts, and the comment at the top of each one says what it does.
+
+The `.tmpl` suffix is optional (only when it is needed). An example of each case:
 
 - `run_onchange_after_chord-validate.sh.tmpl` — validates with `chord config --validate` when the chord config changes. It embeds the hash of the **external** chord config via `{{ include "..." | sha256sum }}`, so **`.tmpl` is required**.
 - `run_onchange_install-vscode-extensions.sh` — runs `code --install-extension` when the extension list changes. The extension list is written straight into the right-hand side of `for ext in ...` in the script body → the re-run decision uses the body hash, so **`.tmpl` is unnecessary** (made plain in PR #108).
