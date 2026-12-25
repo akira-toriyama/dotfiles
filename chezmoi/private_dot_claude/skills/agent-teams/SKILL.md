@@ -28,18 +28,26 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
 
   | `week` | lead がすること |
   |---|---|
-  | 95% 未満 | 並列に起こしてよい |
-  | 95% 以上、98% 未満 | 動いている teammate が 0 人になってから、1 人ずつ起こす |
+  | 95% 未満 | 別々の task の teammate を、並列に起こしてよい |
+  | 95% 以上、98% 未満 | 動いている teammate が 0 人になってから、1 人ずつ起こす。review 待ちの task があれば、新しい実装役より先に review 役を起こす |
   | 98% 以上 | 起こさず、teammate が戻るのを待つ。99% でまだ動いていれば、`TaskStop` で止めて、残りを task の本文に書く |
 
+  同じ task の実装役と review 役は、使用率に関係なく、順番に動かす。
 - **指示は、task の id と「`agent-teams` の skill を読む」を基本にする。** 足りないことは、指示ではなく task の本文に
   書く。
 - **結論を変えうる決定とユーザーの意向は、起こす前に task の本文に書く。** 作業中の teammate に `SendMessage` で
   送っても、その turn が終わるまで届かない。途中で変わりうるものは、どの段の前に本文を読み直すかも書いておく。
 - **Agent の `name` は、CLAUDE.md の 1 節と 3 節の形にする。** teammate は、その末尾から自分の役割を読む。
-- **Agent の `model` は、task が agent `fable-architect` の description の条件に当たるときだけ付ける。** 値は
-  `fable`。付けなければ、teammate は Opus で動く。`usage` の行の `Fable` が 95% 以上なら、`fable` では起こさない。Opus で
-  足りる task は Opus で起こし、足りない task はリセットまで待つ。
+- **Agent の `model` は、Fable で起こす task にだけ付ける。** 値は `fable`。付けなければ、teammate は Opus で動く。どの task を
+  Fable で起こすかは、`usage` の行の `Fable` と `week` で決める。上の段から見て、最初に当たる段に従う。
+
+  | `Fable` | Fable で起こす task |
+  |---|---|
+  | 95% 以上 | 無し。Opus で足りる task は Opus で起こし、足りない task はリセットまで待つ |
+  | `week` より 10 ポイント以上低い | agent `fable-architect` の description の条件に当たる task と、難所かどうか迷った task |
+  | それ以外 | description の条件に当たる task だけ |
+
+  簡単な task は、`Fable` が余っていても Opus で起こす。Fable が使う分は `week` にも入る。
 - 指示に、対象の repo の worktree の path を書かない。teammate は、自分で作った worktree で作業する。上の場所で起動した
   lead では、hook の `claude-fanout-cwd-guard` はこれを止めない。
 - Agent の呼び出しに `isolation` を付けない。teammate ではなく subagent になる。
@@ -86,12 +94,13 @@ exit 1 は、teammate の様子を読めなかったか、`--wait` の間に使�
    実行する。pull request とその merge commit が入った branch、残った worktree と branch、本文の結果と見つけたものの
    行番号、`バグ:` の行、この task を待っていて今始められる task が出る。この command は判断をしないので、本文のその行は
    自分で読む。exit 1 は、読めなかったものがあることを示す。
-2. 作業を終えた teammate を `TaskStop` で止める。人間の答えを待っている teammate は止めない。`task_id` には teammate の
-   名前を渡す。止めるまで、teammate の pane とプロセスは残る。Agent が `no space for a new pane` で失敗したら、結果を
+2. 作業を終えた teammate を `TaskStop` で止める。実装役も、review のために残さない。review 役は、pull request、branch、
+   task の本文から始める。人間の答えを待っている teammate は止めない。`task_id` には teammate の名前を渡す。止めるまで、teammate の pane とプロセスは残る。Agent が `no space for a new pane` で失敗したら、結果を
    確かめた teammate を止めてから起こし直す。
 3. review 待ち（`pr` の行に `waits for a review` と出る）なら、CLAUDE.md の 4 節に従って、同じ task の次の review 役を
    起こすか、人間に返す。review 役への指示は、実装役への指示と同じ形にする。pull request の URL と引き継ぐことは、
-   返してきた teammate が task の本文に書いている。
+   返してきた teammate が task の本文に書いている。週の使用率のために review 役を起こせないときは、pull request を draft の
+   まま置き、リセットの後に起こす。
 
 ## lead: 交代する
 

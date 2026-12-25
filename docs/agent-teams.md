@@ -523,18 +523,43 @@ so a lead cannot tell its own part.
 
 | Usage of the week | What the lead does | What a teammate does |
 |---|---|---|
-| below 95% | may run teammates side by side | works as usual |
-| 95% or more, below 98% | waits until no teammate is running, and then starts one at a time | works as usual |
+| below 95% | may run the teammates of different tasks side by side | works as usual |
+| 95% or more, below 98% | waits until no teammate is running, and then starts one at a time, a reviewer before a new implementer | works as usual |
 | 98% or more | starts none, and waits for the running ones to return. At 99%, it stops the ones still at work with `TaskStop` and writes what is left into the body of their task | starts nothing new: it commits and pushes, writes what is left into the body of its task, runs `furrow sync` and returns to the lead |
 
 Fable has [a share of its own](#a-teammates-model), and the same numbers hold for that share and the teammates on
-Fable. From 95% of it on, the lead starts none on Fable. A task that Opus can do goes to Opus, and any other waits for
-the reset.
+Fable.
 
-**Why 95%.** The running teammates need time to finish before 98%. While teammates ran side by side, the usage rose from
-52.2% to 93.1% between 2026-12-24 17:49 and 2026-12-25 12:24, which is about 2.2 points an hour. With one at a time, it
-rose from 93.1% to 93.4% in the hour after that (measured). At 2.2 points an hour, a change at 97% leaves about 30
-minutes until 98%, and one at 95% leaves about 1 hour 20 minutes.
+The implementer and the reviewer of one task work one after the other at any usage. The implementer is not kept for the
+review, because the reviewer starts from the pull request, the branch and the task body. A pull request that is finished
+close to 98% can therefore stay a draft until the reset. Between 95% and 98%, a review goes first because it takes a task
+to its merge.
+
+**Why 95%.** The running teammates need time to finish before 98%. While teammates ran side by side, some of them on
+Fable, the usage rose from 52.2% to 93.1% between 2026-12-24 17:49 and 2026-12-25 12:24, which is about 2.2 points an
+hour. With one at a time, on Opus, it rose from 93.1% to 93.4% in the hour after that (measured). At 2.2 points an hour,
+a change at 97% leaves about 30 minutes until 98%, and one at 95% leaves about 1 hour 20 minutes.
+
+Fable made about four fifths of that rise. Its share went from 35% to 100% in the same time (measured), and the share is
+half of the week's allowance, so 32.5 of the 40.9 points were Fable's. The other models used about 0.45 points an hour.
+
+### Which tasks go to Fable
+
+The first row that applies decides (agreed with the user, 2026-12-25):
+
+| Usage of Fable's share | Tasks that the lead gives to Fable |
+|---|---|
+| 95% or more | none: a task that Opus can do goes to Opus, and any other waits for the reset |
+| at least 10 points below the usage of the week | those that meet the description of the agent [`fable-architect`](../chezmoi/private_dot_claude/agents/fable-architect.md), and those that the lead is not sure about |
+| any other | only those that meet the description |
+
+- **An easy task goes to Opus even when much of Fable's share is left.** Fable models draw from the regular weekly limits
+  and use them faster than other models ([docs](https://support.claude.com/en/articles/15424964-claude-fable-models-on-your-plan)).
+- **The 10 points are no cap.** A task that meets the description goes to Fable above them too. As a cap, they would keep
+  Fable from every task while the usage of the week is below 10%.
+- **Why the second row.** With the description alone, Fable's share was at 35% when the week was at 52.2% (2026-12-24
+  17:49). The human then asked for more use of Fable, and the share was at 100% at 11:35 the next day. The 10 points rest
+  on this one week. Unverified: whether they fit another week.
 
 ### Where the usage is read
 
