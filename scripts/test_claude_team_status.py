@@ -12,13 +12,18 @@ What is pinned:
      teammate's end and on its deadline
   6. a teammate that Claude Code is still starting ends neither, and one that
      never gets its `isActive` is a config of another shape
+  7. the usage: `--wait` ends at a mark, Fable's share counts only for a teammate
+     on Fable, and a question goes first
+  8. an unreadable usage is never "there is room": it says why, leaves the answer
+     about the team as it is, and ends `--wait` after three times
 
-ps, tmux and furrow are stubs first on PATH. The screens are what Claude Code
+ps, tmux, furrow and claude are stubs first on PATH. The screens are what Claude Code
 2.1.357 drew on 2026-12-24, with shorter rules.
 """
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import subprocess
@@ -65,6 +70,15 @@ echo "$FURROW_DIR $*" >>"$STUB/furrow"
 [ -z "${STUB_FURROW_FAILS:-}" ] || { echo 'no board' >&2; exit 2; }
 cat "$STUB/lanes"
 """
+
+# `/usage` puts the file `renewed` in the place of Claude Code's own.
+CLAUDE_STUB = """#!/bin/sh
+echo "$*" >>"$STUB/claude.log"
+[ -z "${STUB_CLAUDE_FAILS:-}" ] || { echo 'Connection error.' >&2; exit 1; }
+[ ! -e "$STUB/renewed" ] || cp "$STUB/renewed" "$CLAUDE_CONFIG_DIR/.claude.json"
+"""
+
+NOBODY = "no teammates\n\nusage  week 50.5%  Fable 10%  resets 12-27 07:00\n"
 
 RULE = "─" * 60
 TOP = """
@@ -156,6 +170,23 @@ def config(*members: dict[str, Any], pid: int = LEAD, at: int = 1) -> dict[str, 
     }
 
 
+def usage(week: Any, fable: float | None = 10, age: float = 0) -> str:
+    """What ~/.claude.json holds `age` seconds after Claude Code read the usage."""
+    limits = [{"kind": "weekly_all", "scope": None, "percent_precise": week}]
+    if fable is not None:
+        scope = {"model": {"id": None, "display_name": "Fable"}, "surface": None}
+        limits.append(
+            {"kind": "weekly_scoped", "scope": scope, "percent_precise": fable}
+        )
+    for limit in limits:
+        limit["resets_at"] = "2026-12-26T22:00:00+00:00"
+    cache = {
+        "fetchedAtMs": int((time.time() - age) * 1000),
+        "utilization": {"limits": limits},
+    }
+    return json.dumps({"cachedUsageUtilization": cache})
+
+
 class Fixture(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -166,6 +197,10 @@ class Fixture(unittest.TestCase):
         self.stub("ps", PS_STUB)
         self.stub("tmux", TMUX_STUB)
         self.stub("furrow", FURROW_STUB)
+        self.stub("claude", CLAUDE_STUB)
+        (self.root / "claude").mkdir()
+        self.usage_file = self.root / "claude" / ".claude.json"
+        self.usage_file.write_text(usage(50.5), encoding="utf-8")
         self.write("ps", f"{os.getpid()} {LEAD}\n{LEAD} 7\n7 1\n1 0\n")
         self.write("lanes", "[]")
 
@@ -201,6 +236,7 @@ class Fixture(unittest.TestCase):
             "STUB": str(self.root),
             "CLAUDE_CONFIG_DIR": str(self.root / "claude"),
             "FURROW_DIR": "/board",
+            "TZ": "Asia/Tokyo",
             "CLAUDE_TEAM_STATUS_SETTLE": "0",
             "CLAUDE_TEAM_STATUS_POLL": "0.05",
             **extra,
@@ -215,14 +251,17 @@ class Fixture(unittest.TestCase):
             env=self.env(env),
         )
 
-    def change_during_wait(self, change: Callable[[], None]) -> tuple[int, str]:
+    def change_during_wait(
+        self, change: Callable[[], None], *args: str
+    ) -> tuple[int, str]:
         """Run `--wait`, make `change` after its third read; its exit and output."""
         log = self.root / "tmux"
         log.unlink(missing_ok=True)
         # A timeout far above the run time: this machine is often overloaded.
         with subprocess.Popen(
-            [sys.executable, str(SCRIPT), "--wait", "5"],
+            [sys.executable, str(SCRIPT), "--wait", "5", *args],
             stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             encoding="utf-8",
             env=self.env({}),
         ) as tool:
@@ -285,6 +324,8 @@ t-cccc-impl     %2    asks-lead  done
 e-dddd-plan     %3    asks-pane  -
 t-eeee-impl     %5    dead       ?
 
+usage  week 50.5%  Fable 10%  resets 12-27 07:00
+
 t-cccc-impl waits for an answer on the lead's screen:
   · Waiting for team lead approval
   ⏺ @t-cccc-impl
@@ -321,7 +362,7 @@ The pane shows:
         self.team(config())
         self.panes("none")
         p = self.run_tool()
-        self.assertEqual((p.returncode, p.stdout), (0, "no teammates\n"))
+        self.assertEqual((p.returncode, p.stdout), (0, NOBODY))
         self.assertFalse((self.root / "furrow").exists())
 
     def test_a_pane_that_closed_is_a_dead_teammate(self) -> None:
@@ -544,15 +585,141 @@ class Wait(Fixture):
         self.team(config())
         self.panes("none")
         p = self.run_tool("--wait", "5")
-        self.assertEqual((p.returncode, p.stdout), (0, "no teammates\n"))
+        self.assertEqual((p.returncode, p.stdout), (0, NOBODY))
 
     def test_ends_when_the_team_cannot_be_read(self) -> None:
         self.assert_unreadable(self.run_tool("--wait", "5"), "0 files")
 
 
+class Usage(Fixture):
+    def setUp(self) -> None:
+        super().setUp()
+        self.one("t-aaaa-impl", working("t-aaaa-impl"))
+
+    def on_fable(self) -> None:
+        self.team(config({**member("t-aaaa-impl", "%0"), "model": "fable"}))
+
+    def use(self, *args: Any, **kwargs: Any) -> None:
+        self.replace(self.usage_file, usage(*args, **kwargs))
+
+    def claude_calls(self) -> int:
+        log = self.root / "claude.log"
+        return log.read_text(encoding="utf-8").count("\n") if log.exists() else 0
+
+    def test_the_status_without_wait(self) -> None:
+        for week, status in ((94.9, 0), (95, 0), (97.9, 0), (98, 4), (100, 4)):
+            with self.subTest(week):
+                self.use(week)
+                p = self.run_tool()
+                self.assertEqual((p.returncode, p.stderr), (status, ""))
+                self.assertIn(f"\n\nusage  week {week}%  Fable 10%  resets", p.stdout)
+        self.assertEqual(self.claude_calls(), 0)
+
+    def test_wait_ends_when_the_usage_passes_a_mark(self) -> None:
+        for before, after in ((94.9, 95), (95, 98), (50, 98.5)):
+            with self.subTest(after):
+                self.use(before)
+                code, out = self.change_during_wait(functools.partial(self.use, after))
+                self.assertEqual(code, 4)
+                self.assertIn(f"usage  week {after}%", out)
+
+    def test_wait_goes_on_between_the_marks(self) -> None:
+        self.use(95)
+        p = self.run_tool("--wait", "0.01")
+        self.assertEqual((p.returncode, self.states(p)), (0, ["working"]))
+
+    def test_wait_ends_at_once_from_98(self) -> None:
+        self.use(98)
+        p = self.run_tool("--wait", "5")
+        self.assertEqual((p.returncode, self.states(p)), (4, ["working"]))
+
+    def test_until_usage_waits_on_after_98(self) -> None:
+        self.use(98.5)
+        code, out = self.change_during_wait(lambda: self.use(99), "--until-usage", "99")
+        self.assertEqual(code, 4)
+        self.assertIn("usage  week 99%", out)
+
+    def test_the_share_of_Fable_counts_for_a_teammate_on_Fable(self) -> None:
+        self.use(50, 100)
+        self.assertEqual(self.run_tool("--wait", "0.01").returncode, 0)
+        self.on_fable()
+        self.assertEqual(self.run_tool("--wait", "5").returncode, 4)
+        self.use(50, 94)
+        code, out = self.change_during_wait(lambda: self.use(50, 95))
+        self.assertEqual(code, 4)
+        self.assertIn("usage  week 50%  Fable 95%", out)
+
+    def test_no_share_of_Fable(self) -> None:
+        self.on_fable()
+        self.use(50, None)
+        p = self.run_tool()
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        self.assertIn("usage  week 50%  Fable -  resets", p.stdout)
+
+    def test_a_question_goes_first(self) -> None:
+        self.use(99)
+        self.write("screen0", TRUST)
+        p = self.run_tool("--wait", "5")
+        self.assertEqual((p.returncode, self.states(p)), (3, ["asks-pane"]))
+        self.assertIn("usage  week 99%", p.stdout)
+
+    def test_an_old_usage_is_renewed(self) -> None:
+        self.use(50, age=601)
+        self.write("renewed", usage(98))
+        p = self.run_tool("--wait", "5")
+        self.assertEqual((p.returncode, p.stderr), (4, ""))
+        self.assertIn("usage  week 98%", p.stdout)
+        self.assertEqual(
+            (self.root / "claude.log").read_text(encoding="utf-8"),
+            "-p /usage --safe-mode --no-session-persistence\n",
+        )
+
+    def test_an_unreadable_usage(self) -> None:
+        nothing: dict[str, str] = {}
+        failing = {"STUB_CLAUDE_FAILS": "1"}
+        other = json.dumps({"cachedUsageUtilization": {"fetchedAtMs": 1}})
+        cases = [
+            (usage(50, age=720), nothing, "did not renew", "12 minutes old"),
+            (usage(50, age=720), failing, "claude -p /usage", "Connection error."),
+            (usage(None), nothing, "known shape", "TypeError"),
+            (other, nothing, "known shape", "KeyError: 'utilization'"),
+            ("{", nothing, "known shape", "JSONDecodeError"),
+        ]
+        for text, env, *words in cases:
+            with self.subTest(words):
+                self.replace(self.usage_file, text)
+                for call, status, reasons in (([], 0, 1), (["--wait", "5"], 1, 3)):
+                    p = self.run_tool(*call, **env)
+                    self.assertEqual(
+                        (p.returncode, self.states(p)), (status, ["working"])
+                    )
+                    self.assertNotIn("usage", p.stdout)
+                    self.assertEqual(p.stderr.count("\n"), reasons, p.stderr)
+                    for word in ("no usage, because", *words):
+                        self.assertIn(word, p.stderr)
+
+    def test_one_unreadable_usage_does_not_end_the_wait(self) -> None:
+        self.use(50, age=720)
+
+        def renew() -> None:
+            self.replace(self.usage_file, usage(50))
+            self.replace(self.root / "screen0", TRUST)
+
+        code, out = self.change_during_wait(renew)
+        self.assertEqual(code, 3)
+        self.assertIn("usage  week 50%", out)
+
+
 class Arguments(Fixture):
     def test_a_wrong_call_is_a_usage_error(self) -> None:
-        for args in (["t-aaaa"], ["--wait"], ["--wait", "0"], ["--wait", "nan"]):
+        for args in (
+            ["t-aaaa"],
+            ["--wait"],
+            ["--wait", "0"],
+            ["--wait", "nan"],
+            ["--until-usage", "0"],
+            ["--until-usage", "101"],
+        ):
             with self.subTest(args):
                 p = self.run_tool(*args)
                 self.assertEqual((p.returncode, p.stdout), (2, ""))
