@@ -698,6 +698,28 @@ class Usage(Fixture):
                     for word in ("no usage, because", *words):
                         self.assertIn(word, p.stderr)
 
+    def test_only_three_in_a_row_end_the_wait(self) -> None:
+        # Of six calls, the third renews the usage for 5 seconds, and the last
+        # one renews it to 98.
+        stub = """#!/bin/sh
+echo call >>"$STUB/claude.log"
+case $(grep -c call "$STUB/claude.log") in
+3) week=50 age=595 ;;
+6) week=98 age=0 ;;
+*) exit 1 ;;
+esac
+at=$((($(date +%s) - age) * 1000))
+sed "s/WEEK/$week/; s/1111/$at/" "$STUB/template" >"$CLAUDE_CONFIG_DIR/.claude.json"
+"""
+        self.stub("claude", stub)
+        template = json.loads(usage("WEEK"))
+        template["cachedUsageUtilization"]["fetchedAtMs"] = 1111
+        self.write("template", json.dumps(template))
+        self.use(50, age=720)
+        p = self.run_tool("--wait", "5")
+        self.assertEqual((p.returncode, self.claude_calls()), (4, 6), p.stderr)
+        self.assertEqual(p.stderr.count("failed: exit 1"), 4)
+
     def test_one_unreadable_usage_does_not_end_the_wait(self) -> None:
         self.use(50, age=720)
 
