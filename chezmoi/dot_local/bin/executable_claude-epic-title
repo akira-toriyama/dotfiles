@@ -41,9 +41,9 @@
 # the JSON files of the furrow board, not from the `furrow` command. The
 # prompt waits for this hook, and the wrapper of `furrow` may build furrow
 # first. An epic file names no repo: its repos are those of its tasks on the
-# board, done ones too (what `furrow epic show --json` has as member_repos). The
-# repo with the most tasks comes first, because a name with two repos or more
-# shows only the first: in alphabetical order, the furrow epic e-fbe3 was
+# board, done ones too (what `furrow epic show --json` has as `repos`). The repo
+# with the most tasks comes first, because a name with two repos or more shows
+# only the first: in alphabetical order, the furrow epic e-fbe3 was
 # `dotfiles +6`. An epic is closed while `closed` holds a time: furrow
 # writes it when the epic enters a closed lane and clears it when it leaves. The
 # board is the [[board]] of furrow's user config whose scopes hold the session's

@@ -103,14 +103,14 @@ printf '{"store":"%s","source":"user-config",%s}\\n' "$STUB_STORE" "$STUB_LANES"
 """
 
 
-# An epic ready to close: its tasks are done, so the repos it still uses are
-# none, and glyph is among those it belongs to.
+# An epic ready to close: its tasks are done, so it takes a slot in no repo, and
+# it still belongs to glyph.
 GLYPH_EPIC = json.dumps(
     {
         "id": "e-1",
         "lane": "active",
-        "repos": [],
-        "member_repos": ["akira-toriyama/glyph"],
+        "repos": ["akira-toriyama/glyph"],
+        "slot_repos": [],
     }
 )
 
@@ -1940,7 +1940,7 @@ class ARepoOfTheEpicMayHoldTheClose(unittest.TestCase):
         got = bash(
             "furrow epic done e-1",
             epic=json.dumps(
-                json.loads(GLYPH_EPIC) | {"member_repos": ["akira-toriyama/furrow"]}
+                json.loads(GLYPH_EPIC) | {"repos": ["akira-toriyama/furrow"]}
             ),
             hooks={"akira-toriyama/glyph": 1},
         )
@@ -1995,7 +1995,7 @@ class ARepoOfTheEpicMayHoldTheClose(unittest.TestCase):
         repos = ["akira-toriyama/furrow", "akira-toriyama/glyph"]
         got = bash(
             "furrow epic move e-1 e-2 dropped",
-            epic=json.dumps(json.loads(GLYPH_EPIC) | {"member_repos": repos}),
+            epic=json.dumps(json.loads(GLYPH_EPIC) | {"repos": repos}),
             hooks=dict.fromkeys(repos, 1),
             hook_reads_stdin=True,
         )

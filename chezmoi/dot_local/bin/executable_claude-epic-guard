@@ -1028,9 +1028,7 @@ outside=$(printf '%s' "$input" | jq -r 'if .tool_input.dangerouslyDisableSandbox
 # denied, in the main session too, and the reason carries the script's stdout.
 # Any other exit, a repo with no such script, or an epic furrow cannot show lets
 # the close go on to the dialog, and so does an epic that is closed already: a
-# move from one closed lane to another closes nothing. The repos are
-# member_repos, those of all the epic's tasks: `repos` leaves out the tasks that
-# are done, so it is empty when an epic is ready to close. The first such repo is
+# move from one closed lane to another closes nothing. The first such repo is
 # glyph: its worked examples catch up with a new minor or major of glyph before
 # an epic of glyph closes (projects t-58cx; glyph docs/examples-refresh.md).
 clones=${CLAUDE_EPIC_GUARD_CLONES:-/Volumes/workspace/github.com}
@@ -1050,7 +1048,7 @@ while IFS=$'\x1f' read -r i id; do
     [ -z "${kept_fb[$i]}" ] || export FURROW_BOARD="${kept_fb[$i]}"
     furrow epic show "$id" --json --no-body 2>/dev/null </dev/null |
       jq -r --arg i "$i" --argjson boards "{$keep}" '
-        select(.lane | IN($boards[$i].closed[]) | not) | .member_repos[]? | strings' 2>/dev/null
+        select(.lane | IN($boards[$i].closed[]) | not) | .repos[]? | strings' 2>/dev/null
   )
   while IFS= read -r repo; do
     case $repo in
