@@ -236,7 +236,8 @@ class Fixture(unittest.TestCase):
             "STUB": str(self.root),
             "CLAUDE_CONFIG_DIR": str(self.root / "claude"),
             "FURROW_DIR": "/board",
-            "TZ": "Asia/Tokyo",
+            # Not a name such as Asia/Tokyo: the CI runner lacks the zone files.
+            "TZ": "JST-9",
             "CLAUDE_TEAM_STATUS_SETTLE": "0",
             "CLAUDE_TEAM_STATUS_POLL": "0.05",
             **extra,
