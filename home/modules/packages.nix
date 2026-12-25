@@ -441,13 +441,12 @@ in
     # ・出力は一時ファイル→atomic mv（並行起動でも壊れた binary を exec しない）
     #
     # The prelude names a Claude Code session to furrow, in FURROW_AS: `furrow
-    # claim` and `release` refuse to run without it (claim-unnamed), a write
-    # to a task another name holds says so, and `sync` signs its commit with
-    # it. Each session needs a name of its own, since a claim under the same
-    # name is an update, not an exclusion (projects t-77bt, t-p9sd). The name
-    # is `cc-` and the first 8 characters of the session's id. A FURROW_AS the
-    # caller set wins; outside Claude Code nothing is set. A cloud session runs
-    # no wrapper, so it has no FURROW_AS unless it exports one.
+    # sync` writes the name into its commit (as=). All sessions here share one
+    # checkout of the board and one git identity, so only that name tells their
+    # sync commits apart (projects t-77bt, t-p9sd). It is `cc-` and the first 8
+    # characters of the session's id. A FURROW_AS the caller set wins; outside
+    # Claude Code nothing is set. A cloud session runs no wrapper, so it has no
+    # FURROW_AS unless it exports one.
     (sourceBuiltCLI {
       name = "furrow";
       prelude = ''
