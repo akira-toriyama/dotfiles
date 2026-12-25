@@ -1,6 +1,6 @@
 ---
 name: agent-teams
-description: akira-toriyama の repo で、Claude Code の agent teams の teammate を起こす前（lead）と、teammate として起動されたときに使う — lead を起動する場所、teammate への指示の書き方、画面に出ない teammate の様子の見方、review 役の起こし方、lead の交代の仕方、実装役と review 役の手順、自分の worktree への入り方と片付け、結果の返し方。名前を付けない subagent と Workflow には使わない。
+description: akira-toriyama の repo で、Claude Code の agent teams の teammate を起こす前（lead）と、teammate として起動されたときに使う — lead を起動する場所、teammate への指示の書き方、週の使用率で決まる teammate の数、画面に出ない teammate の様子の見方、review 役の起こし方、lead の交代の仕方、実装役と review 役の手順、自分の worktree への入り方と片付け、結果の返し方。名前を付けない subagent と Workflow には使わない。
 ---
 
 # agent teams
@@ -23,13 +23,31 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
     のコマンドで確かめる。まだの repo があれば、その repo で一度 Claude Code を開いて信頼の確認に答えるよう、人間に
     頼む。Claude は代わりに答えない。
   - **自分が Opus で動いている。** 違えば、Opus に切り替えるよう人間に頼む。
+- **週の使用率で、起こす人数を決める。** `claude-team-status` をサンドボックスの外で実行し、`usage` の行の `week` を読む。
+  全部の lead を合わせた値である。行が無いのは読めなかったときで、余裕があることは示さない。理由は stderr に出る。
+
+  | `week` | lead がすること |
+  |---|---|
+  | 95% 未満 | 別々の task の teammate を、並列に起こしてよい |
+  | 95% 以上、98% 未満 | 動いている teammate が 0 人になってから、1 人ずつ起こす。review 待ちの task があれば、新しい実装役より先に review 役を起こす |
+  | 98% 以上 | 起こさず、teammate が戻るのを待つ。99% でまだ動いていれば、`TaskStop` で止めて、残りを task の本文に書く |
+
+  同じ task の実装役と review 役は、使用率に関係なく、順番に動かす。
 - **指示は、task の id と「`agent-teams` の skill を読む」を基本にする。** 足りないことは、指示ではなく task の本文に
   書く。
 - **結論を変えうる決定とユーザーの意向は、起こす前に task の本文に書く。** 作業中の teammate に `SendMessage` で
   送っても、その turn が終わるまで届かない。途中で変わりうるものは、どの段の前に本文を読み直すかも書いておく。
 - **Agent の `name` は、CLAUDE.md の 1 節と 3 節の形にする。** teammate は、その末尾から自分の役割を読む。
-- **Agent の `model` は、task が agent `fable-architect` の description の条件に当たるときだけ付ける。** 値は
-  `fable`。付けなければ、teammate は Opus で動く。
+- **Agent の `model` は、Fable で起こす task にだけ付ける。** 値は `fable`。付けなければ、teammate は Opus で動く。どの task を
+  Fable で起こすかは、`usage` の行の `Fable` と `week` で決める。上の段から見て、最初に当たる段に従う。
+
+  | `Fable` | Fable で起こす task |
+  |---|---|
+  | 95% 以上 | 無し。Opus で足りる task は Opus で起こし、足りない task はリセットまで待つ |
+  | `week` より 10 ポイント以上低い | agent `fable-architect` の description の条件に当たる task と、難所かどうか迷った task |
+  | それ以外 | description の条件に当たる task だけ |
+
+  簡単な task は、`Fable` が余っていても Opus で起こす。Fable が使う分は `week` にも入る。
 - 指示に、対象の repo の worktree の path を書かない。teammate は、自分で作った worktree で作業する。上の場所で起動した
   lead では、hook の `claude-fanout-cwd-guard` はこれを止めない。
 - Agent の呼び出しに `isolation` を付けない。teammate ではなく subagent になる。
@@ -40,12 +58,12 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
 ## lead: 画面に出ない teammate の様子を見る
 
 teammate は、lead が作った別の tmux server の pane で動き、人間の画面には出ない。その pane にだけ出る質問には、lead が
-見るまで誰も気づかない。`claude-team-status` は、teammate ごとに、名前、pane、状態、task の lane を 1 行ずつ出す。どの
-使い方でも、サンドボックスの外で実行する。
+見るまで誰も気づかない。`claude-team-status` は、teammate ごとに、名前、pane、状態、task の lane を 1 行ずつ出し、その下に
+週の使用率を出す。どの使い方でも、サンドボックスの外で実行する。
 
 - **teammate を起こしたら、`claude-team-status --wait 60` を `run_in_background` で 1 つ動かしておく。** 人間の答えを
-  待つ teammate か、プロセスが落ちた teammate が出ると、そこで終わる。どちらも無いまま 60 分たっても終わるので、
-  動かし直す。
+  待つ teammate か、プロセスが落ちた teammate が出たとき、週の使用率が 95% か 98% を越えたときに、そこで終わる。どれも
+  無いまま 60 分たっても終わるので、動かし直す。
 - 今の様子だけを見るときは、引数なしで実行する。
 
 exit 3 は、次のどれかの teammate がいることを示す。Claude Code は失敗として伝えるが、command の失敗ではない。
@@ -56,7 +74,15 @@ exit 3 は、次のどれかの teammate がいることを示す。Claude Code 
 - `dead`: teammate のプロセスが無い。`TaskStop` で止め、task の本文と、`claude-task-check <id>` が出す worktree に残った
   ものを見てから起こし直す。
 
-exit 1 は、様子を読めなかったことを示す。理由は、エラーに書いてある。
+exit 4 は、週の使用率が 95% か 98% を越えたことを示す。始めたときに 98% 以上なら、すぐに exit 4 で終わる。Fable で動く
+teammate がいる間は、`Fable` の値でも同じに終わる。`usage` の行を読み、「teammate を起こす前に」の表のとおりにする。`Fable`
+の値で終わったのなら、表は Fable の teammate にだけ当てる。その後は、次のどちらかで動かし直す。
+
+- 98% 未満: 同じ `claude-team-status --wait 60`。
+- 98% 以上: `claude-team-status --wait 60 --until-usage 99`。99% になると、exit 4 で終わる。
+
+exit 1 は、teammate の様子を読めなかったか、`--wait` の間に使用率を 3 回続けて読めなかったことを示す。理由は、エラーに
+書いてある。
 
 人間に頼むときは、会話に書き、同じ応答で `PushNotification` も 1 回呼ぶ。文面には、止まっている teammate の名前と、
 答える場所を書く。`Not sent` と返ったら（端末が使用中、通知が切ってある、など）、呼び直さず、会話だけでよい。答えが
@@ -68,12 +94,14 @@ exit 1 は、様子を読めなかったことを示す。理由は、エラー�
    実行する。pull request とその merge commit が入った branch、残った worktree と branch、本文の結果と見つけたものの
    行番号、`バグ:` の行、この task を待っていて今始められる task が出る。この command は判断をしないので、本文のその行は
    自分で読む。exit 1 は、読めなかったものがあることを示す。
-2. 作業を終えた teammate を `TaskStop` で止める。人間の答えを待っている teammate は止めない。`task_id` には teammate の
+2. 作業を終えた teammate を `TaskStop` で止める。実装役も、review のために残さない。review 役は、pull request、branch、
+   task の本文から始める。人間の答えを待っている teammate は止めない。`task_id` には teammate の
    名前を渡す。止めるまで、teammate の pane とプロセスは残る。Agent が `no space for a new pane` で失敗したら、結果を
    確かめた teammate を止めてから起こし直す。
 3. review 待ち（`pr` の行に `waits for a review` と出る）なら、CLAUDE.md の 4 節に従って、同じ task の次の review 役を
    起こすか、人間に返す。review 役への指示は、実装役への指示と同じ形にする。pull request の URL と引き継ぐことは、
-   返してきた teammate が task の本文に書いている。
+   返してきた teammate が task の本文に書いている。週の使用率のために review 役を起こせないときは、pull request を draft の
+   まま置き、リセットの後に起こす。
 
 ## lead: 交代する
 
@@ -129,6 +157,21 @@ task の進め方は、projects の [CLAUDE.md](https://github.com/akira-toriyam
 
 worktree に入った後は、同じ repo の元の checkout やほかの worktree で git を動かさない。`git -C` でも `cd` の後でも、
 Claude Code がコマンドを丸ごと断る。`origin/main` は、worktree の中で読む（`git show origin/main:<path>`）。
+
+### 切れ目ごとに、週の使用率を見る
+
+全部の test の前、CI の後、次の直しに移る前に、次の 1 行を打つ。サンドボックスの中で動く。作業中は lead の伝言が届かない
+ので、自分で見る。
+
+```sh
+jq -r '.cachedUsageUtilization | "\((now - .fetchedAtMs / 1000) / 60 | floor) min old", (.utilization.limits[] | select(.group == "weekly") | "\(.scope.model.display_name // "week") \(.percent_precise)%")' ~/.claude.json
+```
+
+- 読むのは `week` の値。自分が Fable で動いているなら、`Fable` の値も読み、大きいほうで決める。
+- **98% 以上なら、新しいことを始めない。** commit と push をし、残りを task の本文に書いて `furrow sync` で送り、「merge の
+  前に lead に返す」のとおりに返す。98% 未満なら、ふだんどおり続ける。
+- `min old` が 15 より大きいか、値が出なければ、`claude -p "/usage" --safe-mode --no-session-persistence </dev/null` を
+  サンドボックスの外で 1 回打ち、`Current week` の行を読む。
 
 ### pull request と task の本文を渡す
 
