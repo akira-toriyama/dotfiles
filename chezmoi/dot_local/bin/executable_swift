@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# swift — in a Claude Code session, run `swift build` and `swift test` through
+# build-slot; otherwise, be the next swift on PATH.
+#
+# A command on PATH, not a PreToolUse hook: most builds start inside a script
+# (package.sh, scripts/test.sh, capsule's verify.sh), and a hook sees only the
+# command line that starts the script.
+#
+# Claude Code sets CLAUDECODE for the commands it runs. Without it, as in the
+# user's own terminal, nothing changes.
+#
+# Not in a slot: a swift called by its path or through xcrun, xcodebuild,
+# `swift run`, and `swift package`, which builds only for a few subcommands.
+#
+# set -u only: every path ends in an exec, and a fault must not stop a build.
+#
+# Owned by dotfiles (chezmoi → ~/.local/bin/swift).
+# Tests: scripts/test_build_slot.py (unittest, CI).
+set -u
+
+# The first swift after this file on PATH. Only after it: two copies of this file
+# on PATH would otherwise exec each other forever.
+real=
+rest=$PATH:
+while [ -n "$rest" ]; do
+  candidate=${rest%%:*}/swift
+  rest=${rest#*:}
+  if [ "$candidate" -ef "$0" ]; then
+    real=
+  elif [ -z "$real" ] && [ -f "$candidate" ] && [ -x "$candidate" ]; then
+    real=$candidate
+  fi
+done
+if [ -z "$real" ]; then
+  printf 'swift: no other swift on PATH after %s\n' "$0" >&2
+  exit 127
+fi
+
+[ -n "${CLAUDECODE:-}" ] || exec "$real" "$@"
+case ${1-} in
+build | test) ;;
+*) exec "$real" "$@" ;;
+esac
+
+# These print something and build nothing.
+for arg in "$@"; do
+  case $arg in
+  -h | -help | --help | --help-hidden | --version | --show-bin-path | \
+    --show-codecov-path | --show-code-coverage-path | --show-coverage-path)
+    exec "$real" "$@"
+    ;;
+  esac
+done
+
+slot=${0%/*}/build-slot
+[ -x "$slot" ] || exec "$real" "$@"
+exec "$slot" "$real" "$@"
