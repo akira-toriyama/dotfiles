@@ -262,7 +262,7 @@ started on Fable.
 
 | Hook | Pane teammate | In-process teammate |
 |---|---|---|
-| `claude-epic-guard`, on an epic switch or close, or a move into `bin` | asks the human | denies the command |
+| `claude-epic-guard`, on a change of an epic's lane, or a move into `bin` | asks the human | denies the command |
 | `claude-bash-cwd-guard` | checks the call, as it does for the lead | allows the call unchecked |
 | `claude-context-note` | gives its note at the teammate's line, for the teammate's own context | stays silent |
 | `claude-model-note` | shows its line when the teammate starts on Fable | stays silent |

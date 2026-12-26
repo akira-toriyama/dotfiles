@@ -1,13 +1,14 @@
 """Fixture tests for claude-epic-guard.
 
 The PreToolUse guard's contract: stop only the Bash calls that make one of the
-human's board decisions on a board this machine is configured to use —
-`furrow epic activate / deactivate / done`, and a `furrow move / set / add` that
-puts a task into the lane `bin` — and allow every other call (no output, exit
-0). A call is stopped in one of two ways: an ask in the main session, where the
-human answers a dialog, and a deny in a subagent, where nobody can answer and an
-ask would stop the subagent for good (the first claude-board-shard-guard did
-that on 2026-08-19).
+human's board decisions on a board this machine is configured to use — a
+`furrow epic move` or `furrow epic done`, a `furrow epic add` into a lane other
+than the one new epics enter, and a `furrow move / set / add` that puts a task
+into the lane `bin` — and allow every other call (no output, exit 0). A call is
+stopped in one of two ways: an ask in the main session, where the human answers
+a dialog, and a deny in a subagent, where nobody can answer and an ask would
+stop the subagent for good (the first claude-board-shard-guard did that on
+2026-08-19).
 
 A guard that asks about harmless calls gets ignored as a whole, so the allow
 side has the most cases.
@@ -15,8 +16,9 @@ side has the most cases.
 Pinned here:
   1. A decision on the configured board → ask, only at a command position.
      Text in quotes, in a heredoc body or in a comment is not a command; a
-     `$( )` or a backtick span inside double quotes is. A done that opens an
-     epic too (--activate) is named as a close and a switch.
+     `$( )` or a backtick span inside double quotes is. A done or a move that
+     opens an epic too (--activate) is named as both. What a move is called
+     comes from the role the board gives its lane, never from the lane's name.
   2. A subagent (agent_id set) → deny.
   3. Other furrow commands, other lanes, text that only mentions a decision,
      --help, and a selection that only previews → allow.
@@ -27,9 +29,9 @@ Pinned here:
      that furrow call.
   6. Fail-open: broken JSON / empty stdin / no furrow / unreadable config → no
      output, exit 0.
-  7. A close runs scripts/pre-epic-done.sh of each repo of the epic whose clone
-     holds one; its exit 1 denies the close, any other exit goes on to the
-     dialog.
+  7. A close — a done, or a move into a closed lane of the board — runs
+     scripts/pre-epic-done.sh of each repo the epic belongs to whose clone holds
+     one; its exit 1 denies the close, any other exit goes on to the dialog.
   8. A decision outside the sandbox (tool_input.dangerouslyDisableSandbox
      true) → deny: there the sandbox prompt stands in for the dialog.
 
@@ -46,6 +48,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -63,6 +66,19 @@ scopes      = ["/Volumes/workspace/github.com/akira-toriyama"]
 path        = "{OTHER_BOARD}"
 '''
 
+# The epic lanes that have a role, as `furrow board --json` prints them: the
+# recommended names, and a board that renamed every lane.
+RECOMMENDED = {
+    "epic_default_lane": "someday",
+    "epic_active_lane": "active",
+    "epic_closed_lanes": ["achieved", "dropped"],
+}
+RENAMED = {
+    "epic_default_lane": "later",
+    "epic_active_lane": "now",
+    "epic_closed_lanes": ["shipped", "rejected"],
+}
+
 # `furrow board --json` の stub。STUB_LOG に、呼ばれた場所・FURROW_BOARD・引数・
 # FURROW_DIR を残す。
 STUB = """#!/bin/bash
@@ -79,11 +95,31 @@ if [ "$1 $2" = "epic show" ] && [ -n "${STUB_EPIC:-}" ]; then
   exit 0
 fi
 if [ -n "${FURROW_DIR:-}" ]; then
-  printf '{"store":"%s","source":"env"}\\n' "${STUB_DIR_STORE:-$STUB_STORE}"
+  printf '{"store":"%s","source":"env",%s}\\n' \\
+    "${STUB_DIR_STORE:-$STUB_STORE}" "$STUB_LANES"
   exit 0
 fi
-printf '{"store":"%s","source":"user-config"}\\n' "$STUB_STORE"
+printf '{"store":"%s","source":"user-config",%s}\\n' "$STUB_STORE" "$STUB_LANES"
 """
+
+
+# An epic ready to close: its tasks are done, so it takes a slot in no repo, and
+# it still belongs to glyph.
+GLYPH_EPIC = json.dumps(
+    {
+        "id": "e-1",
+        "lane": "active",
+        "repos": ["akira-toriyama/glyph"],
+        "slot_repos": [],
+    }
+)
+
+CLOSE = "epic の close です: "
+CLOSE_SWITCH = "epic の close と active epic の切り替えです: "
+SWITCH = "active epic の切り替えです: "
+MOVE = "epic の lane の移動です: "
+MOVE_SWITCH = "epic の lane の移動と active epic の切り替えです: "
+ADD = "既定でない lane に epic を作る操作です: "
 
 
 class Result:
@@ -122,8 +158,10 @@ def run(
     furrow: bool = True,
     furrow_exit: int = 0,
     dir_store: str | None = None,
+    lanes: Mapping[str, object] = RECOMMENDED,
     epic: str | None = None,
     hooks: dict[str, int] | None = None,
+    hook_reads_stdin: bool = False,
 ) -> Result:
     jq = shutil.which("jq")
     if jq is None:  # pragma: no cover - devShell が供給する
@@ -145,6 +183,7 @@ def run(
             "STUB_STORE": store,
             "STUB_EXIT": str(furrow_exit),
             "STUB_LOG": str(log),
+            "STUB_LANES": json.dumps(lanes)[1:-1],
         }
         if dir_store is not None:
             env["STUB_DIR_STORE"] = dir_store
@@ -157,7 +196,8 @@ def run(
             hook.parent.mkdir(parents=True)
             hook.write_text(
                 f'echo "$PWD|$*|${{FURROW_DIR:-}}" >>"{log}.hooks"\n'
-                f"echo 'hold from {repo}'\nexit {code}\n"
+                + ("cat >/dev/null\n" if hook_reads_stdin else "")
+                + f"echo 'hold from {repo}'\nexit {code}\n"
             )
         if config is None:
             env["FURROW_CONFIG"] = str(Path(tmp) / "nonexistent.toml")
@@ -202,31 +242,36 @@ def bash(
 
 class AsksOnTheConfiguredBoard(unittest.TestCase):
     def test_the_three_commands_ask(self) -> None:
-        for verb in ("activate", "deactivate", "done"):
-            with self.subTest(verb=verb):
-                got = bash(f"furrow epic {verb} e-3vpx")
+        for command in (
+            "furrow epic move e-3vpx active",
+            "furrow epic done e-3vpx",
+            'furrow epic add "an epic" --lane standing',
+        ):
+            with self.subTest(command=command):
+                got = bash(command)
                 self.assertEqual(got.decision, "ask")
                 self.assertEqual(got.proc.returncode, 0)
 
     def test_the_reason_shows_the_command_and_nothing_before_it(self) -> None:
         got = bash(
-            'furrow sync && furrow epic activate e-3vpx --note "epic" && furrow sync'
+            'furrow sync && furrow epic move e-3vpx active --note "epic" && furrow sync'
         )
         self.assertEqual(got.decision, "ask")
-        self.assertIn(': furrow epic activate e-3vpx --note "epic"\n', got.reason)
+        self.assertIn(': furrow epic move e-3vpx active --note "epic"\n', got.reason)
         self.assertNotIn("furrow sync", got.reason)
 
     def test_the_reason_names_the_one_decision_the_command_is(self) -> None:
-        switch, close = "active epic の切り替えです: ", "epic の close です: "
-        for verb, want, other in (
-            ("activate", switch, close),
-            ("deactivate", switch, close),
-            ("done", close, switch),
+        for command, want in (
+            ("furrow epic move e-1 active --json", SWITCH),
+            ("furrow epic move e-1 someday --json", MOVE),
+            ("furrow epic move e-1 dropped --json", CLOSE),
+            ("furrow epic done e-1 --json", CLOSE),
+            ("furrow epic add x --lane standing --json", ADD),
         ):
-            with self.subTest(verb=verb):
-                reason = bash(f"furrow epic {verb} e-1 --json").reason
-                self.assertTrue(reason.startswith(f"{want}furrow epic {verb} e-1"))
-                self.assertNotIn(other, reason)
+            with self.subTest(command=command):
+                self.assertEqual(
+                    bash(command).reason.split("\n")[0], f"{want}{command}"
+                )
 
     def test_a_second_configured_board_asks_too(self) -> None:
         self.assertEqual(
@@ -254,12 +299,98 @@ class AsksOnTheConfiguredBoard(unittest.TestCase):
             "go run ./cmd/furrow epic done e-1",
             "GOTOOLCHAIN=local go run ./cmd/furrow epic done e-1",
             "/etc/profiles/per-user/tommy/bin/furrow epic done e-1",
-            "./furrow epic activate e-1",
+            "./furrow epic move e-1 active",
             "furrow --json epic done e-1",
-            "NO_COLOR=1 furrow epic deactivate e-1",
+            "NO_COLOR=1 furrow epic move e-1 someday",
         ):
             with self.subTest(command=command):
                 self.assertEqual(bash(command).decision, "ask")
+
+
+class EveryLaneOfAnEpicIsTheHumans(unittest.TestCase):
+    """`furrow epic move` into any lane is asked about, and so is an `epic add`
+    into a lane other than the one new epics enter (user decision 2026-12-21,
+    projects t-3ykp). Which lane has which role is the board's to say."""
+
+    def test_a_move_into_any_lane_asks(self) -> None:
+        for lanes, want in (
+            (
+                RECOMMENDED,
+                {
+                    "active": SWITCH,
+                    "shortlist": MOVE,
+                    "someday": MOVE,
+                    "standing": MOVE,
+                    "achieved": CLOSE,
+                    "dropped": CLOSE,
+                },
+            ),
+            (
+                RENAMED,
+                {"now": SWITCH, "later": MOVE, "shipped": CLOSE, "active": MOVE},
+            ),
+        ):
+            for lane, line in want.items():
+                with self.subTest(lane=lane, lanes=lanes):
+                    command = f"furrow epic move e-1 e-2 {lane}"
+                    got = bash(command, lanes=lanes)
+                    self.assertEqual(got.decision, "ask")
+                    self.assertEqual(got.reason.split("\n")[0], line + command)
+
+    def test_a_move_whose_lane_is_not_in_the_text_asks(self) -> None:
+        for command in (
+            'furrow epic move e-1 "$LANE"',
+            "furrow epic move $ARGS",
+            "echo e-1 dropped | xargs furrow epic move",
+        ):
+            with self.subTest(command=command):
+                self.assertTrue(bash(command).reason.startswith(MOVE))
+
+    def test_a_move_that_opens_an_epic_names_both(self) -> None:
+        for command, want in (
+            ("furrow epic move e-1 someday --activate e-2", MOVE_SWITCH),
+            ("furrow epic --activate e-2 move e-1 dropped", CLOSE_SWITCH),
+            ("furrow epic move e-1 active --activate e-2", SWITCH),
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(bash(command).reason.split("\n")[0], want + command)
+
+    def test_an_add_into_the_lane_of_new_epics_passes(self) -> None:
+        for command, lanes in (
+            ('furrow epic add "an epic" --lane someday', RECOMMENDED),
+            ('furrow epic add "an epic" --lane=later', RENAMED),
+            ("furrow epic add x --lane standing --lane someday", RECOMMENDED),
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(bash(command, lanes=lanes).decision)
+
+    def test_an_add_into_another_lane_asks(self) -> None:
+        for command in (
+            'furrow epic add "an epic" --lane shortlist',
+            'furrow epic add --lane=standing "an epic"',
+            'furrow epic add x --goal "a goal" --lane "$LANE"',
+            "furrow --lane standing epic add x",
+            "furrow epic -l a,b add x --lane standing",
+            "furrow epic add x >&2 --lane standing",
+            'ID=$(furrow epic add "$(cat title)" --lane standing --json | jq -r .id)',
+        ):
+            with self.subTest(command=command):
+                got = bash(command)
+                self.assertEqual(got.decision, "ask")
+                self.assertTrue(got.reason.startswith(ADD))
+        self.assertEqual(
+            bash("furrow epic add x --lane someday", lanes=RENAMED).decision, "ask"
+        )
+
+    def test_a_word_that_is_a_value_is_not_the_lane(self) -> None:
+        for command in (
+            'furrow epic add x --goal "--lane standing"',
+            "furrow epic add x --goal --lane",
+            "furrow epic add x --body-file --lane standing",
+            "furrow epic add x -- --lane standing",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(bash(command).decision)
 
 
 class DeniesInASubagent(unittest.TestCase):
@@ -281,8 +412,9 @@ class DeniesOutsideTheSandbox(unittest.TestCase):
 
     def test_every_decision_outside_the_sandbox_is_denied(self) -> None:
         for command in (
-            "furrow epic activate e-1",
-            "furrow epic deactivate e-1",
+            "furrow epic move e-1 active",
+            "furrow epic move e-1 someday",
+            "furrow epic add x --lane standing",
             "furrow epic done e-1",
             "furrow epic done e-1 --activate e-2",
             "furrow move t-1 bin",
@@ -297,7 +429,7 @@ class DeniesOutsideTheSandbox(unittest.TestCase):
     def test_inside_the_sandbox_the_human_is_asked(self) -> None:
         for outside in (False, None, "true", 1):
             with self.subTest(outside=outside):
-                got = bash("furrow epic activate e-1", outside=outside)
+                got = bash("furrow epic move e-1 active", outside=outside)
                 self.assertEqual(got.decision, "ask")
 
     def test_other_calls_outside_the_sandbox_pass(self) -> None:
@@ -318,7 +450,7 @@ class DeniesOutsideTheSandbox(unittest.TestCase):
         got = bash(
             "furrow epic done e-1",
             outside=True,
-            epic='{"repos":["akira-toriyama/glyph"]}',
+            epic=GLYPH_EPIC,
             hooks={"akira-toriyama/glyph": 1},
         )
         self.assertEqual(got.decision, "deny")
@@ -337,9 +469,9 @@ class AllowsEverythingElse(unittest.TestCase):
         for command in (
             "furrow epic ls --json",
             "furrow epic show e-1",
-            'furrow epic add "an epic" -r furrow',
+            'furrow epic add "an epic"',
+            'furrow epic add "an epic" --goal "furrow epic done e-1" -l ux',
             "furrow epic set e-1 --successor e-2",
-            "furrow epic reopen e-1",
             "furrow epic set e-1 --add-dep e-2",
             "furrow epic rm e-1",
             "furrow done t-9cby",
@@ -353,10 +485,12 @@ class AllowsEverythingElse(unittest.TestCase):
     def test_help_is_a_read(self) -> None:
         for command in (
             "furrow epic done --help",
-            "furrow epic activate -h",
+            "furrow epic move -h",
             "furrow epic --help",
             "furrow epic done --help 2>&1 | head -20",
             "furrow epic done e-1 --activate e-2 --help",
+            "furrow epic move --help",
+            "furrow epic add x --lane standing -h",
         ):
             with self.subTest(command=command):
                 self.assert_allowed_without_asking_furrow(command)
@@ -365,13 +499,13 @@ class AllowsEverythingElse(unittest.TestCase):
         for command in (
             "grep -rn 'furrow epic done' docs",
             'git commit -m "the guard asks before furrow epic done runs"',
-            'furrow note t-9cby "next: furrow epic activate e-1 once the human says"',
+            'furrow note t-9cby "next: furrow epic move e-1 active once told"',
             "echo furrow epic done e-1",
             "printf furrow epic done e-1",
             "furrow note t-9cby furrow epic done e-1",
-            "furrow sync; echo furrow epic activate e-1",
+            "furrow sync; echo furrow epic move e-1 active",
             "echo furrow epic --activate e-2 done e-1",
-            'rg -n "furrow epic (activate|deactivate|done)" .',
+            'rg -n "furrow epic (move|done|add)" .',
             "man furrow-epic-done",
         ):
             with self.subTest(command=command):
@@ -380,7 +514,7 @@ class AllowsEverythingElse(unittest.TestCase):
     def test_a_longer_word_is_not_the_command(self) -> None:
         for command in (
             "furrow epic done-ish e-1",
-            "furrow epic activated",
+            "furrow epic moved e-1 active",
             "furrow epics done e-1",
         ):
             with self.subTest(command=command):
@@ -500,7 +634,7 @@ class QuotedTextIsNotACommand(unittest.TestCase):
 
     def test_mentions_inside_quotes(self) -> None:
         for command in (
-            "git commit -m 'asks before `furrow epic activate|deactivate|done` runs'",
+            "git commit -m 'asks before `furrow epic move|done` runs'",
             'furrow note t-9cby "applied; furrow epic done e-1 awaits the human"',
             'echo "(furrow epic done e-1 now)"',
             'echo "a & furrow epic done e-1"',
@@ -513,7 +647,7 @@ class QuotedTextIsNotACommand(unittest.TestCase):
     def test_a_heredoc_body_is_data(self) -> None:
         for command in (
             "git commit -F - <<'EOF'\nsubject\n\nfurrow epic done e-1 is gated\nEOF",
-            "furrow note t-1 -F - <<EOF\nfurrow epic activate e-1\nEOF\nfurrow sync",
+            "furrow note t-1 -F - <<EOF\nfurrow epic move e-1 active\nEOF\nfurrow sync",
             "cat > msg <<-MSG\n\tfurrow epic done e-1\n\tMSG\ngit commit -F msg",
         ):
             with self.subTest(command=command):
@@ -567,7 +701,7 @@ class CommandPositionsSurviveTheMasking(unittest.TestCase):
             "furrow \\\n  epic \\\n  done e-1",
             "for e in e-1 e-2; do furrow epic done $e; done",
             "if furrow epic done e-1; then echo ok; fi",
-            "furrow sync && ! furrow epic deactivate e-1",
+            "furrow sync && ! furrow epic move e-1 someday",
             "step furrow epic done e-1",
             "xargs furrow epic done < ids.txt",
             "sudo env furrow epic done e-1",
@@ -578,21 +712,21 @@ class CommandPositionsSurviveTheMasking(unittest.TestCase):
 
 class TheReasonNamesWhatRuns(unittest.TestCase):
     def test_the_decision_comes_from_the_verb_not_from_an_argument(self) -> None:
-        got = bash('furrow epic activate e-2 --note "after epic done of e-1"')
+        got = bash('furrow epic move e-2 active --note "after epic done of e-1"')
         self.assertTrue(
             got.reason.startswith(
-                "active epic の切り替えです: furrow epic activate e-2"
+                "active epic の切り替えです: furrow epic move e-2 active"
             )
         )
         self.assertNotIn("close", got.reason.split("\n")[0].split(": ")[0])
 
     def test_every_gated_command_of_the_call_is_listed(self) -> None:
-        got = bash("furrow epic done e-1 && furrow epic activate e-2 --note next")
+        got = bash("furrow epic done e-1 && furrow epic move e-2 active --note next")
         self.assertEqual(
             got.reason.split("\n")[:2],
             [
                 "epic の close です: furrow epic done e-1",
-                "active epic の切り替えです: furrow epic activate e-2 --note next",
+                "active epic の切り替えです: furrow epic move e-2 active --note next",
             ],
         )
 
@@ -606,11 +740,6 @@ class TheReasonNamesWhatRuns(unittest.TestCase):
         got = bash("furrow epic done e-1; furrow epic done e-2", agent="a1")
         self.assertEqual(got.decision, "deny")
         self.assertIn("furrow epic done e-1 / furrow epic done e-2", got.reason)
-
-
-CLOSE = "epic の close です: "
-CLOSE_SWITCH = "epic の close と active epic の切り替えです: "
-SWITCH = "active epic の切り替えです: "
 
 
 class ACloseThatOpensAnEpicNamesBoth(unittest.TestCase):
@@ -650,8 +779,8 @@ class ACloseThatOpensAnEpicNamesBoth(unittest.TestCase):
             ("furrow epic --activate e-2 done e-1", CLOSE_SWITCH),
             ("furrow --activate e-2 epic done e-1", CLOSE_SWITCH),
             ('furrow epic --note "x y" --activate e-2 done e-1', CLOSE_SWITCH),
-            ("furrow epic --note next activate e-2", SWITCH),
-            ('furrow --note "user: next" epic activate e-2', SWITCH),
+            ("furrow epic --note next move e-2 active", SWITCH),
+            ('furrow --note "user: next" epic move e-2 active', SWITCH),
         ):
             with self.subTest(command=command):
                 self.assert_named(command, want)
@@ -813,7 +942,7 @@ class TheLexerDoesNotInventCalls(unittest.TestCase):
 
 class TheDialogShowsTheCommandAsWritten(unittest.TestCase):
     def test_wide_spaces_inside_an_argument_survive(self) -> None:
-        got = bash('furrow epic activate e-1 --note "a　b"')
+        got = bash('furrow epic move e-1 active --note "a　b"')
         self.assertIn('--note "a　b"', got.reason)
 
     def test_text_before_the_command_does_not_shift_the_span(self) -> None:
@@ -927,7 +1056,9 @@ class RoundThree(unittest.TestCase):
         )
 
     def test_a_call_inside_and_a_call_outside_a_substitution(self) -> None:
-        got = self.assert_asks('X="$(furrow epic done e-1)" furrow epic activate e-2')
+        got = self.assert_asks(
+            'X="$(furrow epic done e-1)" furrow epic move e-2 active'
+        )
         self.assertEqual(
             [line.split(": ")[0] for line in got.reason.split("\n")[:2]],
             ["active epic の切り替えです", "epic の close です"],
@@ -990,10 +1121,10 @@ class WhereACallRuns(unittest.TestCase):
 
     def test_a_cd_that_needs_the_shell_leaves_the_place_unknown(self) -> None:
         for command in (
-            'cd "$(mktemp -d)" && furrow init && furrow epic activate e-1',
-            'tmp=$(mktemp -d); cd "$tmp" && furrow epic activate e-1',
+            'cd "$(mktemp -d)" && furrow init && furrow epic move e-1 active',
+            'tmp=$(mktemp -d); cd "$tmp" && furrow epic move e-1 active',
             "cd $E/a && furrow epic done $EID >/dev/null",
-            'cd "$S/work"\nfurrow epic deactivate "$C"',
+            'cd "$S/work"\nfurrow epic move "$C" someday',
             "cd - && furrow epic done e-1",
             "pushd && furrow epic done e-1",
             "popd; furrow epic done e-1",
@@ -1018,7 +1149,8 @@ class WhereACallRuns(unittest.TestCase):
         with tempfile.TemporaryDirectory() as base:
             new = f"{base}/drill/board"
             got = bash(
-                f"mkdir -p {new} && cd {new} && furrow init && furrow epic activate e-1"
+                f"mkdir -p {new} && cd {new} && furrow init"
+                " && furrow epic move e-1 active"
             )
             self.assertEqual(self.where_asked(got), [os.path.realpath(base)])
 
@@ -1061,7 +1193,7 @@ class WhereACallRuns(unittest.TestCase):
             got = bash(
                 f'S={where}; cd "$S" || exit 1\n'
                 'case "$Q" in "$S"/*|/private"$S"/*) ;; *) echo ABORT; exit 1;; esac\n'
-                'furrow epic activate "$A" >/dev/null 2>&1',
+                'furrow epic move "$A" active >/dev/null 2>&1',
                 cwd=hook,
             )
             self.assertEqual(self.where_asked(got), [os.path.realpath(where)])
@@ -1091,7 +1223,7 @@ class WhereACallRuns(unittest.TestCase):
         ):
             for command in (
                 f"(cd {away} && ls) && furrow epic done e-1",
-                f"( cd {away} && true ); furrow epic activate e-1",
+                f"( cd {away} && true ); furrow epic move e-1 active",
                 f"pushd {away} && popd && furrow epic done e-1",
                 f"pushd {away} >/dev/null; ls; popd >/dev/null; furrow epic done e-1",
             ):
@@ -1434,6 +1566,8 @@ class AsksBeforeAMoveIntoBin(unittest.TestCase):
             "furrow move t-1 t-2 t-3 bin",
             "furrow move t-1 bin --json",
             "furrow move t-1 'bin'",
+            "furrow set t-1 --start +1d --lane bin",
+            'furrow add "an idea" --start 2026-12-30 --lane bin',
             'furrow move t-1 "bin"',
             "furrow move -- t-1 bin",
             'furrow move t-1 bin --note "rejected on 2026-12-02"',
@@ -1668,7 +1802,7 @@ class BinRoundOne(unittest.TestCase):
         (declared in the header)."""
         for command in (
             f"go -C {CHECKOUT} run ./cmd/furrow epic done e-1",
-            "env -C ../furrow/ go run ./cmd/furrow epic activate e-1",
+            "env -C ../furrow/ go run ./cmd/furrow epic move e-1 active",
             f"go -C {CHECKOUT} run ./cmd/furrow move t-1 bin",
         ):
             with self.subTest(command=command):
@@ -1708,6 +1842,8 @@ class BinRoundTwo(unittest.TestCase):
             "furrow -h move t-1 bin",
             "furrow set t-1 --lane bin --note",
             "furrow add x --lane bin --batch",
+            "furrow set t-1 --start --lane bin",
+            "furrow add --start +1d --lane bin",
         ):
             with self.subTest(command=command):
                 self.assertIsNone(bash(command).decision)
@@ -1753,12 +1889,9 @@ class FailsOpen(unittest.TestCase):
         self.assertEqual(run(payload).decision, "ask")
 
 
-GLYPH_EPIC = json.dumps({"id": "e-1", "repos": ["akira-toriyama/glyph"]})
-
-
 class ARepoOfTheEpicMayHoldTheClose(unittest.TestCase):
-    """A close runs scripts/pre-epic-done.sh of each repo of the epic whose
-    clone holds one (projects t-58cx); its exit 1 denies the close."""
+    """A close runs scripts/pre-epic-done.sh of each repo the epic belongs to
+    whose clone holds one (projects t-58cx); its exit 1 denies the close."""
 
     def test_exit_1_denies_the_close_with_the_script_output(self) -> None:
         got = bash(
@@ -1806,14 +1939,77 @@ class ARepoOfTheEpicMayHoldTheClose(unittest.TestCase):
     def test_a_repo_outside_the_epic_is_not_asked(self) -> None:
         got = bash(
             "furrow epic done e-1",
-            epic=json.dumps({"id": "e-1", "repos": ["akira-toriyama/furrow"]}),
+            epic=json.dumps(
+                json.loads(GLYPH_EPIC) | {"repos": ["akira-toriyama/furrow"]}
+            ),
             hooks={"akira-toriyama/glyph": 1},
         )
         self.assertEqual(got.decision, "ask")
         self.assertEqual(got.hooks, [])
 
-    def test_a_switch_or_a_move_into_bin_runs_no_script(self) -> None:
-        for command in ("furrow epic activate e-1", "furrow move t-1 bin"):
+    def test_a_move_into_a_closed_lane_is_a_close(self) -> None:
+        for command, ids in (
+            ("furrow epic move e-1 dropped", ["e-1"]),
+            ("furrow epic move e-1 e-2 achieved --note why", ["e-1", "e-2"]),
+            ("furrow epic move --activate e-9 e-1 'dropped'", ["e-1"]),
+            ("furrow epic --note why move -- e-1 dropped", ["e-1"]),
+        ):
+            with self.subTest(command=command):
+                got = bash(command, epic=GLYPH_EPIC, hooks={"akira-toriyama/glyph": 1})
+                self.assertEqual(got.decision, "deny")
+                self.assertEqual([h.split("|")[1] for h in got.hooks], ids)
+                for id in ids:
+                    self.assertIn(f"akira-toriyama/glyph ({id}):", got.reason)
+
+    def test_the_board_says_which_lanes_are_closed(self) -> None:
+        """A lane means what `furrow board --json` gives it, never its name."""
+        for lane, lanes, want in (
+            ("shipped", RENAMED, "deny"),
+            ("rejected", RENAMED, "deny"),
+            ("dropped", RENAMED, "ask"),
+            ("shipped", RECOMMENDED, "ask"),
+        ):
+            with self.subTest(lane=lane, closed=lanes["epic_closed_lanes"]):
+                got = bash(
+                    f"furrow epic move e-1 {lane}",
+                    lanes=lanes,
+                    epic=GLYPH_EPIC,
+                    hooks={"akira-toriyama/glyph": 1},
+                )
+                self.assertEqual(got.decision, want)
+                self.assertEqual(len(got.hooks), 1 if want == "deny" else 0)
+
+    def test_an_epic_that_is_closed_already_runs_no_script(self) -> None:
+        """Renaming a closed lane moves every epic in it to the new name."""
+        for command in ("furrow epic move e-1 e-2 achieved", "furrow epic done e-1"):
+            with self.subTest(command=command):
+                got = bash(
+                    command,
+                    epic=json.dumps(json.loads(GLYPH_EPIC) | {"lane": "dropped"}),
+                    hooks={"akira-toriyama/glyph": 1},
+                )
+                self.assertEqual(got.decision, "ask")
+                self.assertEqual(got.hooks, [])
+
+    def test_a_script_that_reads_stdin_leaves_the_other_repos_theirs(self) -> None:
+        repos = ["akira-toriyama/furrow", "akira-toriyama/glyph"]
+        got = bash(
+            "furrow epic move e-1 e-2 dropped",
+            epic=json.dumps(json.loads(GLYPH_EPIC) | {"repos": repos}),
+            hooks=dict.fromkeys(repos, 1),
+            hook_reads_stdin=True,
+        )
+        self.assertEqual(
+            [h.split("|")[1] for h in got.hooks], ["e-1", "e-1", "e-2", "e-2"]
+        )
+
+    def test_a_call_that_closes_nothing_runs_no_script(self) -> None:
+        for command in (
+            "furrow epic move e-1 active",
+            "furrow epic move e-1 someday",
+            "furrow epic add x --lane standing",
+            "furrow move t-1 bin",
+        ):
             with self.subTest(command=command):
                 got = bash(command, epic=GLYPH_EPIC, hooks={"akira-toriyama/glyph": 1})
                 self.assertEqual(got.decision, "ask")
