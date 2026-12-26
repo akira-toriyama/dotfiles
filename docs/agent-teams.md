@@ -348,11 +348,11 @@ work.
   main checkout runs when the call holds no git, and git runs in a checkout of another repo (measured on 2.1.357,
   2026-12-23).
 - After `EnterWorktree`, Claude Code also refuses an Edit or a Write of a file in the main checkout of the same
-  repo: `This session is isolated in the worktree <path>` (Edit measured in a teammate on 2.1.353, 2026-12-20;
-  Write in a session without a team on 2.1.358, 2026-12-26). An Edit of a task body in the checkout of `projects`
+  repo: `This session is isolated in the worktree <path>` (measured in a teammate: Edit on 2.1.353, 2026-12-20;
+  Write on 2.1.358, 2026-12-26). An Edit of a task body in the checkout of `projects`
   runs from a worktree of another repo (measured in a teammate on 2.1.358, 2026-12-25).
-- After `EnterWorktree`, a Bash command inside the sandbox cannot write to the main checkout or to a checkout of
-  another repo: `operation not permitted` (measured in a session without a team on 2.1.358, 2026-12-26). The
+- After `EnterWorktree`, a Bash command inside the sandbox cannot write to the working tree of the main checkout
+  or of a checkout of another repo: `operation not permitted` (measured in a teammate on 2.1.358, 2026-12-26). The
   board's `.furrow` stays writable ([Writing to the board from a worktree](#writing-to-the-board-from-a-worktree)).
   Not measured: the same write outside the sandbox.
 - `ExitWorktree` with `action: "remove"` deletes the worktree and the branch `worktree-<topic>`. A branch made
