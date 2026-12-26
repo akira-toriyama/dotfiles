@@ -285,8 +285,9 @@ that started in one repo cannot leave that repo: `EnterWorktree` with a `name` u
 shell is in, and `cd` moves the shell only within the session's working directories.
 
 The choice gives up two protections. The Bash sandbox lets a command write under the start directory, so the
-lead and its teammates can write to every repo there (measured 2026-12-17). `claude-fanout-cwd-guard` allows
-every Agent call of such a lead ([What this repo's hooks do](#what-this-repos-hooks-do)).
+lead, and a teammate that has not entered a worktree, can write to every repo there (measured 2026-12-17).
+`claude-fanout-cwd-guard` allows every Agent call of such a lead
+([What this repo's hooks do](#what-this-repos-hooks-do)).
 
 | Session started in | Before `EnterWorktree` | Result |
 |---|---|---|
@@ -346,6 +347,14 @@ work.
   worktree of the same repo, by `git -C <path>` or after a `cd`, inside the sandbox and outside it. A `cd` to the
   main checkout runs when the call holds no git, and git runs in a checkout of another repo (measured on 2.1.357,
   2026-12-23).
+- After `EnterWorktree`, Claude Code also refuses an Edit or a Write of a file in the main checkout of the same
+  repo: `This session is isolated in the worktree <path>` (Edit measured in a teammate on 2.1.353, 2026-12-20;
+  Write in a session without a team on 2.1.358, 2026-12-26). An Edit of a task body in the checkout of `projects`
+  runs from a worktree of another repo (measured in a teammate on 2.1.358, 2026-12-25).
+- After `EnterWorktree`, a Bash command inside the sandbox cannot write to the main checkout or to a checkout of
+  another repo: `operation not permitted` (measured in a session without a team on 2.1.358, 2026-12-26). The
+  board's `.furrow` stays writable ([Writing to the board from a worktree](#writing-to-the-board-from-a-worktree)).
+  Not measured: the same write outside the sandbox.
 - `ExitWorktree` with `action: "remove"` deletes the worktree and the branch `worktree-<topic>`. A branch made
   with `git switch -c` stays. When the worktree has commits, the call needs `discard_changes: true` (measured).
   That flag also drops uncommitted files, according to the tool's own description.
