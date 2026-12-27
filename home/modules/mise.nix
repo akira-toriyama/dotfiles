@@ -47,5 +47,11 @@
       # （起動時/定期に自己更新して最新に張り付く）。実体は
       # chezmoi/run_onchange_after_install-claude-code.sh、~/.local/bin/claude に入る。
     };
+    # mise exports GOROOT for its own go unless told not to. Every child process
+    # inherits it, `nix develop` included, and there it points the go of a repo's
+    # devShell at the wrong tree: as soon as the two versions differ, each compile
+    # stops with `compile: version "go1.27.5" does not match go tool version
+    # "go1.26.12"` (projects t-5jgg). A go finds its own GOROOT without the variable.
+    globalConfig.settings.go.set_goroot = false;
   };
 }

@@ -72,11 +72,12 @@ let
   # clone 不在ガード（下記）を glyph だけに足して残り 5 本が取り残される事故が起きている
   # ——共通の性質は共通の場所に置く。
   #
-  # ・build go は PATH の go（＝mise 管理の toolchain。方針「言語は mise」）。
-  #   継承した GOROOT を env -u で打ち消し go に自己解決させる — mise は GOROOT を
-  #   export するので、これが無いと別 version の go(例 nix go)を使ったとき
-  #   「compile version が go tool version と不一致」で build が死ぬ。go 不在の
-  #   context でのみ ${pkgs.go} に fallback（GOROOT 打ち消しは fallback でも有効）。
+  # ・build go は PATH の go（＝mise 管理の toolchain。方針「言語は mise」）。go 不在の
+  #   context でのみ ${pkgs.go} に fallback。
+  # ・`env -u GOROOT`: a GOROOT from a go of another version stops the build with
+  #   `compile: version … does not match go tool version …`. mise exports none
+  #   (mise.nix), but the wrapper cannot choose its caller: a session or an app that was
+  #   started with one still hands it down.
   # ・GOTOOLCHAIN は primary=local（mise go は "latest" 宣言なので floor を満たす前提。
   #   無断 toolchain DL をしない＝決定的）、fallback=auto（nixpkgs の go は pin が
   #   古くなり得て、go.mod floor 未満だと local ではハードエラー。switch 直後〜
@@ -426,11 +427,7 @@ in
     # furrow: 開発中の source を常に最新ビルドして PATH のどこからでも叩くラッパ。
     # brew/go install のスナップショットは stale 化するので、呼ぶたびに source が
     # 変わっていれば incremental build（~/.cache に出力）して exec する。
-    # ・build go は PATH の go（＝mise 管理の toolchain。方針「言語は mise」）。
-    #   継承した GOROOT を env -u で打ち消し go に自己解決させる — mise は GOROOT を
-    #   export するので、これが無いと別 version の go(例 nix go)を使ったとき
-    #   「compile version が go tool version と不一致」で build が死ぬ。go 不在の
-    #   context でのみ ${pkgs.go} に fallback（GOROOT 打ち消しは fallback でも有効）。
+    # ・Which go builds it, and why GOROOT is dropped: the comment on sourceBuiltCLI above.
     # ・GOTOOLCHAIN は primary=local（mise go は "latest" 宣言なので floor を満たす前提。
     #   無断 toolchain DL をしない＝決定的）、fallback=auto（nixpkgs の go は pin が
     #   古くなり得て、go.mod floor 未満だと local ではハードエラー。switch 直後〜
