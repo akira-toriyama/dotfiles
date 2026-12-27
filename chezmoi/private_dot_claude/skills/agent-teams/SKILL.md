@@ -90,6 +90,9 @@ exit 1 は、teammate の様子を読めなかったか、`--wait` の間に使�
 
 ## lead: teammate が返してきたら
 
+「CI 待ち、期限 HH:MM」という返答は、完了ではない。teammate は、背景で動かした待ちが終わると、自分で起きて続ける。止めずに、
+次の返答を待つ。待っている間に送った伝言は、すぐに届く。
+
 1. 返ってきた結果を、task の本文と `origin` で確かめる。`furrow sync && claude-task-check <id>` を、サンドボックスの外で
    実行する。pull request とその merge commit が入った branch、残った worktree と branch、本文の結果と見つけたものの
    行番号、`バグ:` の行、この task を待っていて今始められる task が出る。この command は判断をしないので、本文のその行は
@@ -202,7 +205,7 @@ jq -r '.cachedUsageUtilization | "\((now - .fetchedAtMs / 1000) / 60 | floor) mi
 3. `gh pr diff <番号>` と、変わったファイルを読む。task の本文の done の条件と照らして review する。
 4. `prq` の `annotations` が示すコマンドで、review の印を付ける。直すところがあれば、印を付けた後に commit して push
    する。
-5. `cifail wait --pr <番号>` で 1 回待ち、次の節に進む。
+5. `cifail wait --pr <番号>` で CI を待ち（待ち方は CLAUDE.md の 3 節）、次の節に進む。
 
 ### pull request の CI を待った後
 

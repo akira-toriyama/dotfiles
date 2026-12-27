@@ -435,6 +435,17 @@ A message sent with `SendMessage` to a teammate at work arrives after the teamma
 ends.` A decision that changed during the turn still reached a teammate through the task body, because the body
 told the teammate to read it again before the step that depended on the decision (measured).
 
+A teammate that ends its turn while a Bash command it started with `run_in_background` still runs can be
+reached, and continues by itself when the command ends. Measured on 2.1.358 on 2026-12-27, with one pane
+teammate that waited for a 23-minute CI run and had replied `CI 待ち、期限 14:43`:
+
+- A message from the lead arrived 14 seconds after it was sent. The teammate answered it and ended its turn
+  again, and the command kept running.
+- The end of the command started the teammate's next turn at once, 29 seconds after the CI run had finished.
+  The teammate read the verdict and went on with its task.
+- The command was one `cifail wait --max-block 40m --timeout 40m`, and it ran for 23 minutes. The 10-minute
+  limit of a Bash call in the foreground did not stop it.
+
 ## What reaches the lead
 
 When a teammate finishes its turn, the lead gets an idle notification that holds the teammate's whole last
