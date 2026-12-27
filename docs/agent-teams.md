@@ -748,7 +748,10 @@ rest of this subsection was measured on 2.1.357 and Rex 1.0.1, on 2026-12-23 unl
   next lead unchanged (2026-12-24).
 - **Rex knows when the next lead works.** Claude Code reports its state to the terminal, and
   `rex block call -b <pane> program_status` prints it. A new pane has no record at first, and `working` came after
-  about 1 second. `owner.pid` in the lead's own record is the process id in the name of its tmux server.
+  about 1 second. `claude-lead-handover` takes the lead's process id, which is in the name of its tmux server, from
+  `rex block call -b <pane> process`. Not every lead has a record in `program_status`: Claude Code asks the terminal
+  once, at its start, whether it takes reports, and without an answer it reports nothing until it exits (measured
+  on 2.1.358 and Rex 1.0.1, 2026-12-27).
 - **The Bash sandbox blocks the socket of Rex** with `operation not permitted`, so the lead runs the command outside
   it. A command that the human types after `!` runs
   [outside the sandbox](https://code.claude.com/docs/en/interactive-mode#shell-mode-with-prefix) in most sessions.
