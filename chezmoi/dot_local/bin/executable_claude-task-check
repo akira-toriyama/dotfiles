@@ -152,7 +152,7 @@ def advice_on(name: str, status: int, code: str, why: str) -> str:
     gh = name == "gh"
     if code == "auth" or (gh and (status == 4 or "(HTTP 401)" in why)):
         return LOGIN
-    if code == "network" or (gh and GH_OFFLINE.match(why)):
+    if code in ("network", "timeout") or (gh and GH_OFFLINE.match(why)):
         return NETWORK
     return ""
 

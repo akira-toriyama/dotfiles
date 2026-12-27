@@ -513,6 +513,7 @@ class Unreadable(Fixture):
             (MERGED, 1, refused, [network]),
             (MERGED, 1, "error connecting to api.github.com", [network]),
             (OPENED + OPENED.replace("545", "546"), 4, ERROR, [network]),
+            (OPENED, 4, '{"error":{"code":"timeout","message":"No"}}', [network]),
             (MERGED, 1, "gh: Something went wrong (HTTP 502)", []),
             (OPENED, 3, '{"error":{"code":"saml_blocked","message":"No"}}', []),
         ]
