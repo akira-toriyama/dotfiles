@@ -371,6 +371,7 @@ ghq-get-mine                                                   # bulk-clone one'
 | `darwin-rebuild switch` fails on something PATH-related | sudo does not inherit PATH → **call it with the full path** `sudo /run/current-system/sw/bin/darwin-rebuild ...` |
 | PATH looks broken in the parent shell after a switch | a false positive from inheriting `__NIX_DARWIN_SET_ENVIRONMENT_DONE=1` → **a new terminal** or `env -i HOME=$HOME /bin/zsh -l -c '...'` |
 | `chezmoi apply` stops at a prompt | the MM state → `--force` to prefer source, or re-add to prefer live |
+| `chezmoi` warns `skipped azooKey's settings` | macOS 27 denies the terminal access to azooKey's data, and `.chezmoiignore` leaves azooKey out so that the rest still applies → allow it in System Settings → Privacy & Security → Files & Folders, then run `chezmoi apply` again. In Rex the app to allow is `Rex Server`, not Rex (measured 2026-12-27, macOS 27.3.1, Rex 1.0.1) |
 | a cask fails in CI | typo in the cask name / discontinued / macOS requirement mismatch → check with `brew info --cask <name>` |
 | `system.defaults` does not reach an app | TCC/sandbox-protected areas (Mail/Safari/Calendar, etc.) are not applied even when switch succeeds; do not chase it |
 
