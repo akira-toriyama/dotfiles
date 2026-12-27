@@ -104,10 +104,9 @@ Add `homebrew.taps = [ "owner/repo" ]` as well. Existing example: `openclaw/tap`
 
 If `brew bundle` fails with `No available formula with the name "<owner>/<tap>/<name>"` and that tap is not the one
 you declared, upstream has moved the formula there: replace both the tap and the formula name in `homebrew.nix`.
-Until then, `brew bundle` installs nothing on a machine that has the formula, because it checks the installed
-formulae for upgrades before it installs anything. A machine without the formula gets everything else. After the
-replacement, `brew bundle` passes and keeps the installed version; `brew upgrade <name>` moves it to the new tap.
-(Homebrew 6.0.13, measured on 2026-12-23 when `peekaboo` moved from `steipete/tap`.)
+Until then only that formula fails, and `brew bundle` installs the rest. After the replacement, `brew bundle`
+reinstalls the formula from the new tap, which also takes it to the version there.
+(Homebrew 7.0.15, measured on 2026-12-27 with `peekaboo`, which moved from `steipete/tap`.)
 
 </details>
 
