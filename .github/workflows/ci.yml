@@ -211,27 +211,38 @@ jobs:
   #   の検証を痩せさせる。速度は「頻度を下げる」(per-PR から外す) で稼ぐ。
   # ★ build(.#default) と switch(.#ci) は別 attr(username/masApps が違う)なので両方要る。
 
-  # PR が flake 入力・nix モジュールを触ったかの判定。checkout 不要 (PR files API)。
-  # push/schedule では skip され、darwin ジョブ側の `!cancelled() && (非PR || hit)`
-  # 条件が従来どおり無条件実行に解決する。
+  # Decides whether the PR touches a flake input or a nix module. Skipped on
+  # push/schedule, where the darwin jobs' `!cancelled() && (not a PR || hit)` lets
+  # them run unconditionally.
+  #
+  # Reads the diff from git, not from the REST API: ci-gate needs this job, and an
+  # exhausted API limit of the Actions token turned it red whatever the PR changed
+  # (2026-12-27, #585).
   flake-changes:
     name: detect flake-affecting changes
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    permissions:
-      pull-requests: read
     outputs:
       hit: ${{ steps.diff.outputs.hit }}
     steps:
-      - name: Check changed files via PR files API
+      - uses: actions/checkout@v7
+        with:
+          # The merge commit GitHub made for this event, and its two parents.
+          fetch-depth: 2
+          # CI-only, never pushes — drop the persisted checkout token. t-yaxa
+          persist-credentials: false
+
+      # HEAD^1 is the tip of main that the merge commit was made from, so the diff is
+      # what the PR changes on main. A re-run checks out the same merge commit, so it
+      # answers the same after main has moved; a freshly fetched main would not.
+      #
+      # --no-renames lists both sides of a rename: moving a file out of system/ is a
+      # hit. core.quotePath=false keeps the quotes off a non-ASCII path, which the
+      # anchored pattern would miss. A failed git diff fails the step (`bash -e`).
+      - name: Check changed files via git diff
         id: diff
-        # zizmor template-injection 対策: 参照はすべて env 経由 (#193 と同方針)
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
         run: |
-          files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename')
+          files=$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)
           hit=false
           if printf '%s\n' "$files" | grep -qE '^(flake\.(nix|lock)$|system/|home/|\.github/workflows/ci\.yml$)'; then
             hit=true
