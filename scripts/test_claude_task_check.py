@@ -7,7 +7,9 @@ What is pinned:
      checks, whether or not the repo requires it
   3. a task that stopped: its worktree and branch are found by the process that
      holds the lock, by the name and by the body, and another task's are not
-  4. the body: the lines of the sections, and only the lines that start with `バグ:`
+  4. the body: the text of the sections that a teammate reports or hands over in,
+     the newest first when there is no room for all, a command that prints what was
+     left out, and only the lines that start with `バグ:`
   5. the tasks that can start: only those with no open dep left
   6. what cannot be read is `unreadable` with exit 1, never `none`, and the rest
      is still printed. A missing login of gh, no network and the Bash sandbox are
@@ -465,7 +467,14 @@ class Body(Fixture):
         rows = self.rows(self.run_tool())
         self.assertEqual(
             rows["body"][1:],
-            ["7-13  見つけたもの（実装役）", "15-18  結果", "19-20  結果の続き"],
+            [
+                "7-13  見つけたもの（実装役）",
+                *[f"  {line}" for line in lines[7:13]],
+                "15-18  結果",
+                *[f"  {line}" for line in lines[15:18]],
+                "19-20  結果の続き",
+                "  more",
+            ],
         )
         self.assertEqual(rows["bug"][0], "8  バグ（sill、直した）: the first")
         self.assertEqual(rows["bug"][1], f"13  {('**バグ:** ' + long)[:140]}…")
@@ -473,6 +482,71 @@ class Body(Fixture):
             rows["bug"][2:],
             ["17  `バグ:` in a code span", "18  **バグ**: in a numbered list"],
         )
+
+    def test_which_headings_count(self) -> None:
+        # From the bodies on the board, where each teammate words them differently.
+        wanted = [
+            "結果（t-ab12-impl、2026-12-27）",
+            "2 人目の review の結果",
+            "review（t-ab12-review、2026-12-27）",
+            "2 人目の review（t-ab12-review2、2026-12-27）",
+            "review 1 回目（t-ab12-review、2026-12-27）",
+            "review の記録（t-ab12-review、2026-12-27）",
+            "review 役へ（t-ab12-impl、2026-12-27）",
+            "次の review 役に渡すこと",
+            "`t-ab12-review2` へ",
+            "引き継ぎ（実装役 → review 役、2026-12-27）",
+            "引き継ぎ（t-ab12-impl → lead → review 役、2026-12-27）",
+            "追記（t-ab12-impl、2026-12-27）: review 待ち",
+        ]
+        others = [
+            "計画",
+            "lead から review 役へ（2026-12-27）",
+            "review 役へ（lead、2026-12-27）",
+            "review に渡す範囲（lead、2026-12-27）",
+            "lead の追記（[[t-cd34]] の「見つけたもの」から）",
+            "途中の記録（t-ab12-impl、2026-12-27）",
+        ]
+        titles = wanted + others
+        self.task("".join(f"## {title}\ntext\n" for title in titles))
+        rows = self.rows(self.run_tool())["body"][1:]
+        self.assertEqual(rows[1::2], ["  text"] * len(wanted))
+        self.assertEqual([row.partition("  ")[2] for row in rows[::2]], wanted)
+
+    def test_a_section_inside_another_one_is_printed_once(self) -> None:
+        self.task("## 結果\n\n### review 役へ\n\ntext\n\n## 計画\n")
+        self.assertEqual(
+            self.rows(self.run_tool())["body"][1:],
+            ["1-5  結果", "  ### review 役へ", "  text"],
+        )
+
+    def test_the_newest_sections_get_the_room_first(self) -> None:
+        line = "あ" * 1000
+        body = ["## 結果", *[line] * 3, "", "## 見つけたもの", line, "b", line]
+        body += ["## 引き継ぎ", *[line] * 4]
+        self.task("\n".join(body) + "\n")
+        path = self.root / "projects" / ".furrow" / "bodies" / "t-ab12.md"
+        path.parent.mkdir(parents=True)
+        path.write_text("\n".join(body) + "\n", encoding="utf-8")
+        rows = self.rows(self.run_tool())["body"]
+        self.assertEqual(
+            rows[1:-1],
+            [
+                "1-4  結果",
+                "  … 2-4 not shown",
+                "6-9  見つけたもの",
+                f"  {line}",
+                "  b",
+                "  … 9-9 not shown",
+                "10-14  引き継ぎ",
+                *[f"  {line}"] * 4,
+            ],
+        )
+        _, _, command = rows[-1].partition("the rest: ")
+        rest = subprocess.run(
+            ["sh", "-c", command], capture_output=True, encoding="utf-8", check=True
+        )
+        self.assertEqual(rest.stdout.splitlines(), [line] * 4)
 
 
 class Next(Fixture):
@@ -497,7 +571,7 @@ class Unreadable(Fixture):
         rows = self.rows(p, 1)
         self.assertEqual(rows["pr"], [f"{PULL}  unreadable"])
         self.assertEqual(rows["branch"], ["unreadable in part"])
-        self.assertEqual(rows["body"][1:], ["2-3  結果"])
+        self.assertEqual(rows["body"][1:], ["2-3  結果", "  text"])
         self.assertEqual(rows["next"], ["none"])
         self.assertIn(f"{PULL}: prq failed: no route to the host\n", p.stderr)
 
