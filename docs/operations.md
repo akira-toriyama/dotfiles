@@ -11,6 +11,9 @@
 ### Scenario
 `~/.config/chord/config.toml` or `~/.config/wand/config.toml` was edited directly, or changed by hand to match the latest behavior of the upstream (chord / wand, etc.). Feed that state into the dotfiles repository.
 
+Work in a worktree on a feature branch. A plain `chezmoi` reads the main checkout
+([`home/modules/chezmoi.nix`](../home/modules/chezmoi.nix)), so every command before the merge needs `--source "$PWD"`.
+
 The managed files under dot_config are now unified to **all plain (no `.tmpl`)**. No template variable appears in what is checked, so they can be safely re-added with `chezmoi re-add`.
 
 ### Procedure
@@ -18,41 +21,32 @@ The managed files under dot_config are now unified to **all plain (no `.tmpl`)**
 ```sh
 # ── ① Edit ~/.config (the live file = the target, edited directly)
 
-# ② Check for drift
-chezmoi status      # MM on a line = both source and target changed
-chezmoi diff        # what differs
+# ② In the worktree, see what differs between its source and live
+chezmoi --source "$PWD" diff ~/.config/chord/config.toml
 
-# ③ Re-add live into source (live ──▶ source)
-chezmoi re-add ~/.config/chord/config.toml
+# ③ Re-add live into the source of the worktree (live ──▶ source)
+chezmoi --source "$PWD" re-add ~/.config/chord/config.toml
 # e.g. ~/.config/wand/config.toml, ~/.config/facet/config.toml and ~/.config/halo/config.toml likewise
 #   Note: once you edit the live file, re-add always comes first. Applying first overwrites
 #     the live file from the stale source and the edit is lost.
 
-# ④ Reflect source ──▶ live (= apply). Even when the bodies match, the run_onchange
-#    verification runs and the "R" in chezmoi status (chord-validate etc.) clears.
-chezmoi apply -v
-chezmoi status      # confirm it is clean (no diff)
-
-# ⑤ The git side starts here (record the source on main). A step independent of the chezmoi side.
-cd "$(ghq root)/github.com/akira-toriyama/dotfiles"
-git status
-git checkout -b wo/sync-chord-config
+# ④ Bring the source to main
 git add chezmoi/dot_config/chord/private_config.toml
+git commit -m ":memo:(chord)= sync the chord config into the chezmoi source"
 glyph lint --range origin/main..HEAD   # always before pushing
-git commit -m ":memo:(chord) sync the chord config into the chezmoi source"
-git push -u origin wo/sync-chord-config   # the pre-push hook warns about drift via chezmoi verify (warn-only, §5.11)
+git push -u origin wo/sync-chord-config   # the pre-push hook prints its notice (§5.11)
 gh pr create --title "..." --body "..."
 gh pr merge --auto --squash
+
+# ⑤ After the merge, bring main to live. The bodies match already, but a run_onchange_
+#    script (chord-validate) is still to run.
+dotfiles-live --apply
 ```
 
-### ⚠️ apply and commit are different things (two ledgers)
+### ⚠️ The merge and live are two ledgers
 
-`chezmoi apply` (reflecting to live in ③④) and `git commit` (source to main in ⑤) are **not linked**:
-
-- `chezmoi apply` does **not clear the git diff** (apply writes source→live, it is not a commit)
-- `git commit` does **not clear the "R" in `chezmoi status`** (commit only records the source in history)
-
-Only doing both makes it clean. **Once you edit the live file in ②③, always apply before pushing** (a forgotten apply is warned about by the pre-push hook in §5.11 = warn-only. The permanent guarantee of zero drift is CI).
+A merge changes nothing on this Mac, and `chezmoi apply` changes nothing in git. Until ⑤, live does not have what
+main has. [After the merge](#after-the-merge-bring-chezmoi-to-live) says how to bring it there.
 
 </details>
 
@@ -169,8 +163,29 @@ The decision follows [the install-target decision flow in CLAUDE.md](../CLAUDE.m
 | What was edited | Command that reflects it |
 |---|---|
 | `*.nix` (under flake / system / home) | `darwin-rebuild switch` |
-| `chezmoi/...` | `chezmoi apply` |
-| Both | `darwin-rebuild switch` → `chezmoi apply` (the order matters; Nix puts things like the `op` CLI in place first) |
+| `chezmoi/...` | `dotfiles-live --apply`, after the merge |
+| Both | `darwin-rebuild switch` → `dotfiles-live --apply` (the order matters; Nix puts things like the `op` CLI in place first) |
+
+### After the merge: bring chezmoi/ to live
+
+**Run `dotfiles-live` right after the merge of a pull request that changes `chezmoi/`**, outside the Bash sandbox:
+
+```sh
+dotfiles-live            # read-only: what origin/main has and live does not, and the commands to run, in order
+dotfiles-live --apply    # pull the checkout (ff-only), apply those targets and no others, read live again
+```
+
+- It compares live with `origin/main` itself. `chezmoi status` compares live with the checkout, so it
+  cannot show a change that the checkout does not have yet.
+- When the checkout also lacks nix changes, the first command puts the pull and the `switch` before `--apply`. The
+  user runs the `switch`, because it asks for the sudo password.
+- **`--apply` never overwrites a live edit**: a file that changed since chezmoi last wrote it, or whose content main
+  never had. It names the file, applies nothing and exits 1. Whether to keep or drop the edit is the user's decision.
+- When Claude Code's auto mode refuses `dotfiles-live --apply`, do not try another way. Ask the user to type
+  `! dotfiles-live --apply`.
+
+`dotfiles-live --help` has the rows and the exit statuses. The daily `dotfiles-drift-check` makes the same comparison,
+with `origin/main` as last fetched.
 
 </details>
 
@@ -209,9 +224,9 @@ darwin-rebuild --list-generations
 ### 5.3 Drift detection (an instant check on this machine)
 
 ```sh
-# chezmoi side (the source ↔ live diff)
-chezmoi status      # drift list
-chezmoi diff        # details
+# chezmoi side
+dotfiles-live       # origin/main ↔ live: what is missing in live, and live edits
+chezmoi diff        # the checkout ↔ live: the content that differs
 
 # Nix side
 nix flake check --no-build                                          # eval/types
@@ -345,13 +360,13 @@ Do not use a plain `run_` or `run_after_` script, which runs on every apply. `ch
 
 ```sh
 # Checking
-chezmoi status                                                 # source ↔ live drift
-chezmoi diff                                                   # content diff
+dotfiles-live                                                  # origin/main ↔ live, after a merge
+chezmoi --source "$PWD" diff <target>                          # the source of this worktree ↔ live, before a merge
 nix flake check --no-build                                     # Nix eval
 darwin-rebuild build --flake .#default --impure                  # non-destructive Nix build
 
 # Reflecting
-chezmoi apply [-v] [--force]                                   # write the chezmoi source out to live
+dotfiles-live --apply                                          # bring the merged chezmoi/ to live
 sudo /run/current-system/sw/bin/darwin-rebuild switch \
   --flake .#default --impure                                     # switch the Nix system (sudo required)
 
@@ -415,11 +430,11 @@ Measured on 2026-12-22 in a Tart VM (macOS 26.5, chord 5.0.0), except what a new
 had none. Two different builds signed with `chord-dev` had the same designated requirement, and an ad-hoc build had one that
 names its own hash.
 
-### 5.11 The pre-push hook (warn-only notice for a forgotten apply)
+### 5.11 The pre-push hook (a warn-only notice that live lacks the pushed source)
 
-Editing `~/.config` → `chezmoi re-add` → **pushing while forgetting `chezmoi apply`** can become an accident such as "the repo is new but this machine is old" or "pushed with the run_onchange verification gate (chord-validate etc.) never run". So that you can notice this, [`.githooks/pre-push`](../.githooks/pre-push) runs `chezmoi --source ./chezmoi verify` before the push and **warns if source ↔ live have drifted (it also detects a pending "R" in `chezmoi status`)**.
+[`.githooks/pre-push`](../.githooks/pre-push) runs `chezmoi --source ./chezmoi verify` before a push that touches chezmoi/ and **prints a notice if that source and live differ (a pending "R" in `chezmoi status` counts too)**. Before the merge that is the expected state, because live gets the change [after the merge](#after-the-merge-bring-chezmoi-to-live).
 
-**warn-only (since 2026-07-03)**: it used to stop the push on drift, but because this repo is run Claude-Code-led, it was relaxed to "do not stop (always let it through, warn only)". The reason = in the Claude-led flow of edit source → apply → push the forgotten-apply kind of accident rarely happens, while the real damage was the friction of false firing, where the constant drift of tools under development such as facet stopped even unrelated chezmoi/ pushes (PR #185 forced `--no-verify`). The permanent guarantee of zero drift is carried by CI (darwin build/switch smoke + `chezmoi apply` + templates render) and main's branch protection. Bring local live along by watching the warning and running `chezmoi apply`.
+**warn-only (since 2026-07-03)**: it used to stop the push on drift, but because this repo is run Claude-Code-led, it was relaxed to "do not stop (always let it through, warn only)". The reason = in the Claude-led flow of edit source → apply → push the forgotten-apply kind of accident rarely happens, while the real damage was the friction of false firing, where the constant drift of tools under development such as facet stopped even unrelated chezmoi/ pushes (PR #185 forced `--no-verify`). The permanent guarantee that the source can be applied is carried by CI (darwin build/switch smoke + `chezmoi apply` + templates render) and main's branch protection. `dotfiles-live` brings live along after the merge.
 
 #### Enabling it (setting `core.hooksPath`)
 
