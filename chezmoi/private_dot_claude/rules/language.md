@@ -17,6 +17,7 @@ task 本文、メモリは日本語で書く。
 | 会話、furrow の task 本文、メモリ | 日本語 |
 
 - 翻訳ファイルはコミットしない。英語の README や docs は、読むときにその場で訳す。
-- 見本とテンプレートの repo では、Claude への指示も英語で書く。repo 名の一覧ではなく性質で見分ける。見本は、
-  CLAUDE.md の冒頭で自分を worked example と書いている repo。テンプレートは、GitHub の template 設定が入って
-  いる repo。
+- 見本の repo と、ほかの人が写すためのテンプレートの repo では、Claude への指示も英語で書く。repo 名の一覧ではなく
+  性質で見分ける。見本は、CLAUDE.md の冒頭で自分を worked example と書いている repo。ほかの人が写すための
+  テンプレートは、GitHub の template 設定が入っていて、ほかの人がその人の repo を作る手順を README が案内して
+  いる repo。自分たちの新しい repo を作るためのテンプレートでは、template 設定が入っていても日本語で書く。
