@@ -193,7 +193,7 @@ let
 in
 {
   # home-manager 管理のユーザーパッケージ（**非ランタイムの CLI**）。
-  # 言語ランタイム（go/node/python/deno 等）は mise に一元化（home/modules/mise.nix の方針）。
+  # 言語ランタイム（go/node/python/rust 等）は mise に一元化（home/modules/mise.nix の方針）。
   # cask / GUI / カスタム tap は nix-darwin の homebrew モジュール側で管理する。
   home.packages = with pkgs; [
     # === secret / GitHub 基盤（フェーズ2）===
@@ -217,8 +217,6 @@ in
     # aria2: 分割/再開ダウンローダ。xcodes が aria2c を見つけると
     # Xcode DL をこれ経由で高速化するため、xcodes とセットで宣言
     aria2
-    # git-filter-repo: git history 書き換え（repo 移行・秘密の除去などで随時使用）
-    git-filter-repo
     # syft: SBOM generator. furrow's scripts/check.sh skips its local release
     # dry-run (goreleaser --snapshot runs syft for the `sboms:` pipe) when syft
     # is not on PATH, so dropping this silently thins that check.
@@ -235,22 +233,26 @@ in
     # yq-go (バイナリ名 yq): YAML 版 jq。GitHub Actions workflow 等の YAML を
     # 確実にパース・編集する（Python 版 `yq` ではなく mikefarah の Go 版）。
     yq-go
-    # xcbeautify: xcodebuild / swift build ログの整形。Swift repo のビルドエラーを
-    # 機械的に拾いやすくする。
-    xcbeautify
-    # ast-grep (バイナリ名 ast-grep / sg): 構文木ベースのコード検索・書き換え。
-    # テキスト置換 (rg + sed) では危険な一括リファクタを構造的に安全に行う。
-    ast-grep
     # hyperfine: コマンドベンチマーク。自作 CLI の性能比較を体感でなく数字で出す。
     hyperfine
     # wait4x: 宣言的な条件待ち（tcp/http/exec 等、timeout つき・exit 124=timeout）。
     # until+sleep の手書きループ撲滅（projects t-v1t1）。使い方の正典は
-    # ~/.claude/skills/condition-wait/SKILL.md（exec の footgun 3 点もそこに記載）。
+    # ~/.claude/skills/condition-wait/SKILL.md（落とし穴もそこに記載）。
     wait4x
     # timeout: runs one command with a time limit, and exits 124 when the limit
     # ends it. macOS ships none. Not coreutils as a whole: its ls, date and stat
     # would come before the BSD ones on PATH, and scripts written for BSD break.
     (linkFarm "timeout" { "bin/timeout" = "${coreutils}/bin/timeout"; })
+
+    # === screen recordings ===
+    # ffmpeg cuts a recording into frames, and gifski turns the frames into a GIF.
+    # Used by the header of wand's scripts/capture-demo.swift; the mac-app-dev skill
+    # and facet's CLAUDE.md use ffmpeg alone. Not Homebrew: its gifski depends on
+    # openssl@4, whose post-install failed in each CI run read from 2026-11-24 to
+    # 2026-12-12, and made `brew bundle` exit 1. The gifski of nixpkgs brings only
+    # the libraries of ffmpeg, so the command needs its own line.
+    ffmpeg
+    gifski
 
     # === document typesetting ===
     # typst: compiles documents kept as text (markup plus data files) to PDF.
@@ -265,8 +267,7 @@ in
     # 4 本（shfmt / typos / lychee / gitleaks）はいずれも nixpkgs にある汎用 CLI
     # ＝ 判断フローでは home.packages 側。brew bundle は 1 つの cask が壊れると
     # bundle 全体を道連れにする（2026-08-02〜の CI 赤で実際に道連れになった）ので、
-    # Nix で足りるものは Nix に置く。ただし現在も homebrew.nix の brews と二重宣言
-    # で brew 実体も残存（解消は projects t-nmdj）。
+    # Nix で足りるものは Nix に置く。
     shellcheck # shell の lint。system/modules/scripts/*.sh 等の自己検証にも使う
     shfmt      # shell の formatter（scripts/lint の shfmt ゲート）
     actionlint # GitHub Actions workflow の静的チェック。push 前にローカルで拾う

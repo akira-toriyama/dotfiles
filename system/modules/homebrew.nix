@@ -4,16 +4,16 @@
   # nix-darwin 経由で Homebrew cask / brew / mas を宣言管理する。
   # 既存の /opt/homebrew は nix-homebrew の autoMigrate で吸収済み(commit 13f75ab)。
   #
-  # ⚠️ cleanup は当面 "none" のまま据え置く。
-  #    "zap" にすると本ファイルに宣言してない既存 brew を消すので、
-  #    フェーズ4 で残りを全部移行し終えてから初めて検討する。
+  # cleanup stays "none" on this Mac: "zap" would uninstall every brew and cask that
+  # this file does not declare. The change to "zap" comes with the next new Mac
+  # (projects t-e77z).
   homebrew = {
     enable = true;
 
     onActivation = {
       autoUpdate = false; # switch のたびに brew update しない（明示制御）
       upgrade = false;    # 同上
-      cleanup = "none";   # 未宣言の既存 brew/cask を消さない（フェーズ4 まで温存）
+      cleanup = "none";   # keeps undeclared brews and casks (see the top of this file)
     };
 
     # WM スタックは新PC でドロップ決定（t-e77z C-5）。borders / omniwm を落とした
@@ -25,17 +25,8 @@
       "openclaw/tap"
     ];
     brews = [
-      "typos-cli"  # Source code spell checker
-      "shfmt"  # Autoformat shell script source code
-      "lychee"  # Fast, async, resource-friendly link checker
       "hashicorp/tap/packer"  # Packer
-      "gitleaks"  # Audit git repos for secrets
-      "sourcekitten"  # Framework and command-line tool for interacting with SourceKit
-      # typos-cli / shfmt / lychee / gitleaks は home/modules/packages.nix と
-      # 二重宣言（#306 で nix 側へ移した後、#322 の live 取り込みで brew 側が復活。
-      # One file, one owner 違反 — 解消は projects t-nmdj）。
       # go は mise 管理へ移行（home/modules/mise.nix）。dev runtime は mise に一元化。
-      "gifski"  # Highest-quality GIF encoder based on pngquant
       "cliclick"  # Tool for emulating mouse and keyboard events
       # terminal-notifier: macOS notification from a script. chord's `[battery]`
       # action-shell (~/.local/bin/imprint-battery-notify, chezmoi) posts the
