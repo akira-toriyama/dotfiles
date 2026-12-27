@@ -739,17 +739,19 @@ class Deadline(GuardCase):
 
     def test_without_epochrealtime_the_re_looks_are_counted(self) -> None:
         """/bin/bash 3.2 has no EPOCHREALTIME; unsetting it in a newer bash
-        takes the same branch. 300 ms is then 6 re-looks of at least 50 ms
-        (0.38-0.40 s measured); twice as many could not end before 0.6 s."""
+        takes the same branch, where 300 ms is 6 re-looks of 50 ms. The sleeps
+        are recorded rather than the run timed: at a load average of 99 to 153
+        those 6 re-looks took 0.76 to 1.26 s (2026-12-27)."""
         tp = self.write(jsonl(GLYPH_B))
-        got, _, elapsed = self.run_guard(
+        slept = self.dir / "slept"
+        got, _, _ = self.run_guard(
             hook_input(GLYPH_C, GLYPH, tp),
             deadline_ms="300",
+            env=self.shim("sleep", f'echo "$*" >>"{slept}"\nexec "$REAL" "$@"'),
             argv=["bash", "-c", 'unset EPOCHREALTIME; . "$0"', str(SCRIPT)],
         )
         self.assertEqual(got, "allow")
-        self.assertGreaterEqual(elapsed, 0.3)
-        self.assertLess(elapsed, 0.6)
+        self.assertEqual(slept.read_text(encoding="utf-8").splitlines(), ["0.05"] * 6)
 
 
 class Window(GuardCase):
