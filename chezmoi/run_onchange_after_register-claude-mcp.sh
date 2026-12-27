@@ -5,11 +5,11 @@
 #
 # ・playwright: mise shim の絶対パスで npx を指す（PATH 非依存。node の版が変わっても
 #   シムのパスは不変）。--output-dir で生成物（page-*.yml snapshot / console-*.log /
-#   screenshot）を $TMPDIR 配下へ向ける: 既定は CWD/.playwright-mcp で、開いていた repo
+#   screenshot）を per-user の一時領域へ向ける: 既定は CWD/.playwright-mcp で、開いていた repo
 #   の作業ツリーに落ちる。global gitignore で commit は防いでいるが、snapshot は操作中の
 #   ページ本文をそのまま含む（2026-11-09 に GitHub の PAT 生成ページの token 値入り yml が
 #   作業ツリーに残った）ので、置き場自体を作業ツリー外・OS が掃除する一時領域にする。
-#   TMPDIR は macOS の per-user 一時領域（0700、未使用 3 日で掃除）。MCP 自身も CWD が
+#   置き場は getconf DARWIN_USER_TEMP_DIR（0700、未使用 3 日で掃除）。MCP 自身も CWD が
 #   書けない時は os.tmpdir() に逃がすので、同じ場所に揃える。
 # ・github（remote http）: 登録までは宣言可能。OAuth 同意だけは端末ごとに 1 回の対話が
 #   要り宣言不可 — 未同意の間 `claude mcp list` は ✘ を出すが、実害は接続時のみ。
@@ -33,9 +33,10 @@ if [ ! -x "$CLAUDE_BIN" ]; then
 fi
 
 echo "==> MCP servers を user scope へ登録（remove→add で宣言値に収束）"
-# macOS の TMPDIR は末尾 / 付き（/var/folders/…/T/）なので、そのまま連結すると
-# 登録値が `T//playwright-mcp` になる。既定を当ててから末尾 / を剥がす。
-pw_out="${TMPDIR:-/tmp}"
+# Not $TMPDIR: in a Bash call of Claude Code that is the scratchpad of the session
+# (claude-session-env), and the registration would keep that path. The value ends
+# in a slash (/var/folders/…/T/), which must not double in the registered path.
+pw_out="$(/usr/bin/getconf DARWIN_USER_TEMP_DIR)"
 pw_out="${pw_out%/}/playwright-mcp"
 "$CLAUDE_BIN" mcp remove -s user playwright >/dev/null 2>&1 || true
 "$CLAUDE_BIN" mcp add -s user playwright -- "$HOME/.local/share/mise/shims/npx" -y "@playwright/mcp@latest" --output-dir "$pw_out"

@@ -94,9 +94,10 @@ exit 1 は、teammate の様子を読めなかったか、`--wait` の間に使�
 次の返答を待つ。待っている間に送った伝言は、すぐに届く。
 
 1. 返ってきた結果を、task の本文と `origin` で確かめる。`furrow sync && claude-task-check <id>` を、サンドボックスの外で
-   実行する。pull request とその merge commit が入った branch、残った worktree と branch、本文の結果と見つけたものの
-   行番号、`バグ:` の行、この task を待っていて今始められる task が出る。この command は判断をしないので、本文のその行は
-   自分で読む。exit 1 は、読めなかったものがあることを示す。
+   実行する。pull request とその merge commit が入った branch、残った worktree と branch、本文の結果・見つけたもの・
+   review・review 役への引き継ぎの中身、`バグ:` の行、この task を待っていて今始められる task が出る。この command は
+   判断をしないので、出た中身は自分で読む。`not shown` の行があれば、`the rest:` のコマンドも打つ。exit 1 は、
+   読めなかったものがあることを示す。
 2. 作業を終えた teammate を `TaskStop` で止める。実装役も、review のために残さない。review 役は、pull request、branch、
    task の本文から始める。人間の答えを待っている teammate は止めない。`task_id` には teammate の
    名前を渡す。止めるまで、teammate の pane とプロセスは残る。Agent が `no space for a new pane` で失敗したら、結果を
@@ -128,7 +129,8 @@ lead からは申請しない。人間に交代を頼まれたときも、手順
 4. 人間が YES と答えたら、`claude-lead-handover <epic>` を、サンドボックスの外で 1 回実行する。YES に一言が添えて
    あれば、変えずに渡す: `claude-lead-handover <epic> '<一言>'`。次の lead が動き出すと、このタブは会話ごと閉じる。
    - エラーで終わったら、このタブは閉じていない。新しいタブを開く前に断られたのなら、エラーが求めることをして、もう
-     一度実行する。新しいタブを開いた後なら、もう一度は実行せず、そのタブを見るよう人間に頼む。
+     一度実行する。新しいタブを開いた後なら、エラーに書いてある command のとおりにする。command が書いていない
+     エラーなら、もう一度は実行せず、そのタブを見るよう人間に頼む。
    - auto mode に止められたら、別の方法を試さず、人間が打つ 1 行を示す: `! claude-lead-handover <epic> ['<一言>']`
 
 ## teammate
@@ -180,11 +182,20 @@ jq -r '.cachedUsageUtilization | "\((now - .fetchedAtMs / 1000) / 60 | floor) mi
 - `min old` が 15 より大きいか、値が出なければ、`claude -p "/usage" --safe-mode --no-session-persistence </dev/null` を
   サンドボックスの外で 1 回打ち、`Current week` の行を読む。
 
+### 一時ファイルは自分の scratchpad に置く
+
+一時ファイルは、system prompt が示す自分の scratchpad に置く。Bash の `$TMPDIR` も、hook の `claude-session-env` が
+scratchpad に向けている。`/tmp` と `/tmp/claude-501` の直下は全部のセッションが共有するので、path を直に書いて使わない。
+
+`GOCACHE` は、同じ hook がサンドボックスの中で共有の cache に向けている。自分で `$TMPDIR` や scratchpad に向けると、
+セッションごとに数 GB の cache ができる。
+
 ### pull request と task の本文を渡す
 
 `gh pr create`・`gh pr edit`・`furrow note`・`furrow edit` の本文は、標準入力（`- <<'EOF'`）か、自分の scratchpad に
-書いたファイルの絶対パスで渡す。`$TMPDIR` と `/tmp` のファイルはほかのセッションも書けるので、hook の
-`claude-shared-body-guard` が、そこから読むコマンドと、そこの Markdown を scratchpad に写すコマンドを止める。
+書いたファイルの絶対パスで渡す。`/tmp` のファイルはほかのセッションも書けるので、hook の `claude-shared-body-guard` が、
+そこから読むコマンドと、そこの Markdown を scratchpad に写すコマンドを止める。hook からは `$TMPDIR` の値が見えないので、
+`$TMPDIR` と書いた path も止める。
 
 ファイルは flag で渡す: `gh pr create`・`gh pr edit`・`furrow edit` は `--body-file <path>`、`furrow note` は
 `--file <path>`。`furrow note <id> <path>` は、path の文字列をそのまま本文に足す。

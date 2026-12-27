@@ -12,9 +12,10 @@
 # each interactive session its own. A variable that the command sets counts as
 # its value.
 #
-# Why this exists. $TMPDIR is one directory outside the Bash sandbox and
-# another one inside it, and every session on the machine shares both. So a
-# common name such as pr-body.md is another session's file, or an older one:
+# Why this exists. The default $TMPDIR is one directory outside the
+# Bash sandbox and another one inside it, and every session on the machine shares
+# both. So a common name such as pr-body.md is another session's file, or an older
+# one:
 #   - .github#343 (2026-12-20): two sessions wrote $TMPDIR/pr-body.md outside the
 #     sandbox, and the first one then edited its pull request from that file.
 #   - dotfiles#506 (2026-12-20): a session wrote $TMPDIR/pr-body.md inside the
@@ -48,6 +49,8 @@
 # operator or at the start of a line, in a command that also holds `sh -c`,
 # `eval` or a heredoc for `sh`.
 # projects t-gq5x counts all of these in the transcripts.
+# One more: $TMPDIR in a session where claude-session-env has made it the
+# session's own. A hook never sees the variables of the call.
 # For a refusal that is wrong, the command text carries
 # CLAUDE_ALLOW_SHARED_BODY_FILE=1 (as a literal marker: a hook never sees the
 # variables of the call).
