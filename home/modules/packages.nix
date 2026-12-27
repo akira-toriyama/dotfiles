@@ -632,70 +632,75 @@ in
 
     # jscpd-check: the fleet's duplication measurement from any checkout — the
     # pinned command of .github's docs/jscpd-adoption.md with nothing to
-    # retype. That document is the decision record (t-x13w): jscpd stays an
-    # on-demand tool and is never a gate.
+    # retype. That document is the decision record (t-x13w, t-cj3q): jscpd stays
+    # an on-demand tool and is never a gate.
     # ・Never wire it into CI or a hook, and never give it a threshold; the
-    #   record measured why (one aggregate over the whole scan, and several
-    #   ways to exit 0 having scanned nothing).
+    #   record has the reasons, and the condition that would reverse them.
     # ・The exit status is ALWAYS 0, a usage error included: nothing can gate
     #   on this command, by accident or on purpose. What that costs is paid
     #   on stderr — every route that takes no measurement says so, the ERR
-    #   trap included. That covers the route jscpd itself reports as success:
-    #   zero files analysed (a PATH that runs through an ignored name, since
-    #   jscpd matches the ignore list against the path as typed; every file
-    #   excluded; no readable format). The file count comes from the json
-    #   reporter, not from parsing the table.
-    # ・ONE PATH. jscpd does not dedupe PATHs that overlap: `. Tests` pairs
-    #   every file under Tests/ with itself (sill: 1.81% became 24.03%).
+    #   trap included. --fail-on-empty covers the route that jscpd reports as
+    #   success with only a warning: no file analysed.
     # ・jscpd's own flags are not passed through, and `--config` points at an
     #   empty file: a .jscpd.json or a package.json "jscpd" key in the current
     #   directory would otherwise bring a threshold, an exit code or other
-    #   reporters back in (measured on 5.0.15).
-    # ・The report goes to a file and is printed from there. Piped straight
-    #   through, a reader that closes early (`| head`) aborts jscpd, and a
-    #   finished measurement would be announced as none.
+    #   reporters back in (measured on 5.4.4).
+    # ・The report is held and printed at the end. Piped straight through, a
+    #   reader that closes early (`| head`) aborts jscpd with exit 134
+    #   (measured on 5.4.4), and a finished measurement would be announced as
+    #   none. When jscpd fails, the report is dropped: it says "No duplicates
+    #   found" for a scan of nothing.
+    # ・--since hands jscpd the merge base, not REF: against a REF that moved on
+    #   after the branch left it, a copy that REF has since removed is listed
+    #   as new (measured on 5.4.4).
     # ・The version is an exact pin and moves only together with that document.
     # ・npx comes from PATH (node is mise's): a tool run on demand does not
     #   bring a nixpkgs node into the closure.
-    # ・--no-tips and --no-colors: jscpd prints promotional lines after its
-    #   table and colours its output whether or not a terminal reads it.
     (writeShellApplication {
       name = "jscpd-check";
       text = ''
-        version=5.0.15
-        baseline='**/.git/**,**/.claude/**,**/report/**,**/docs/superpowers/plans/**,**/node_modules/**,**/pnpm-lock.yaml,**/Package.resolved,**/go.sum'
+        version=5.4.4
+        baseline='**/.git/**,**/.claude/**,**/docs/superpowers/plans/**,**/node_modules/**,**/pnpm-lock.yaml,**/Package.resolved,**/go.sum'
 
         usage() {
           cat <<EOF
-        Usage: jscpd-check [--prose] [--waive GLOB]... [PATH]
+        Usage: jscpd-check [--since REF] [--prose] [--waive GLOB]... [PATH]...
 
-        Measure copy-paste duplication under PATH (default: the current directory)
-        with jscpd $version and the fleet's baseline ignore list, and print jscpd's
-        report: every clone, then duplicated lines and tokens per format.
+        Measure copy-paste duplication under the PATHs (default: the current
+        directory) with jscpd $version and the fleet's baseline ignore list, and print
+        jscpd's report: every clone, then duplicated lines and tokens per format.
+
+        A clone is a run of 100 or more equal tokens over 5 or more lines, or, marked
+        "similar", two functions whose structure scores 0.8 or more. Test files and
+        very small functions are not compared for structure.
 
         It measures; it does not judge. There is no threshold, and the exit status
         is always 0: this command cannot fail a script or a hook. When it took no
         measurement — a usage error, no npx, jscpd failing, zero files analysed —
-        stderr says so. Nothing should gate on it: a fleet-wide threshold either
-        stops nothing or turns red on unrelated growth.
+        stderr says so. Nothing should gate on it: it calls an old clone new when an
+        unrelated edit touches it, and it does not find a copy that has drifted apart.
 
         Options:
+          --since REF    List only the clones that this branch added: those that are not
+                         in the merge base of REF and HEAD. Uncommitted files count. So
+                         does an old clone whose text the branch changed, by renaming a
+                         variable for example. The table still counts every clone.
           --prose        Markdown only, and a clone from 50 tokens and 1 line: the
-                         short repeated passage that the code setting (100 tokens,
-                         jscpd's 5 lines) is too coarse to report.
+                         short repeated passage that the code setting is too coarse to
+                         report.
           --waive GLOB   Also ignore files matching GLOB; repeat for more. For files
                          alike by construction:
                            canon   --waive 'keymap-drawer/**'
                            chord   --waive 'config.schema.json' --waive 'docs/schema/**'
           -h, --help     Show this help.
 
-        One PATH at a time: where two PATHs overlap, jscpd pairs a file with itself.
+        Files are compared only with files under the PATHs. With --since, all PATHs are
+        in one git repository.
 
-        jscpd analyses nothing, and calls that success, when the PATH as typed runs
-        through an ignored name (.claude/, report/, node_modules/ — cd into such a
-        directory and run without a PATH), when every file it finds there is
-        excluded (the ignore list, a waiver, .gitignore), or when nothing there is
-        in a format jscpd reads.
+        No file is analysed when the PATH as typed runs through an ignored name
+        (.claude/, node_modules/ — cd into such a directory and run without a PATH),
+        when every file there is excluded (the ignore list, a waiver, .gitignore) or
+        smaller than one clone, or when nothing there is in a format jscpd reads.
 
         A jscpd config in the current directory (.jscpd.json, package.json) is not
         read.
@@ -703,8 +708,9 @@ in
         What --prose cannot see:
           - a paraphrase — only near-verbatim repetition is a clone;
           - one text in two languages;
-          - and below about 50 tokens, table syntax and stock phrases outnumber the
-            real repetition.
+          - a passage of less than about 150 characters, in English or in Japanese: it
+            is below 50 tokens, where URLs, table syntax and stock phrases outnumber
+            the real repetition.
 
         The baseline's reasons, and why this is not a gate:
           https://github.com/akira-toriyama/.github/blob/main/docs/jscpd-adoption.md
@@ -723,6 +729,7 @@ in
         trap 'no_measurement "an internal step failed at line $LINENO"' ERR
 
         prose=0
+        since=""
         ignore=$baseline
         paths=()
         while [ $# -gt 0 ]; do
@@ -732,6 +739,14 @@ in
               exit 0
               ;;
             --prose) prose=1 ;;
+            --since)
+              [ $# -ge 2 ] && [ -n "$2" ] || no_measurement "--since needs a REF"
+              case "$2" in
+                -*) no_measurement "--since needs a REF, got '$2'" ;;
+              esac
+              since=$2
+              shift
+              ;;
             --waive)
               [ $# -ge 2 ] && [ -n "$2" ] || no_measurement "--waive needs a GLOB"
               case "$2" in
@@ -751,40 +766,31 @@ in
           esac
           shift
         done
-        [ ''${#paths[@]} -le 1 ] || no_measurement "one PATH at a time (where two overlap, jscpd pairs a file with itself)"
-        # `-`, not `:-`: an empty PATH (an unset variable, quoted) is an error,
-        # not the current directory.
-        path="''${paths[0]-.}"
-        [ -e "$path" ] || no_measurement "no such path: '$path'"
+        [ ''${#paths[@]} -gt 0 ] || paths=(.)
         command -v npx >/dev/null 2>&1 || no_measurement "npx is not on PATH (node comes from mise)"
 
-        tmp="$(mktemp -d)" || no_measurement "could not create a temporary directory"
-        # `|| true`: a failed cleanup must not reach the ERR trap and call a
-        # printed measurement none.
-        trap 'rm -rf "$tmp" || true' EXIT
         args=(--config ${pkgs.writeText "jscpd-check-no-config.json" "{}\n"}
-          --ignore "$ignore" --no-tips --reporters "console,json" --output "$tmp")
+          --ignore "$ignore" --fail-on-empty)
         if [ "$prose" -eq 1 ]; then
           args+=(--min-tokens 50 --min-lines 1 --format markdown)
         else
-          args+=(--min-tokens 100)
+          args+=(--min-tokens 100 --similarity=0.8)
         fi
-        if [ ! -t 1 ] || [ -n "''${NO_COLOR:-}" ]; then
-          args+=(--no-colors)
+        if [ -n "$since" ]; then
+          # The repository is the first PATH's, not the current directory's, as
+          # it is for jscpd.
+          dir="''${paths[0]}"
+          [ -d "$dir" ] || dir="$(dirname -- "$dir")"
+          base="$(git -C "$dir" merge-base "$since" HEAD)" ||
+            no_measurement "no merge base of '$since' and HEAD in the repository of '$dir'"
+          args+=(--baseline-from-ref "$base" --new-only)
         fi
 
         rc=0
-        npx --yes "jscpd@$version" "''${args[@]}" -- "$path" >"$tmp/out" || rc=$?
-        # Minus the json reporter's line: it names a file that is gone when
-        # this script exits. On a terminal the line opens with a colour code.
-        esc=$'\033'
-        sed "/^\(''${esc}\[[0-9;]*m\)*JSON report saved to /d" "$tmp/out" || cat "$tmp/out" || true
+        report="$(npx --yes "jscpd@$version" "''${args[@]}" -- "''${paths[@]}")" || rc=$?
         [ "$rc" -eq 0 ] || no_measurement "npx jscpd@$version exited $rc"
-        files="$(${pkgs.jq}/bin/jq -r '.statistics.total.sources' "$tmp/jscpd-report.json" 2>/dev/null || true)"
-        case "$files" in
-          0) no_measurement "jscpd analysed 0 files (the PATH as typed runs through an ignored name, every file there is excluded, or nothing there is in a format jscpd reads — see --help)" ;;
-          "" | null) no_measurement "jscpd left no statistics, so whether it scanned anything is unknown" ;;
-        esac
+        # `|| true`: a reader that closed early did not undo the measurement.
+        cat <<<"$report" || true
         exit 0
       '';
     })
