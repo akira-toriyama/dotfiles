@@ -11,8 +11,8 @@ What is pinned:
   4. the arguments
 
 PATH holds jq, stubs of rex and tmux, and the system directories. The rex stub
-logs every call and answers `program_status` from files; the tmux stub answers
-from STUB_TMUX_*. The board is a git clone with a bare origin.
+logs every call and answers `process` and `program_status` from files; the tmux
+stub answers from STUB_TMUX_*. The board is a git clone with a bare origin.
 """
 
 from __future__ import annotations
@@ -37,7 +37,8 @@ LINE = "e-aaaa の lead を引き継いで続けて。epic の本文の「lead �
 BODY = "# title\n\n## lead の交代\n\n残り: 無い\n"
 
 # Each call is one line of the log, its arguments split by US. The status of the
-# new pane is one line of `next` per call, and the last line stays.
+# new pane is one line of `next` per call, and the last line stays. The old pane
+# has no `program_status`, as that of a lead that reports nothing to Rex.
 REX_STUB = """#!/bin/bash
 printf '%s\\x1f' "$@" >>"$STUB/log"
 echo >>"$STUB/log"
@@ -46,15 +47,18 @@ case "$1 $2" in
   [ -z "${STUB_RUN_FAILS:-}" ] || { echo 'Error: no server' >&2; exit 4; }
   cat "$STUB/created" ;;
 "block call")
-  if [ "$4" = block:old ]; then
+  case "$4 $5" in
+  "block:old process")
     [ -f "$STUB/own" ] || { echo 'Error: operation not permitted' >&2; exit 4; }
-    cat "$STUB/own"
-  else
+    cat "$STUB/own" ;;
+  "block:old program_status") echo '{"records":[]}' ;;
+  "block:new program_status")
     status=$(head -n 1 "$STUB/next")
     [ "$(wc -l <"$STUB/next")" -le 1 ] || sed -i.bak 1d "$STUB/next"
     [ "$status" != gone ] || { echo 'Error: block not found' >&2; exit 3; }
-    printf '%s\\n' "$status"
-  fi ;;
+    printf '%s\\n' "$status" ;;
+  *) echo "unexpected: $*" >&2; exit 99 ;;
+  esac ;;
 "block close") [ -z "${STUB_CLOSE_FAILS:-}" ] || exit 1 ;;
 *) echo "unexpected: $*" >&2; exit 99 ;;
 esac
@@ -82,6 +86,12 @@ def record(state: str, pid: int = PID, **extra: Any) -> dict[str, Any]:
     return {"state": state, "app": "claude-code", "owner": owner, **extra}
 
 
+def front(name: str, pid: int = PID) -> str:
+    """What `process` answers: `child` is what Rex started, here a login shell."""
+    child = {"pid": 7, "name": "login"}
+    return json.dumps({"child": child, "foreground": {"pid": pid, "name": name}}) + "\n"
+
+
 def status(*records: dict[str, Any]) -> str:
     return json.dumps({"records": list(records)}) + "\n"
 
@@ -103,7 +113,7 @@ class Fixture(unittest.TestCase):
             stub.chmod(0o755)
         self.stub = self.root / "stub"
         self.stub.mkdir()
-        (self.stub / "own").write_text(status(record("working")), encoding="utf-8")
+        self.own(front("claude"))
         self.next(status(record("working")))
         self.created({"block_ids": [NEW], "window_id": "window:new"})
 
@@ -130,6 +140,9 @@ class Fixture(unittest.TestCase):
     def commit(self) -> None:
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "board")
+
+    def own(self, answer: str) -> None:
+        (self.stub / "own").write_text(answer, encoding="utf-8")
 
     def next(self, *lines: str) -> None:
         (self.stub / "next").write_text("".join(lines), encoding="utf-8")
@@ -195,7 +208,7 @@ class Handover(Fixture):
         self.assertEqual(
             self.calls(),
             [
-                ["block", "call", "-b", OLD, "program_status"],
+                ["block", "call", "-b", OLD, "process"],
                 ["run", "-s", OLD, "-c", DIR, "--json", "--", *claude],
                 ["block", "call", "-b", NEW, "program_status"],
                 ["block", "close", OLD],
@@ -282,11 +295,16 @@ class RefusesBeforeTheNewTab(Fixture):
         p = self.run_tool("e-aaaa")
         self.assert_refused(p, "operation not permitted", "outside the sandbox")
 
-    def test_no_claude_code_in_the_pane(self) -> None:
-        for records in ([], [record("working", id="t1")]):
-            with self.subTest(records):
-                (self.stub / "own").write_text(status(*records), encoding="utf-8")
-                self.assert_refused(self.run_tool("e-aaaa"), "no Claude Code")
+    def test_the_program_in_front_is_not_claude_code(self) -> None:
+        for answer, name in (
+            (front("zsh"), "zsh"),
+            ('{"child": null, "foreground": null}\n', "none"),
+            ("not json\n", "unknown"),
+        ):
+            with self.subTest(name):
+                self.own(answer)
+                p = self.run_tool("e-aaaa")
+                self.assert_refused(p, "is not Claude Code", f"names it: {name})")
 
 
 class KeepsTheOldPane(Fixture):
@@ -296,7 +314,13 @@ class KeepsTheOldPane(Fixture):
                 self.next(line)
                 env: dict[str, str | None] = {"CLAUDE_LEAD_HANDOVER_WAIT": "1"}
                 p = self.run_tool("e-aaaa", env=env)
-                self.assert_kept(p, "not working after 1 seconds", NEW)
+                self.assert_kept(
+                    p,
+                    "within 1 seconds",
+                    f"`rex capture -b {NEW} --trim`",
+                    f"`rex block close {OLD}`",
+                    f"`rex block close {NEW}`",
+                )
 
     def test_rex_opens_no_tab(self) -> None:
         p = self.run_tool("e-aaaa", env={"STUB_RUN_FAILS": "1"})
