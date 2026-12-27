@@ -83,16 +83,17 @@ git -C "$board" show "@{u}:./bodies/$epic.md" | cmp -s - "$body" ||
 
 [ -n "${REX_BLOCK:-}" ] || die 'REX_BLOCK is not set: this is not the pane of a lead in Rex.'
 
-# The root record, which has no id, is the session's own
-# (https://www.superlogical.com/rex/docs/build/program-status#records-and-ids).
-# A running teammate adds a record with an id (measured on Claude Code 2.1.357
-# and Rex 1.0.1, 2026-12-24).
-own='first(.records[] | select(.id == null))'
-
-status=$(rex block call -b "$REX_BLOCK" program_status) ||
-  die 'cannot read the status of this pane from Rex. The Bash sandbox blocks the socket of Rex: run this outside the sandbox.'
-pid=$(jq -r "$own | .owner.pid // empty" <<<"$status") || pid=
-[ -n "$pid" ] || die 'Rex reports no Claude Code in this pane.'
+# The process in front of the pane is the lead, and its id names its tmux server.
+# `program_status` holds the id too, but not for every lead: Claude Code asks the
+# terminal once, at its start, whether it takes reports, and without an answer it
+# reports nothing until it exits (measured on Claude Code 2.1.358 and Rex 1.0.1,
+# 2026-12-27).
+front=$(rex block call -b "$REX_BLOCK" process) ||
+  die 'cannot read the process of this pane from Rex. The Bash sandbox blocks the socket of Rex: run this outside the sandbox.'
+name=$(jq -r '.foreground.name // "none"' <<<"$front") || name=unknown
+pid=$(jq -r '.foreground.pid // empty' <<<"$front") || pid=
+[ "$name" = claude ] && [ -n "$pid" ] ||
+  die "the program in front of this pane is not Claude Code (Rex names it: $name). Run this from the lead."
 
 if panes=$(tmux -L "claude-swarm-$pid" list-panes -a -F '#{pane_id}' 2>&1); then
   count=$(grep -c . <<<"$panes") || true
@@ -112,11 +113,17 @@ next=$(rex run -s "$REX_BLOCK" -c "$dir" --json -- claude --model opus "$line" |
   jq -er '.block_ids[0]') ||
   die 'Rex did not confirm the new tab. Look for one before you run this again.'
 
+# The root record, which has no id, is the session's own
+# (https://www.superlogical.com/rex/docs/build/program-status#records-and-ids).
+# A running teammate adds a record with an id (measured on Claude Code 2.1.357
+# and Rex 1.0.1, 2026-12-24).
+own='first(.records[] | select(.id == null))'
+
 state=none
 deadline=$((SECONDS + limit))
 while [ "$state" != working ]; do
   [ "$SECONDS" -lt "$deadline" ] ||
-    die "the next lead is not working after $limit seconds (its state: $state), so this pane stays open. Look at the new tab, pane $next."
+    die "Rex did not report the next lead as working within $limit seconds (its state: $state), so this pane stays open. Read the new tab: \`rex capture -b $next --trim\`. If the next lead works there, close this pane: \`rex block close $REX_BLOCK\`. If not, close the new one, \`rex block close $next\`, and run this again."
   sleep 0.5
   state=$(rex block call -b "$next" program_status 2>/dev/null |
     jq -r "$own | .state // \"none\"" 2>/dev/null) || state=unknown
