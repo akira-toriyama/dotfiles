@@ -485,6 +485,18 @@ teammate that waited for a 23-minute CI run and had replied `CI 待ち、期限 
 - The command was one `cifail wait --max-block 40m --timeout 40m`, and it ran for 23 minutes. The 10-minute
   limit of a Bash call in the foreground did not stop it.
 
+A command in the foreground that reaches the `timeout` of its Bash call, 10 minutes at most, goes on in the
+background ([docs](https://code.claude.com/docs/en/tools-reference#foreground-commands-that-move-to-the-background)),
+and the result says so. A wait that starts in the foreground therefore ends the turn only when it takes longer than
+10 minutes. The price is that a message from the lead waits for up to those 10 minutes. Measured in a pane
+teammate on 2.1.358, 2026-12-27:
+
+- A `cifail wait` that took 7 minutes ended in the same turn, and the lead got no notification. The five other
+  teammates of that lead started their waits in the background at that time, and the lead got one from each.
+- A `cifail wait` with a `timeout` of 20 seconds moved to the background, and the teammate ended its turn. The
+  command ran for 6 more minutes, and its end started the teammate's next turn at once. Unverified: the same with a
+  `timeout` of 10 minutes.
+
 ## What reaches the lead
 
 When a teammate finishes its turn, the lead gets an idle notification that holds the teammate's whole last
@@ -497,6 +509,28 @@ reply (measured, [docs](https://code.claude.com/docs/en/agent-teams#context-and-
   on 2.1.351, 2026-12-17).
 - A report that a teammate sends with `SendMessage` and repeats in its last reply reaches the lead twice
   (measured).
+
+### The notification of a teammate that only waits
+
+Every end of a teammate's turn wakes the lead, also when the teammate only waits for a command in the
+background. The official pages name no setting that holds the notification back or collects several into one.
+A hook on [`TeammateIdle`](https://code.claude.com/docs/en/hooks#teammateidle) can keep the teammate at work or
+let it go idle, and the page names no answer that lets it go idle without the notification. The skill
+therefore has a teammate wait in the foreground first.
+
+Counted in the transcripts of 2026-12-27, 15:57 to 18:48, on 2.1.358, when teammates started their waits in
+the background:
+
+- **Two of three waits were short.** Of the 52 waits that ended a turn, 35 were over within 10 minutes of the
+  start of the command, 10 took 10 to 20 minutes, and 7 took longer. Of the 39 that ran `cifail wait`, it was
+  24, 9 and 6. The teammates did not know this in advance: one gave a deadline 46 minutes away for a wait that
+  took 3.
+- **One lead got 54 notifications in 3 hours, and 28 of its turns came from a wait.** In 21 of those turns it
+  only answered, for 511 tokens at the median and 12,000 in all. In the other 7 it also ran commands, for
+  35,000. The 25 turns about a result took 151,000, so the waits are not what fills a lead's context.
+- **Each such turn reads the whole conversation again.** The turns from a wait made 23% of the tokens that the
+  lead read from the cache.
+- **A message to a waiting teammate is rare.** The leads of that time sent one.
 
 ## Context window and compaction
 
