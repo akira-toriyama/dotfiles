@@ -184,11 +184,30 @@ class TestDotfilesLive(unittest.TestCase):
         self.assertNotIn("dotfiles-live --apply", out)
         out, err = self.live("--apply", code=1)
         self.assertIn("live edit    ~/.a\n", out)
-        self.assertIn("chezmoi apply ~/.b", out)
+        self.assertIn("chezmoi apply --recursive=false ~/.b", out)
         self.assertIn("darwin-rebuild switch", out)
         self.assertIn("Nothing was applied", err)
         self.assertEqual(self.read(".a"), "edited\n")
         self.assertFalse((self.home / ".b").exists())
+
+    def test_the_command_for_the_rest_keeps_the_live_edit(self) -> None:
+        # The rest is the directory, which gets another mode. The edit is in it.
+        self.merge({"chezmoi/dot_d/b": "b\n"})
+        self.live("--apply", code=0)
+        self.write(".d/b", "edited\n")
+        self.run_ok("chezmoi", "--source", str(self.author), "re-add")
+        self.merge({"chezmoi/dot_d/b": None, "chezmoi/private_dot_d/b": "b\n"})
+        out, _ = self.live("--apply", code=1)
+        self.assertIn("live edit    ~/.d/b\n", out)
+        self.run_ok("sh", "-c", out.split("only the rest: ")[1])
+        self.assertEqual((self.home / ".d").stat().st_mode & 0o777, 0o700)
+        self.assertEqual(self.read(".d/b"), "edited\n")
+
+    def test_a_file_deleted_on_this_mac_is_a_live_edit(self) -> None:
+        (self.home / ".a").unlink()
+        out, _ = self.live("--apply", code=1)
+        self.assertIn("live edit    ~/.a  (deleted on this Mac)\n", out)
+        self.assertFalse((self.home / ".a").exists())
 
     def test_a_file_that_chezmoi_never_wrote_is_a_live_edit(self) -> None:
         # `chezmoi apply` replaces such a file without a question.
@@ -270,6 +289,7 @@ class TestDotfilesLive(unittest.TestCase):
         self.merge({"flake.lock": "{}\n"})
         out, _ = self.live("--apply", code=0)
         self.assertIn("darwin-rebuild switch", out)
+        self.assertIn("after the switch, run dotfiles-live again", out)
 
     def test_a_script_that_fails_stays_undelivered(self) -> None:
         self.merge({"chezmoi/run_onchange_after_s.sh": "#!/bin/sh\nexit 1\n"})

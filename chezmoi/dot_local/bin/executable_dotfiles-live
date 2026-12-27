@@ -246,7 +246,8 @@ def in_order(paths: list[str]) -> list[list[str]]:
 
 def show(label: str, targets: list[Target]) -> None:
     for target in targets:
-        kind = KINDS.get(target.kind)
+        gone = target.edited and target.kind == "A"
+        kind = "deleted on this Mac" if gone else KINDS.get(target.kind)
         print(f"{label:<12} {target.shown}{f'  ({kind})' if kind else ''}")
 
 
@@ -257,16 +258,21 @@ def show_steps(steps: list[tuple[str, str]]) -> None:
 
 
 def decide(edits: list[Target], rest: list[Target]) -> list[tuple[str, str]]:
-    """What can be done about live edits, once the checkout is up to date."""
+    """What can be done about live edits, once the checkout is up to date.
+
+    Without --recursive=false, a directory brings every file in it along, and
+    chezmoi overwrites some live edits without a question (`from_main`).
+    """
+    command = "chezmoi apply --recursive=false"
     paths = " ".join(target.shown for target in edits)
     steps = [
         ("see it", f"chezmoi diff {paths}"),
         ("keep it", "bring it into the source: docs/operations.md, section 1"),
-        ("drop it", f"the user decides, and runs: chezmoi apply {paths}"),
+        ("drop it", f"the user decides, and runs: {command} {paths}"),
     ]
     if rest:
         others = " ".join(target.shown for target in rest)
-        steps.append(("leave it", f"deliver only the rest: chezmoi apply {others}"))
+        steps.append(("leave it", f"deliver only the rest: {command} {others}"))
     return steps
 
 
@@ -316,6 +322,8 @@ def deliver() -> int:
     old = git(checkout, "rev-parse", "HEAD")
     commit = pull(checkout)
     due = switch(checkout, old, commit)  # after the pull, nothing else shows it
+    if due:  # the switch can make a script due, such as that of `mise install`
+        due.append(("check", f"after the switch, run {PROG} again"))
     edits, rest = split(read_live(checkout, checkout, commit))
     if edits:
         show("undelivered", rest)
