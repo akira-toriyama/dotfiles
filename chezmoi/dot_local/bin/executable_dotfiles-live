@@ -64,6 +64,7 @@ SECONDS = 120  # for one command; `chezmoi apply` has no limit, see `apply`
 SWITCH = (
     "sudo /run/current-system/sw/bin/darwin-rebuild switch --flake {}#default --impure"
 )
+HOME_SWITCH = "nix run {0}#home-manager -- switch --flake {0}#default --impure"
 NIX = ("*.nix", "flake.lock", "home", "system")
 KINDS = {"A": "new", "D": "to delete", "R": "script"}
 SANDBOX = "The Bash sandbox can cause this: run it outside the sandbox."
@@ -281,11 +282,18 @@ def split(targets: list[Target]) -> tuple[list[Target], list[Target]]:
 
 
 def switch(checkout: Path, old: str, new: str) -> list[tuple[str, str]]:
-    """The step that nix changes between the two commits need."""
-    if not git(checkout, "diff", "--name-only", f"{old}...{new}", "--", *NIX):
+    """The step that nix changes between the two commits need.
+
+    --no-renames, because a file that moved from system/ to home/ changes both.
+    """
+    diff = ("diff", "--name-only", "--no-renames", f"{old}...{new}")
+    changed = git(checkout, *diff, "--", *NIX).splitlines()
+    if not changed:
         return []
-    command = SWITCH.format(shlex.quote(str(checkout)))
-    return [("switch", f"nix changed too, the user runs: {command}")]
+    where = shlex.quote(str(checkout))
+    if all(path.startswith("home/") for path in changed):
+        return [("switch", f"home/ changed too, run: {HOME_SWITCH.format(where)}")]
+    return [("switch", f"nix changed too, the user runs: {SWITCH.format(where)}")]
 
 
 def check(offline: bool) -> int:

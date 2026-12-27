@@ -154,6 +154,23 @@ class TestDotfilesLive(unittest.TestCase):
         steps = out[out.index("next:") :].splitlines()[1:]
         self.assertEqual([s.split()[0] for s in steps], ["pull", "switch", "apply"])
 
+    def test_a_change_of_home_alone_needs_no_sudo(self) -> None:
+        self.merge({"chezmoi/dot_a": "a2\n", "home/modules/x.nix": "{ }\n"})
+        out, _ = self.live(code=1)
+        self.assertIn("#home-manager -- switch --flake", out)
+        self.assertNotIn("sudo", out)
+        self.merge({"system/x.nix": "{ }\n"})
+        out, _ = self.live(code=1)
+        self.assertIn("sudo /run/current-system/sw/bin/darwin-rebuild switch", out)
+        self.assertNotIn("#home-manager", out)
+
+    def test_a_file_that_moves_from_system_to_home_needs_sudo(self) -> None:
+        self.merge({"system/x.nix": "{ }\n"})
+        self.live("--apply", code=0)
+        self.merge({"system/x.nix": None, "home/x.nix": "{ }\n"})
+        out, _ = self.live("--apply", code=0)
+        self.assertIn("darwin-rebuild switch", out)
+
     def test_offline_uses_the_last_fetch(self) -> None:
         self.merge({"chezmoi/dot_a": "a2\n"})
         self.git("fetch", "-q")

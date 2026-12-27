@@ -39,6 +39,10 @@
     CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS = "1";
   };
 
+  # A file that is in the way of a home file is renamed, and the switch goes on.
+  # Here and not in flake.nix, so that both switch commands do it.
+  home.backupFileExtension = "hm-backup";
+
   # home-manager の状態バージョン（安易に上げない）
   home.stateVersion = "24.11";
 }

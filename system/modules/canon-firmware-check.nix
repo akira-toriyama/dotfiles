@@ -20,14 +20,14 @@
   # not allowed under System Settings > Notifications, which a new Mac allows
   # once, for the Imprint's battery alert too).
   #
-  # By hand: /usr/bin/python3 <repo>/system/modules/scripts/canon-firmware-check.py /etc/profiles/per-user/<user>/bin /Volumes/workspace/github.com/akira-toriyama/canon
+  # By hand: /usr/bin/python3 <repo>/system/modules/scripts/canon-firmware-check.py ~/.nix-profile/bin /Volumes/workspace/github.com/akira-toriyama/canon
   launchd.user.agents.canon-firmware-check = {
     serviceConfig = {
       Label = "org.nixos.canon-firmware-check";
       ProgramArguments = [
         "/usr/bin/python3"
         "${./scripts/canon-firmware-check.py}"
-        "/etc/profiles/per-user/${username}/bin"
+        "/Users/${username}/.nix-profile/bin"
         "/Volumes/workspace/github.com/akira-toriyama/canon"
       ];
       StartCalendarInterval = map (hour: { Hour = hour; Minute = 0; }) (lib.range 10 21);

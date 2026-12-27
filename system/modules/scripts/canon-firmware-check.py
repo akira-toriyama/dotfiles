@@ -300,7 +300,7 @@ def report(
         "---",
         "",
         "- by hand: `python3 <dotfiles>/system/modules/scripts/canon-firmware-check.py"
-        f" /etc/profiles/per-user/$(id -un)/bin {clone}`",
+        f" ~/.nix-profile/bin {clone}`",
         f"- log: `tail -20 {LOG}`",
         "",
     ]

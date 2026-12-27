@@ -59,9 +59,11 @@
             home-manager.darwinModules.home-manager
             {
               home-manager.useGlobalPkgs = true;
-              home-manager.useUserPackages = true;
+              # false puts the packages in ~/.nix-profile, where the standalone
+              # homeConfigurations.default has to put them. So both commands activate
+              # the same generation, and a removed package is gone after either one.
+              home-manager.useUserPackages = false;
               home-manager.extraSpecialArgs = { inherit username; };
-              home-manager.backupFileExtension = "hm-backup";
               home-manager.users.${username} = import ./home/modules;
             }
 
@@ -128,6 +130,18 @@
         extraModules = [ bootstrapBrewOverride brewCanaryOverride ];
       };
 
+      # home/ alone, without sudo (docs/operations.md, section 4). It has to build the
+      # generation that darwinConfigurations.default builds: the same pkgs, arguments
+      # and modules. `--impure` is for detectUser.
+      homeConfigurations.default = home-manager.lib.homeManagerConfiguration {
+        pkgs = import nixpkgs {
+          system = "aarch64-darwin";
+          config = import ./system/nixpkgs-config.nix { inherit (nixpkgs) lib; };
+        };
+        extraSpecialArgs = { username = detectUser; };
+        modules = [ ./home/modules ];
+      };
+
       # `nix develop .#lint --command scripts/lint` が食う shell。CI の lint job も同じ経路。
       # ここに宣言したものだけが PATH に載るので、開発機の brew 版（PATH は
       # /opt/homebrew/bin が nix profile より前）が混ざらない —— 検査ツールを
@@ -171,5 +185,9 @@
       # 403 リスクがあった。ここを経由すれば flake.lock の nix-darwin が使われる。
       packages.aarch64-darwin.darwin-rebuild =
         nix-darwin.packages.aarch64-darwin.darwin-rebuild;
+
+      # The same for the command that switches homeConfigurations.default.
+      packages.aarch64-darwin.home-manager =
+        home-manager.packages.aarch64-darwin.home-manager;
     };
 }
