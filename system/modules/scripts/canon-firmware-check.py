@@ -146,7 +146,16 @@ def last_line(text: str) -> str:
 
 
 def fetch(clone: str) -> Optional[str]:
-    """None when origin/main is fetched, else why not."""
+    """None when origin/main is fetched, else why not.
+
+    A `git pull` in the clone that overlaps this fetch can fail in two ways:
+    both list main in FETCH_HEAD ("Cannot fast-forward to multiple branches"),
+    or this fetch moves origin/main first ("cannot lock ref").
+    --no-write-fetch-head prevents the first. The second needs a commit the
+    clone has not fetched, and goes away when the pull is run again. A ref of
+    this script's own would prevent it too, but the canon-dongle wrapper runs
+    the dongle.py of origin/main, which would then lag behind the commit it
+    checks."""
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
     argv = [
         "git",
@@ -158,6 +167,7 @@ def fetch(clone: str) -> Optional[str]:
         "http.lowSpeedTime=20",
         "fetch",
         "--quiet",
+        "--no-write-fetch-head",
         CANON_URL,
         FETCH_REFSPEC,
     ]
