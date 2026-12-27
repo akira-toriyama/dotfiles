@@ -89,12 +89,12 @@
         homebrew.onActivation.autoUpdate = lib.mkForce true;
       };
 
-      # CI 専用。homebrew-nonfatal.nix の封じ込めが本当に効くかを実証するためだけの
-      # 存在しない formula。**.default にも .ci にも足さないこと** —— bootstrapBrewOverride
-      # に混ぜると実機構成に載る。
-      # 存在しない名前は brew bundle を fetch 段で落とすので、これを .#ci に入れると
-      # cask が 1 つも install されず ci.yml の cask 検証を巻き添えにする。別 attr に
-      # 隔離して smoke の最後に 1 回だけ流す。
+      # CI only: a formula that does not exist, to prove that homebrew-nonfatal.nix
+      # contains a failed bundle. **Never add it to .default or .ci**: through
+      # bootstrapBrewOverride it would reach the real machine.
+      # It has a configuration of its own because in .#ci every bundle would fail, and
+      # the checks of ci.yml could not tell a real failure from this one. The smoke job
+      # switches to it once, as its last step.
       brewCanaryOverride = { lib, ... }: {
         homebrew.brews = lib.mkAfter [ "dotfiles-ci-canary-do-not-declare" ];
       };
