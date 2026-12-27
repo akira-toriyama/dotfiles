@@ -372,7 +372,7 @@ chezmoi management, and **the app side only reads it** (dotfiles never launches 
 
 - `__NIX_DARWIN_SET_ENVIRONMENT_DONE` — the flag behind the false positive where the parent
   shell right after a switch looks like it has a broken PATH. **Verify in a new terminal** or
-  with `env -i HOME=$HOME /bin/zsh -l -c '...'`.
+  with `env -i HOME=$HOME USER=$USER /bin/zsh -l -c '...'`.
 - `nix.enable = false` — the default that avoids double management with Determinate Nix.
   Do not touch `/etc/nix/nix.custom.conf`.
 - ByHost domain (`-currentHost`) — **cannot be written** from `system.defaults`.

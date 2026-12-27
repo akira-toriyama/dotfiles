@@ -17,7 +17,7 @@
 {{- $azookey := "Library/Containers/dev.ensan.inputmethod.azooKeyMac" }}
 {{- $data := joinPath .chezmoi.homeDir $azookey "Data" }}
 {{- if contains "not permitted" (output "/bin/sh" "-c" "LC_ALL=C ls \"$1\" 2>&1 >/dev/null || :" "sh" $data) }}
-{{- warnf "skipped azooKey's settings: macOS denies this terminal access to ~/%s. Allow it in System Settings > Privacy & Security > Files & Folders, then run chezmoi apply again." $azookey }}
+{{- warnf "skipped azooKey's settings: macOS denies this terminal access to ~/%s. No way to allow it is known (macOS 27.3.1). chezmoi handles every other file as usual, and checks the access again on each run." $azookey }}
 {{ $azookey }}
 configure-azookey.sh
 {{- end }}
