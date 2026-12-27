@@ -205,11 +205,19 @@ jq -r '.cachedUsageUtilization | "\((now - .fetchedAtMs / 1000) / 60 | floor) mi
 3. `gh pr diff <番号>` と、変わったファイルを読む。task の本文の done の条件と照らして review する。
 4. `prq` の `annotations` が示すコマンドで、review の印を付ける。直すところがあれば、印を付けた後に commit して push
    する。
-5. `cifail wait --pr <番号>` で CI を待ち（待ち方は CLAUDE.md の 3 節）、次の節に進む。
+5. 次の節に進み、CI を待つ。
 
-### pull request の CI を待った後
+### pull request の CI を待つ
 
-`prq <番号>` を 1 回打つ。exit code だけでなく、次の 2 つも読む。`gh pr checks` は、`claude-pr-state-guard` が止める。
+`cifail` は、サンドボックスの外で実行する。
+
+- 10 分で終わらない見込みなら、`cifail wait --pr <番号> --max-block 40m --timeout 40m` を `run_in_background` で動かす。
+  `--max-block` が無いと、背景でも 9 分で `pending`（exit 124）になって戻る。待っている間の返答は、CLAUDE.md の 3 節の
+  とおりにする。
+- 10 分で終わる見込みなら、Bash の `timeout` に 600000 を渡し、`cifail wait --pr <番号>` を前景で動かす。
+
+待ちが終わったら、`prq <番号>` を 1 回打つ。exit code だけでなく、次の 2 つも読む。`gh pr checks` は、
+`claude-pr-state-guard` が止める。
 
 - `blockers` と `non_blocking`: 赤い check。`non_blocking` に赤い check があっても、exit code は 0 になる。
 - `annotations`: check が赤い理由と、次に打つコマンド。review を求める check（`.github` の
