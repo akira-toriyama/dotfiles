@@ -474,6 +474,12 @@ in
     # that hook on.
     (sourceBuiltCLI { name = "prq"; })
 
+    # quern: the same source-build wrapper. It answers SQL about the JSON on stdin
+    # and reads nothing else. ~/.cache/quern also holds what the quern repo's own
+    # scripts download (duckdb/, golangci-lint/ and so on), so nothing here may
+    # clear that directory as a whole.
+    (sourceBuiltCLI { name = "quern"; })
+
     # glyph: furrow と同型の source-build ラッパ。commit 規約（gitmoji → semver →
     # notes）の正本 CLI で、これが PATH に居ないと規約違反は push して CI が回るまで
     # 分からない（t-g6z9 の事故: scope の大文字 1 文字で commit-lint exit 3 → force-push
