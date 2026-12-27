@@ -26,10 +26,11 @@ cifail wait --sha main -R owner/repo  # commit、branch、tag
 cifail wait --run 123 -R owner/repo   # run 1 つ
 ```
 
-- turn の中で待つ。`run_in_background` に入れて turn を終えることは、projects の
-  [CLAUDE.md](https://github.com/akira-toriyama/projects/blob/main/CLAUDE.md) の 3 節が禁じている。
-- 1 回の呼び出しは、既定で 9 分まで待つ。Bash の `timeout` に 600000 を渡す。exit 124 で 1 行目が
-  `pending` なら、同じコマンドをもう一度打つ。
+- 1 回の呼び出しは、既定で 9 分まで待つ。前景で打つときは、Bash の `timeout` に 600000 を渡す。
+- 10 分で終わらない見込みなら、`--max-block 40m --timeout 40m` を付けて `run_in_background` で動かす。その間に turn を
+  終えるときの返し方は、projects の [CLAUDE.md](https://github.com/akira-toriyama/projects/blob/main/CLAUDE.md) の
+  3 節にある。
+- exit 124 で 1 行目が `pending` なら、同じコマンドをもう一度打つ。
 - exit 0 は、run が 1 つも無かったとき（1 行目が `no_runs`）にも返る。
 - 複数の commit や pull request は、1 つずつ順に待つ。
 
@@ -52,16 +53,11 @@ prq 42 -R owner/repo
 ## 自分で起動する処理
 
 - 10 分（Bash の `timeout` の上限）までに終わり、その間にほかにすることが無いなら、`timeout` を付けて前景で動かす。
-- それ以外は、`run_in_background` で起動して、ほかの作業を続ける。待つためのコマンドは要らない。
-- ほかの作業が無くなったら、turn を終えて知らせを待つ。ただし、agent team の teammate は turn を終えない。最後の返答が
-  そのまま lead に届き、作業が終わったように見える。teammate は、終わりの行をログに残して、それを待つ。
-
-```sh
-# run_in_background で起動する。最後の exit が無いと、失敗しても知らせは exit code 0 になる
-make test >"$LOG" 2>&1; rc=$?; echo "exit=$rc" >>"$LOG"; exit $rc
-# 前景で待つ。exit 124 なら、もう一度打つ
-wait4x exec "grep -q ^exit= $LOG" -q -t 9m; tail -3 "$LOG"
-```
+- それ以外は、`timeout 40m <コマンド>` のように期限を付けて、`run_in_background` で動かす。待つためのコマンドは
+  要らない。
+- ほかの作業が無くなったら、turn を終える。処理が終わると、知らせで起きる。agent team の teammate は、最後の返答に、
+  待っているものと期限を書く。書かないと、lead には作業が終わったように見える。
+- コマンドの後ろに `echo "exit=$?"` を付けない。処理が失敗しても、知らせの exit code は `echo` の 0 になる。
 
 ## ログの行
 
