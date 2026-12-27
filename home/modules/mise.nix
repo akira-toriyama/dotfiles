@@ -9,7 +9,7 @@
   # プロジェクト個別バージョンは `mise use node@20` 等で `.mise.toml` を
   # 自動生成して上書きする (リポジトリ管理対象外)。
   #
-  # 【方針】言語ランタイム（go / node / python / deno / rust 等）は **mise に一元化**する。
+  # 【方針】言語ランタイム（go / node / python / rust 等）は **mise に一元化**する。
   # ・per-project の版切替は mise の本領。nix `home.packages` は非ランタイムの CLI 用、
   #   homebrew は GUI/cask + nixpkgs 未収録の例外 CLI 用（言語ランタイムは置かない）。
   # ・source-build ラッパ（packages.nix の furrow/pare/cifail 等）の build go も
@@ -36,7 +36,6 @@
     globalConfig.tools = {
       node = "lts";
       python = "3.13";
-      deno = "latest";
       # dev go（`go run`/`go test`）兼 source-build ラッパの primary build go。
       # "latest" 宣言なので各 repo の go.mod floor を満たす前提（↑ヘッダの方針）。
       go = "latest";
