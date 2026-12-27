@@ -25,17 +25,19 @@ Applies to: `executable_git-stale-check` / `executable_zmk-log-capture.sh` /
 `executable_claude-fanout-cwd-guard` /
 `executable_claude-board-shard-guard` / `executable_claude-bash-cwd-guard` /
 `executable_claude-epic-guard` / `executable_claude-pipestatus-guard` /
+`executable_claude-pr-state-guard` / `executable_claude-vncdo-guard` /
 `executable_claude-shared-body-guard` / `executable_claude-wo-delete-guard` /
 `executable_claude-context-note` / `executable_claude-model-note` /
 `executable_claude-prose-lint` / `executable_claude-epic-title` /
-`executable_imprint-battery-notify` / `modify_settings.json`.
+`executable_imprint-battery-notify` / `modify_settings.json`. Two of them have no `set` line at all:
+`executable_claude-pr-state-guard` and `executable_claude-vncdo-guard`.
 
 `modify_settings.json` is the extreme case of this category: on failure it **passes stdin through and exits 0**
 (doing nothing is cheaper than writing a broken settings.json).
 
 ### ② one-shot execution — stops at the first failure
 
-`install.sh`, `chezmoi/run_onchange_*`, `system/modules/scripts/*.sh`, `.githooks/pre-push`,
+`install.sh`, `chezmoi/run_*`, `system/modules/scripts/*.sh`, `.githooks/pre-push`,
 `executable_claude-lead-handover`.
 
 Things a human, Claude or chezmoi runs explicitly, and which should stop when they fail partway. The shebang
@@ -99,11 +101,16 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 | `executable_claude-agent-usage` | `scripts/test_claude_agent_usage.py` |
 | `executable_claude-lead-handover` | `scripts/test_claude_lead_handover.py` |
 | `executable_git-wo-delete` | `scripts/test_git_wo_delete.py` |
+| `executable_claude-task-check` | `scripts/test_claude_task_check.py` |
+| `executable_claude-team-status` | `scripts/test_claude_team_status.py` |
+| `executable_furrow-epic-table` | `scripts/test_furrow_epic_table.py` |
+| `run_after_provision-op-sa-token.sh` | `scripts/test_provision_op_sa_token.py` |
 | `modify_settings.json` | `scripts/test_modify_settings.py` |
 | `brew-bundle-nonfatal.sh` | `scripts/test_brew_bundle_nonfatal.py` |
 | `scripts/lint` itself | `scripts/test_lint.py` |
 
-`scripts/lint`, the last row, is Python and is listed for completeness; it is not a shell script.
+`executable_claude-task-check`, `executable_claude-team-status`, `executable_furrow-epic-table` and
+`scripts/lint` are Python, not shell scripts. They are listed for completeness.
 `chezmoi/dot_local/lib/claude-hooks/mask.awk` has no row: the tests of `executable_claude-pr-state-guard` and
 `executable_claude-shared-body-guard`, the two hooks that read it, cover it.
 
@@ -116,7 +123,7 @@ No tests: `.githooks/pre-push` / `executable_op-sa` / `executable_zmk-log` /
 `executable_zmk-log-capture.sh` / `executable_imprint-battery-notify` /
 `run_onchange_after_configure-azookey.sh` /
 `run_onchange_after_enable-git-hooks.sh` / `run_onchange_after_install-claude-code.sh` /
-`run_onchange_after_install-xcode.sh` / `run_onchange_after_provision-op-sa-token.sh` /
+`run_onchange_after_install-xcode.sh` /
 `run_onchange_after_register-claude-mcp.sh` / `run_onchange_after_setup-rex-for-claude.sh.tmpl` /
 `run_onchange_install-vscode-extensions.sh` /
 `install.sh` / `add-homebrew.sh` / `check-dotfiles-drift.sh` / `sprite-daily.sh`.

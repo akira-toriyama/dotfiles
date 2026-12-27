@@ -7,7 +7,7 @@ on:
     branches: [main]
   schedule:
     # 毎日 15:00 UTC = 00:00 JST。cold な再現検証を定期実行し upstream drift
-    # (flake.lock 不変でも nix-darwin/master・cask tap・substituter が動いた等) を拾う。
+    # (flake.lock 不変でも cask tap・substituter が動いた等) を拾う。
     - cron: '0 15 * * *'
   workflow_dispatch:
 
@@ -61,7 +61,7 @@ jobs:
         with:
           # gitleaks git は全 ref の全履歴を見る。既定 fetch-depth: 1 だと
           # 「1 commits scanned」で緑になり、実質何も検査していない状態になる。
-          # この repo は 299 commits・939 KB・70ms なので全履歴でもコストはゼロ。
+          # この repo の履歴は小さいので、全履歴を取ってもコストは小さい。
           fetch-depth: 0
           # CI-only, never pushes — drop the persisted checkout token. t-yaxa
           persist-credentials: false
@@ -258,7 +258,7 @@ jobs:
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # main
 
       - name: nix-darwin build (default host alias)
-        run: nix run nix-darwin/master#darwin-rebuild -- build --flake .#default --show-trace
+        run: nix run .#darwin-rebuild -- build --flake .#default --show-trace
 
   # 実 switch によるスモークテスト。新PCで install.sh を回した時の挙動を
   # macos-latest runner で再現する(masApps だけ App Store サインイン不要のため空)。
@@ -286,7 +286,7 @@ jobs:
         run: sudo rm -rf /opt/homebrew /usr/local/Homebrew /usr/local/bin/brew
 
       - name: darwin-rebuild switch (CI variant, masApps 空)
-        run: sudo nix run nix-darwin/master#darwin-rebuild -- switch --flake .#ci --show-trace
+        run: sudo nix run .#darwin-rebuild -- switch --flake .#ci --show-trace
 
       - name: Verify CLI on PATH（flake から自動導出 = drift しない）
         # GitHub Actions の step shell は login shell ではないので
@@ -396,7 +396,7 @@ jobs:
         # FLAKE_HOST 既定は default、check-dotfiles-drift.sh は default 固定）。
         run: |
           set -o pipefail
-          sudo nix run nix-darwin/master#darwin-rebuild -- switch --flake .#ci-brew-canary --show-trace 2>&1 | tee /tmp/canary.log
+          sudo nix run .#darwin-rebuild -- switch --flake .#ci-brew-canary --show-trace 2>&1 | tee /tmp/canary.log
           if ! grep -q 'BREW-BUNDLE-FAILED' /tmp/canary.log; then
             echo "::error::brew の失敗が無音になっている（BREW-BUNDLE-FAILED が出ていない）"; exit 1
           fi

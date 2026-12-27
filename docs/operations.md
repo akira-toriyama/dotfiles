@@ -329,6 +329,8 @@ For a new one, **`run_onchange_` is the default** (idempotent), not `run_once_`.
 
 Do not use a plain `run_` or `run_after_` script, which runs on every apply. `chezmoi status` lists it as `R` and `chezmoi verify` exits 1 even right after an apply, so the pre-push hook (§5.11) would warn on every push that touches chezmoi/ (measured 2026-12-27, chezmoi 2.70.5).
 
+`run_after_provision-op-sa-token.sh` is the one exception, because its work can become possible only after the first apply: it needs `op signin`. A `run_onchange_` script that skips and exits 0 is recorded as done, and the apply after the sign-in does not run it (measured 2026-12-27, chezmoi 2.70.5). [`chezmoi/.chezmoiignore`](../chezmoi/.chezmoiignore) leaves the script out once the token file has content, so `status` is empty and `verify` exits 0 from then on (`scripts/test_provision_op_sa_token.py`). Until then, the `R` means that the token is missing.
+
 #### House rule: the blast radius when moving `.tmpl` / the chord config
 
 - **The `.tmpl` itself is read-only**: `run_onchange_after_chord-validate.sh.tmpl` only reads the chord config with `include` and runs `chord config --validate`, so **it does not write to another repo and produces no side effects**. `verify-chord-validate.yml` also narrows its apply target to `~/.config/chord`. There is no need to worry that "editing the `.tmpl` breaks another repo".
