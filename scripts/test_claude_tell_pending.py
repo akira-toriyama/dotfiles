@@ -134,6 +134,10 @@ class Rows(Hook):
         self.epic("e-aaaa", HEADING, "", "最後の報告で出す。", "", "- one")
         self.assertEqual(self.shown(self.run_hook()), "e-aaaa  a title\n- one")
 
+    def test_the_items_of_a_numbered_list_are_rows(self) -> None:
+        self.epic("e-aaaa", HEADING, "1. one", "2. （聞いた → 採る）two", "10. three")
+        self.assertEqual(self.shown(self.run_hook()), "e-aaaa  a title\n- one\n- three")
+
     def test_an_indented_line_belongs_to_the_row_above_it(self) -> None:
         self.epic(
             "e-aaaa",

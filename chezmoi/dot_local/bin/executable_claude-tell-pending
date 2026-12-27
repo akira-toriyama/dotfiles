@@ -75,7 +75,7 @@ pending=$(
         split("\n") | .[index($heading) + 1:]
         | reduce .[] as $line ({rows: []};
             if .ended then .
-            elif $line | test("\\A- ") then .rows += [$line]
+            elif $line | test("\\A(?:[-*+]|\\d+[.)]) ") then .rows += [$line | sub("\\A[^ ]+"; "-")]
             elif $line | test("\\A#") then .ended = true
             elif .rows == [] or ($line | test("\\A\\s*\\z")) then .
             elif $line | test("\\A\\s") then .rows[-1] += ($line | sub("\\A\\s+"; " "))
@@ -101,7 +101,7 @@ printf '%s\n' "$pending" | jq -rs --arg commit "${commit:-不明}" --argjson mos
   ( "中央の board の開いている epic に、行き先の無い「人間に伝えること」の行があります"
   + "（手元の checkout を読んだもの。最後の commit は \($commit)）。\n"
   + "自分が受け持つ epic の行だけを扱います。最後の報告でまとめて人間に伝え、伝えた行には行き先を"
-  + "「→ task の id」か「→ task なし」の形で書き足します（projects の CLAUDE.md の 3 節）。\n" ) as $intro
+  + "「→ task の id」か「→ task なし」の形で書き足します（projects の CLAUDE.md の 3 節）。行頭に（…）の印がある行は、印の中に書きます。\n" ) as $intro
   | first(
       ( (240, 180, 120, 80, 40) as $width
         | $intro + "「…」で切れた行の全文は `furrow show <epic>` で読めます。\n\n"
