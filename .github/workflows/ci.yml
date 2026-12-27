@@ -11,8 +11,10 @@ on:
     - cron: '0 15 * * *'
   workflow_dispatch:
 
+# The event is part of the group: without it, the nightly run cancelled the run of a
+# push merged minutes earlier (run 51609293179, 2026-12-24).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 # Least privilege, made explicit — closes zizmor's excessive-permissions
@@ -448,8 +450,14 @@ jobs:
   # 通知を発生させる（issue の新規作成/コメントはデフォルトで通知が飛ぶ）。
   # 緑に戻った run が同じ issue を close する — 07-19 起票の #223 は main が緑でも
   # 89 comment を抱えて open のままだった（t-9d6c）。cancelled は赤でも緑でもない:
-  # main の cancelled は concurrency の追い越しで、真偽は後続 run が決める
+  # main の cancelled は同じ event の後続 run による追い越しで、真偽は後続 run が決める
   # （11-02 run 41370044017 は cancelled で誤報、4 分後の run が success）。
+  #
+  # Runs of different events overlap and can reach this job together, in any order:
+  #   - Two red runs can each create an issue, so a green run closes every match.
+  #   - A green run of an older commit can end after a red run of a newer one, so only
+  #     a run of main's tip closes.
+  #   - The issues are listed without --search, whose index can trail a new issue.
   notify-red-main:
     name: notify red main
     if: always() && github.event_name != 'pull_request'
@@ -467,6 +475,7 @@ jobs:
       - darwin-switch-smoke
     runs-on: ubuntu-latest
     permissions:
+      contents: read # the commit at main's tip
       issues: write
     steps:
       - name: Create or comment on the red-main issue, or close it on green
@@ -476,24 +485,32 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
           # skipped は failure ではない（push では docs-link-check-external が skipped）。
           RED: ${{ contains(needs.*.result, 'failure') }}
           CANCELLED: ${{ contains(needs.*.result, 'cancelled') }}
         run: |
           title="CI red on main"
-          num=$(gh issue list --repo "$REPO" --state open \
-            --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+          issues=$(gh issue list --repo "$REPO" --state open --limit 1000 --json number,title)
+          nums=$(jq -r --arg title "$title" '.[] | select(.title == $title) | .number' <<<"$issues")
           if [ "$RED" = "true" ]; then
             body="\`$EVENT\` run failed: $RUN_URL"
-            if [ -n "$num" ]; then
-              gh issue comment "$num" --repo "$REPO" --body "$body"
+            if [ -n "$nums" ]; then
+              gh issue comment "${nums%%$'\n'*}" --repo "$REPO" --body "$body"
             else
               gh issue create --repo "$REPO" --title "$title" --body "$body"
             fi
           elif [ "$CANCELLED" = "true" ]; then
             echo "cancelled run — neither red nor green; the next run decides"
-          elif [ -n "$num" ]; then
-            gh issue close "$num" --repo "$REPO" --comment "main is green again: \`$EVENT\` run $RUN_URL"
-          else
+          elif [ -z "$nums" ]; then
             echo "main is green and no red-main issue is open"
+          else
+            tip=$(gh api "repos/$REPO/commits/main" --jq .sha)
+            if [ "$tip" = "$SHA" ]; then
+              for num in $nums; do
+                gh issue close "$num" --repo "$REPO" --comment "main is green again: \`$EVENT\` run $RUN_URL"
+              done
+            else
+              echo "main moved on from $SHA to $tip — the run of the tip decides"
+            fi
           fi
