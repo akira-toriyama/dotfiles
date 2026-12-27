@@ -12,6 +12,7 @@ What is pinned:
      over, and are counted when no width fits
   5. fail-open: no jq, no ps, no board, invalid stdin → no output, exit 0; an
      epic whose file is not JSON is left out alone
+  6. the rows of one epic: in full and alone, and what cannot be read is an error
 
 PATH holds jq, a stub of ps and the system directories. The stub prints STUB_PS
 only when it is asked for the parent of the hook, which is this process.
@@ -307,6 +308,31 @@ class FailOpen(Hook):
         (self.board / "epics" / "e-aaaa.json").write_text("<<<<<<< x\n{}\n")
         (self.board / "epics" / "e-bbbb.json").unlink()
         self.assertEqual(self.shown(self.run_hook()), "e-cccc  a title\n- three")
+
+
+class OneEpic(Hook):
+    def test_its_pending_rows_in_full(self) -> None:
+        long = "- " + "あ" * 300
+        self.epic("e-aaaa", HEADING, long, "- x → [[t-aaaa]]", "- one", "  more")
+        self.epic("e-bbbb", HEADING, "- two")
+        p = self.run_hook("e-aaaa")
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        self.assertEqual(p.stdout, f"{long}\n- one more\n")
+
+    def test_no_row_and_no_section_print_nothing(self) -> None:
+        for lines in ((HEADING, "- 無し。"), ("## 経過", "- one")):
+            with self.subTest(lines=lines):
+                self.epic("e-aaaa", *lines)
+                self.assertSilent(self.run_hook("e-aaaa"))
+
+    def test_what_cannot_be_read_is_an_error(self) -> None:
+        self.epic("e-aaaa", HEADING, "- one")
+        for args, path in ((("e-zzzz",), None), (("e-aaaa",), str(self.tmp))):
+            with self.subTest(args=args, path=path):
+                p = self.run_hook(*args, path=path)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertEqual(p.stdout, "")
+                self.assertNotEqual(p.stderr, "")
 
 
 if __name__ == "__main__":

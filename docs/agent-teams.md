@@ -743,6 +743,12 @@ Unverified: a lead with a teammate at work.
 
 ### Handing the lead over
 
+[`claude-lead-brief`](../chezmoi/dot_local/bin/executable_claude-lead-brief) prints a draft of the section
+`## lead の交代`, with what the board and GitHub can tell. It lists the pull requests that were merged after the lead
+began, and takes that time from the transcript of the session in `CLAUDE_CODE_SESSION_ID`: the first record that has
+a `timestamp`. The 9 records before it had none (measured on 2.1.358, 2026-12-27). Unverified: a lead whose human ran
+`/clear`, for which the list may start at that point.
+
 [`claude-lead-handover`](../chezmoi/dot_local/bin/executable_claude-lead-handover) starts the next lead in a new
 Rex tab and closes the pane of the lead that runs it. The header of the script gives the reason for each check. The
 rest of this subsection was measured on 2.1.357 and Rex 1.0.1, on 2026-12-23 unless a line says otherwise.
