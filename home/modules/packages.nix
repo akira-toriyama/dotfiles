@@ -284,8 +284,8 @@ in
 
     # === the checks of the other repos ===
     # The scripts/check.sh of furrow, quern and other Go repos skips a tool that is not
-    # on PATH, and its green run then goes red in CI. CI does not take these three from
-    # this flake but from the reusable workflows of akira-toriyama/.github, so the
+    # on PATH, so a run that is green here can go red in CI. CI takes these three not
+    # from this flake but from the reusable workflows of akira-toriyama/.github, so the
     # versions differ. One verdict is known to differ: `taplo fmt --check` reads hidden
     # directories such as .furrow/ here and not in CI (0.10.0 against npm's @taplo/cli
     # 0.7.0, measured 2026-12-27).
