@@ -68,6 +68,13 @@
       # that finds the app older than the cask would stop the server that holds
       # the sessions: each removes its launchd job (read in Homebrew 6.0.13).
       "rex-app"
+      # The fonts of Rex: JetBrains Mono for its ligatures, and BIZ UDGothic for
+      # Japanese, which JetBrains Mono lacks. Rex can use two fonts (Settings >
+      # Terminal > Advanced Font Settings > Fallback fonts), so neither has to be
+      # a merged font such as UDEV Gothic. Rex keeps the choice in its own
+      # preferences, which this repo does not manage.
+      "font-jetbrains-mono"
+      "font-biz-udgothic"
       "google-chrome"       # ブラウザ
       "the-unarchiver"      # 解凍
       "visual-studio-code"  # エディタ（主力。zed は統合して drop）
