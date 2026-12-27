@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# claude-session-env — Claude Code SessionStart hook: give the Bash calls of a
+# session a $TMPDIR of their own, and in the sandbox a Go build cache that they
+# can write.
+#
+# Why this exists. Every session on the machine shares $TMPDIR, and the sandbox
+# text of Claude Code sends temporary files there. So a common name such as
+# `old` or `edit.py` is another session's file. On 2026-12-23:
+#   - projects t-rdph: `tar -x -C $TMPDIR/base` put a repo over another
+#     session's copy of quern, and replaced 24 files.
+#   - projects t-sx2m: `> $TMPDIR/lint.log`, `f1` and `f2` replaced files that
+#     could not be brought back.
+#
+# How. Claude Code runs the contents of $CLAUDE_ENV_FILE before each Bash
+# command of the session (code.claude.com/docs/en/hooks#persist-environment-variables).
+# $TMPDIR becomes the session's scratchpad, the input's `scratchpad_dir`. Claude
+# Code makes that directory, the sandbox can write it, and the retention sweep
+# deletes it together with the transcript. What was measured, and where:
+# docs/agent-teams.md, "Temporary files".
+#
+# The cache. Go's default one, ~/Library/Caches/go-build, cannot be written in
+# the sandbox, so sessions set GOCACHE=$TMPDIR/gocache: 233 of them in the week
+# to 2026-12-27. In a $TMPDIR per session that would be one cache per session,
+# and one such cache held 8.8 GB. So the line for GOCACHE comes first, while
+# $TMPDIR is still the directory that the sessions share. Outside the sandbox
+# Go keeps its default: a build there must not take objects that a sandboxed
+# command can write. SANDBOX_RUNTIME is 1 in the sandbox and unset outside it
+# (measured on Claude Code 2.1.358). The docs do not name it.
+#
+# A headless session (`claude -p`) has no scratchpad (measured on 2.1.358). It
+# keeps the shared $TMPDIR, and gets the cache only.
+#
+# Fail-open: no $CLAUDE_ENV_FILE → do nothing. No jq, an unparseable stdin, or a
+# scratchpad that is not there → $TMPDIR stays as it is.
+#
+# Owned by dotfiles (chezmoi → ~/.local/bin/claude-session-env). Wired from
+# ~/.claude/settings.json hooks.SessionStart by modify_settings.json
+# (item 37). Tests: scripts/test_claude_session_env.py (unittest, CI).
+set -u
+
+[ -n "${CLAUDE_ENV_FILE:-}" ] || exit 0
+
+dir=$(jq -r '.scratchpad_dir | strings' 2>/dev/null) || dir=
+
+{
+  # shellcheck disable=SC2016  # the Bash call expands it
+  printf '%s\n' 'if [ -n "${SANDBOX_RUNTIME:-}" ]; then export GOCACHE="${GOCACHE:-$TMPDIR/gocache}"; fi'
+  if [ -n "$dir" ] && [ -d "$dir" ]; then printf 'export TMPDIR=%q\n' "$dir"; fi
+} >>"$CLAUDE_ENV_FILE" 2>/dev/null
+exit 0

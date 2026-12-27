@@ -437,28 +437,33 @@ the steps of both teammates for the measurements below. Unverified: the same ste
 
 ## Temporary files
 
-`$TMPDIR` is one directory outside the Bash sandbox, under `/var/folders`, and another one inside it,
-`/tmp/claude-501`. Every session of the same user shares both (measured with two sessions on each side). So
-`$TMPDIR/pr-body.md` is the same file for every session, and a file written inside the sandbox is not the file
-that the same name gives outside it.
+In a Bash call of an interactive session, `$TMPDIR` is the session's own scratchpad. The SessionStart hook
+[`claude-session-env`](../chezmoi/dot_local/bin/executable_claude-session-env) sets it, because every session of
+the same user shares the `$TMPDIR` that Claude Code sets: one directory outside the Bash sandbox, under
+`/var/folders`, and another one inside it, `/tmp/claude-501` (measured with two sessions on each side). The header
+of the hook names the two tasks that destroyed another session's files there.
 
+- The value holds in a lead, in its pane teammate, which has a scratchpad of its own, and after `/compact`. A
+  value set the same way also held after `cd`, after `EnterWorktree`, in a subagent and after `--resume`. All were
+  measured inside the sandbox, on 2.1.358 (2026-12-27), with the hook in a file passed with `--settings`.
+- Unverified: a call outside the sandbox. The docs say that
+  [each Bash command](https://code.claude.com/docs/en/hooks#persist-environment-variables) runs the lines that the
+  hook wrote, and name no exception for one outside it.
+- Two things still use the shared directory: a call that names it by its path, and a session started with
+  `claude -p`. The latter has no scratchpad: its SessionStart input holds no `scratchpad_dir` (measured on 2.1.358).
+- The hook also sets `GOCACHE` inside the sandbox, to `/tmp/claude-501/gocache`, one cache for all sessions. The
+  sandbox cannot write Go's default cache, and one cache in a scratchpad held 8.8 GB.
+- Claude Code deletes a scratchpad
+  [together with the transcript](https://code.claude.com/docs/en/claude-directory#session-scratchpad-directory),
+  after 30 days by default.
 - `claude-shared-body-guard` denies a `gh pr` or `furrow` call that reads the body of a pull request or a task
-  from such a directory, and a copy of a Markdown file from there to a scratchpad. The header of
+  from `$TMPDIR`, `/tmp` or `/var/folders`, and a copy of a Markdown file from there to a scratchpad. It denies
+  `$TMPDIR` in every session, because a hook cannot see the variables of the call. The header of
   [the hook](../chezmoi/dot_local/bin/executable_claude-shared-body-guard) names the three pull requests and the
   task that got another session's text, and what the hook does not catch.
-- `claude-tmpdir-guard` denies a Bash call that writes over, extracts into or removes something in such a
-  directory, when it is there already and the session has not met it: no earlier call of the session names it, and
-  no earlier result prints its path. The header of
-  [the hook](../chezmoi/dot_local/bin/executable_claude-tmpdir-guard) names the two tasks that destroyed another
-  session's files, and what the hook does not catch.
-- Names in the shared directory collide often. In the transcripts of 2026-12-20 to 2026-12-27, 1,674 Bash calls
-  wrote to a name that an earlier call had written. Replayed with the transcript cut at the call,
-  `claude-tmpdir-guard` refused 723 of them, in 358 sessions. The names it refused most were `edit.py`, `pr.md` and
-  `msg`. In 4 of the 723 the file was the session's own, written after a `cd` into the directory.
 - A body in a heredoc on stdin (`--body-file - <<'EOF'`, `furrow note <id> - <<'EOF'`) needs no file.
 - The scratchpad directory that the system prompt names is the session's own, and its path is the same on both
-  sides of the sandbox (measured). Two sessions started with `claude -p` said that their system prompt names
-  none (measured). Unverified: whether in-process teammates share the lead's scratchpad.
+  sides of the sandbox (measured). Unverified: whether in-process teammates share the lead's scratchpad.
 
 ## Writing to the board from a worktree
 

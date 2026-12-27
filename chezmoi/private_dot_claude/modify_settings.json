@@ -121,10 +121,10 @@
 #      tab. Timeout 10 s: the prompt waits for the hook.
 #  36. SessionStart hook: claude-tell-pending shows a lead what the open epics
 #      of the board still have to tell the human.
-#  37. PreToolUse hook: claude-tmpdir-guard denies a Bash call that writes
-#      over, extracts into or removes something in a temporary directory that
-#      every session shares, when it is there already and this session has not
-#      met it. Two tasks destroyed another session's files that way.
+#  37. SessionStart hook: claude-session-env points $TMPDIR of the session's
+#      Bash calls at its own scratchpad, because every session shares the
+#      $TMPDIR of Claude Code, and two tasks destroyed another session's files
+#      there. In the sandbox it also names a Go build cache that can be written.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
@@ -161,6 +161,7 @@ out=$(printf '%s\n' "$input" | jq --arg boards "$boards" '
     [ ["SessionStart",     null,                   "git-stale-check",          null]
     , ["SessionStart",     null,                   "claude-model-note",        10]
     , ["SessionStart",     null,                   "claude-tell-pending --session-start", 10]
+    , ["SessionStart",     null,                   "claude-session-env",       10]
     , ["PreToolUse",       "Task|Agent|Workflow",  "claude-fanout-cwd-guard",  null]
     , ["PreToolUse",       "Bash",                 "claude-vncdo-guard",       10]
     , ["PreToolUse",       "Edit|Write|MultiEdit", "claude-board-shard-guard", 10]
@@ -168,7 +169,6 @@ out=$(printf '%s\n' "$input" | jq --arg boards "$boards" '
     , ["PreToolUse",       "Bash",                 "claude-epic-guard",        30]
     , ["PreToolUse",       "Bash",                 "claude-pr-state-guard",    10]
     , ["PreToolUse",       "Bash",                 "claude-shared-body-guard", 10]
-    , ["PreToolUse",       "Bash",                 "claude-tmpdir-guard",      10]
     , ["PreToolUse",       "Bash",                 "claude-wo-delete-guard",   10]
     , ["PreToolUse",       "Bash",                 "claude-pipestatus-guard",  10]
     , ["PostToolUse",      null,                   "claude-context-note",      10]

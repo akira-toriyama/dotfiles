@@ -12,9 +12,10 @@
 # each interactive session its own. A variable that the command sets counts as
 # its value.
 #
-# Why this exists. $TMPDIR is one directory outside the Bash sandbox and
-# another one inside it, and every session on the machine shares both. So a
-# common name such as pr-body.md is another session's file, or an older one:
+# Why this exists. The $TMPDIR that Claude Code sets is one directory outside the
+# Bash sandbox and another one inside it, and every session on the machine shares
+# both. So a common name such as pr-body.md is another session's file, or an older
+# one:
 #   - .github#343 (2026-12-20): two sessions wrote $TMPDIR/pr-body.md outside the
 #     sandbox, and the first one then edited its pull request from that file.
 #   - dotfiles#506 (2026-12-20): a session wrote $TMPDIR/pr-body.md inside the
@@ -48,11 +49,13 @@
 # operator or at the start of a line, in a command that also holds `sh -c`,
 # `eval` or a heredoc for `sh`.
 # projects t-gq5x counts all of these in the transcripts.
+# One more: $TMPDIR in a session where claude-session-env has made it the
+# session's own. A hook never sees the variables of the call.
 # For a refusal that is wrong, the command text carries
 # CLAUDE_ALLOW_SHARED_BODY_FILE=1 (as a literal marker: a hook never sees the
 # variables of the call).
 #
-# Fail-open: no jq, no awk library, unparseable stdin, or another tool → allow. The
+# Fail-open: no jq, no mask.awk, unparseable stdin, or another tool → allow. The
 # first tests read the raw payload, so a call that names no such directory costs
 # one bash start and no jq.
 #
@@ -71,9 +74,36 @@ case $cmd in *CLAUDE_ALLOW_SHARED_BODY_FILE=1*) exit 0 ;; esac
 printf '%s\n' "$cmd" | grep -Eq 'gh[[:space:]]+pr[[:space:]]|furrow[[:space:]]|(cp|mv)[[:space:]]' || exit 0
 
 # Prints the first shared path that a body is read from. The text comes from
-# mask.awk and resolve.awk, so an operator or a blank in it is code.
+# mask.awk, so an operator or a blank in it is code.
 # shellcheck disable=SC2016  # an awk program
 find_shared='
+# Puts the value of a variable that the command itself sets in place of the
+# variable, from left to right. What a command prints (f=$(mktemp …)) is not
+# known, and leaves a `$`. A value that holds masked text is not kept: a line of
+# a heredoc can read as `S=…$S…$S`, and each such line would double the value.
+function resolve(s,    out, name, word) {
+  while (match(s, /[$]([A-Za-z_][A-Za-z0-9_]*|[{][A-Za-z_][A-Za-z0-9_]*[}])|(^|[ \t;&|({])[A-Za-z_][A-Za-z0-9_]*=/)) {
+    out = out substr(s, 1, RSTART - 1)
+    word = substr(s, RSTART, RLENGTH)
+    s = substr(s, RSTART + RLENGTH)
+    name = word
+    gsub(/[^A-Za-z0-9_]/, "", name)
+    if (word !~ /=$/) {
+      out = out (name in value ? value[name] : word)
+      continue
+    }
+    out = out word
+    match(s, /^[^ \t;&|()<>]*/)
+    word = substr(s, 1, RLENGTH)
+    s = substr(s, RLENGTH + 1)
+    word = resolve(word)
+    out = out word
+    gsub(/["\047]/, "", word)
+    if (word ~ /\001/) delete value[name]
+    else value[name] = word
+  }
+  return out s
+}
 # Puts the word SCRATCHPAD in place of a path through a scratchpad directory.
 function scratch(s,    out, word) {
   while (match(s, /[^ \t\001"\047=|;&()<>]*\/scratchpad[^ \t\001"\047|;&()<>]*/)) {
@@ -109,7 +139,7 @@ BEGIN {
   printed = "[$][(][ \t]*cat[ \t]+" shared
 }
 {
-  $0 = scratch($0)
+  $0 = scratch(resolve($0))
   report(pos call arg "(--body-file|--file|-F)[ \t=]*" shared, "$")
   # This one reads `$(<file)` too.
   report(pos call args "[^<]<[ \t]*" shared, "$")
@@ -119,10 +149,9 @@ BEGIN {
   report(pos "(cp|mv)[ \t]+" arg shared "([\"\047][^ \t\"\047;|&()<>]*)?[.]md[\"\047]?[ \t]" arg "[^ \t]*SCRATCHPAD")
 }'
 
-# Without a library file the text is empty and nothing matches.
-lib=${BASH_SOURCE[0]%/*}/../lib/claude-hooks
-file=$(printf '%s\n' "$cmd" | LC_ALL=C awk -v join=1 -f "$lib/mask.awk" 2>/dev/null |
-  LC_ALL=C awk -f "$lib/resolve.awk" 2>/dev/null |
+# Without mask.awk the text is empty and nothing matches.
+mask=${BASH_SOURCE[0]%/*}/../lib/claude-hooks/mask.awk
+file=$(printf '%s\n' "$cmd" | LC_ALL=C awk -v join=1 -f "$mask" 2>/dev/null |
   LC_ALL=C awk "$find_shared")
 [ -n "$file" ] || exit 0
 

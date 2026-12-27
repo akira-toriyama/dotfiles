@@ -184,15 +184,18 @@ jq -r '.cachedUsageUtilization | "\((now - .fetchedAtMs / 1000) / 60 | floor) mi
 
 ### 一時ファイルは自分の scratchpad に置く
 
-一時ファイルは、system prompt が示す自分の scratchpad の絶対パスに置く。サンドボックスの案内が勧める `$TMPDIR` は、
-全部のセッションが共有する。そこに先にあった、自分のものと分からないファイルを上書き・展開・削除するコマンドは、hook の
-`claude-tmpdir-guard` が止める。
+一時ファイルは、system prompt が示す自分の scratchpad に置く。Bash の `$TMPDIR` も、hook の `claude-session-env` が
+scratchpad に向けている。`/tmp` と `/tmp/claude-501` の直下は全部のセッションが共有するので、path を直に書いて使わない。
+
+`GOCACHE` は、同じ hook がサンドボックスの中で共有の cache に向けている。自分で `$TMPDIR` や scratchpad に向けると、
+セッションごとに数 GB の cache ができる。
 
 ### pull request と task の本文を渡す
 
 `gh pr create`・`gh pr edit`・`furrow note`・`furrow edit` の本文は、標準入力（`- <<'EOF'`）か、自分の scratchpad に
-書いたファイルの絶対パスで渡す。`$TMPDIR` と `/tmp` のファイルはほかのセッションも書けるので、hook の
-`claude-shared-body-guard` が、そこから読むコマンドと、そこの Markdown を scratchpad に写すコマンドを止める。
+書いたファイルの絶対パスで渡す。`/tmp` のファイルはほかのセッションも書けるので、hook の `claude-shared-body-guard` が、
+そこから読むコマンドと、そこの Markdown を scratchpad に写すコマンドを止める。hook からは `$TMPDIR` の値が見えないので、
+`$TMPDIR` と書いた path も止める。
 
 ファイルは flag で渡す: `gh pr create`・`gh pr edit`・`furrow edit` は `--body-file <path>`、`furrow note` は
 `--file <path>`。`furrow note <id> <path>` は、path の文字列をそのまま本文に足す。
