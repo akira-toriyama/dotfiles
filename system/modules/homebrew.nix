@@ -57,7 +57,7 @@
       # Terminal with sessions that outlive the app, and the `rex` command. Rex
       # updates itself. `brew uninstall`, `brew reinstall`, and a `brew upgrade`
       # that finds the app older than the cask would stop the server that holds
-      # the sessions: each removes its launchd job (read in Homebrew 6.0.13).
+      # the sessions: each removes its launchd job (read in Homebrew 7.0.15).
       "rex-app"
       # The fonts of Rex: JetBrains Mono for its ligatures, and BIZ UDGothic for
       # Japanese, which JetBrains Mono lacks. Rex can use two fonts (Settings >

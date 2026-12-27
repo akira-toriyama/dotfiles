@@ -1,7 +1,7 @@
 # brew bundle の失敗を activation 内で封じ込める (furrow t-qehf / plan D10)。
 #
 # 構造: nix-darwin の activation script は set -e で走り、system.activationScripts の
-# 断片は activation-scripts.nix の :138 (homebrew) → :140 (postActivation =
+# 断片は activation-scripts.nix の :144 (homebrew) → :146 (postActivation =
 # home-manager) という固定順の文字列連結で並ぶ。依存グラフではないので、brew bundle が
 # 非 0 で終わると home-manager activation も /run/current-system の世代更新も到達しない。
 # 2026-08-26 に main が 4 連続で赤になったのはこれ (落ちる formula は run ごとに変わり、
