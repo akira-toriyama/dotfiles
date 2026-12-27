@@ -47,8 +47,6 @@ family の外のアプリか、その場限りの手元での 1 回だけの確�
   `.tvm` を `make import` する。
 - VM は使い捨ての前提 — 中身を壊しても、VM を消してもよい。ホストへの影響は、ほぼ無い。
 - capsule の AX の層は、peekaboo ではなく **`capsule-ax-dump`**（生の AX を辿る）。
-  SwiftUI（NSHostingView）の subtree は、`inspect-ui` だと子を持たない不透明な
-  要素 1 個になる（2026-08-04 に facet で実測 — 下の Electron の注意と同じ種類）。
 - 素の `tart` を手で叩くときだけ、`export TART_NO_AUTO_PRUNE=1` が必須
   （`make verify`/`make bake` は自分で設定する。素の `tart clone`/`pull` は、
   OCI の cache を LRU で自動的に刈り込み、ほかの VM を黙って消すことがある）。
@@ -108,81 +106,128 @@ SSH 経由の合成キーの CGEvent は、VM の中のアプリに**届かな�
 - 画面収録を付与した後の最初の撮影で、macOS の確認がユーザーの画面にもう一度出た。撮る前に、ユーザーに伝える。
 - AI provider の設定（API key）は、自動化の用途には要らない。
 
+## 版を見分ける（4 と 3.9.4）
+
+先に `peekaboo --version` を打つ。この skill の peekaboo のコマンドは 4 の書き方で、3.9.4 では次の表のとおりに
+読み替える。この skill のコマンドのうち、表に無いものは、どちらの版でも同じに書ける。
+
+| すること | 4 | 3.9.4 |
+|---|---|---|
+| 画像なしで AX ツリーを読む | `see --app MyApp --tree --no-screenshot` | `inspect-ui --app MyApp` |
+| 修飾キー付きのキーを押す | `press cmd+s --snapshot "$ID"` | `hotkey cmd,s --app MyApp` |
+| AX の action を呼ぶ | `action AXPress --on elem_1 --foreground` | `perform-action --action AXPress --on elem_1` |
+| ホイールを回す | `scroll --direction down --amount 3 --foreground` | `scroll --direction down --amount 3` |
+
+- 4 で 3.9.4 の名前を打つと、`was removed in v4` と出て exit 1 で終わり、代わりのコマンドが `.error.hint` に入る。
+  表に無い古い名前とフラグは、peekaboo の
+  [v4-migration.md](https://github.com/openclaw/Peekaboo/blob/main/docs/v4-migration.md) で引く。
+- 3.9.4 の daemon は、最後のコマンドの後も 300 秒残る。その間に 4 の `see` を打つと、`CAPTURE_FAILED` で失敗するか、
+  返ってこない。`peekaboo daemon stop` で止めてから打ち直す。
+- 3.9.4 の書き方は、この Mac と capsule の VM に 3.9.4 が残る間だけ要る。どちらも 4 になったら消す。
+
+この節から「注意」までの版ごとの振る舞いは、断りが無ければ、4.11.1 と 3.9.4 を capsule の base の clone
+（macOS 26.5）で 1 つずつ実行して測った（2026-12-27）。失敗の表の `--mode screen` だけは、ホスト（macOS 27.3.1）で
+測った。
+
 ## 基本のループ（見る → 選ぶ → 押す）
 
 ```sh
-# 1) AX ツリーを見る。既定は see（構造化配列が返る唯一の経路。Screen Recording 必須）:
-peekaboo see --app "MyApp" --json          # --mode screen で画面全体・--app frontmost も可
-peekaboo inspect-ui --app "MyApp" --json   # Screen Recording が無い時だけ。返る形が違う（下記）
+# 1) 見る。see は画像と AX ツリーを取り、Screen Recording が要る。
+#    --tree --no-screenshot は AX ツリーだけを読み、Screen Recording が要らない:
+peekaboo see --app "MyApp" --json > "$TMPDIR/ui.json"      # --mode screen で画面全体・--app frontmost も可
+peekaboo see --app "MyApp" --tree --no-screenshot --json > "$TMPDIR/ui.json"
 
-# 2) 要素を選ぶ。see は .data.ui_elements[] を返す。is_actionable=true で絞るのが速い:
-peekaboo see --app "MyApp" --json | jq -r '.data.ui_elements[] | select(.is_actionable) | "\(.id)\t\(.role)\t\(.label)"'
-#    snapshot は .data.snapshot_id、ウィンドウ名は .data.window_title（meta 階層は無い）。
-#
-#    ★ inspect-ui は構造化配列を返さない — テキスト塊なので jq で select できない:
-peekaboo inspect-ui --app "MyApp" --json | jq -r '.data.content[].text'
-#    → "elem_8 - \"保存\" - at (100, 200) size 80x24 - desc: \"...\"" 形式。role ごとに
-#      グループ化され、非操作要素には [not actionable] が付く。
-#    snapshot は .data.meta.snapshot_id、ウィンドウ名は .data.meta.summary.window_title。
+# 2) 選ぶ。is_actionable=true で絞る（3.9.4 の inspect-ui だけは JSON の形が違う。下の「JSON の形」）:
+jq -r '.data.ui_elements[] | select(.is_actionable) | "\(.id)\t\(.role)\t\(.label)"' "$TMPDIR/ui.json"
+ID=$(jq -r .data.snapshot_id "$TMPDIR/ui.json")
 
-# 3) 別プロセスからでも id で操作できる（snapshot 経由で live 再解決）
-peekaboo click --on elem_8 [--snapshot <snapshot-id|latest>]
-peekaboo type "text" --app MyApp
-peekaboo press return / peekaboo hotkey cmd,s / peekaboo set-value / peekaboo perform-action / peekaboo menu
+# 3) 別プロセスからでも、id と snapshot で操作できる。4 では、1 回操作するたびに 1) からやり直す:
+peekaboo click --on elem_8 --snapshot "$ID"                # --snapshot を省くと、最新の snapshot を使う
+peekaboo set-value "text" --on elem_2 --snapshot "$ID"
+peekaboo press return --snapshot "$ID"
+peekaboo action AXPress --on elem_1 --snapshot "$ID" --foreground
+peekaboo type "text" --app MyApp                           # snapshot は要らない
+peekaboo menu click --app MyApp --item "New"               # snapshot は要らない
 ```
 
-### JSON の形（2026-07-27 に両方とも実測・peekaboo 3.9.4）
+- **4 の snapshot は、1 回操作すると古くなる。** 同じ snapshot でもう 1 回 `click` や `type` を打つと、
+  `SNAPSHOT_STALE` で断られる。3.9.4 では、同じ snapshot で続けて操作できる。
+- **snapshot が見つからないときは `SNAPSHOT_NOT_FOUND`** になる。どちらの code でも、撮り直す。
+- **既定は background での配送**（フォーカスを奪わない）。key window が要るときだけ、`--foreground` を付ける。例外は次の
+  2 つ:
+  - 4 の `press` は、`--snapshot` も `--foreground` も無いと断られる（`--app` だけでは足りない）。`AXPress` の
+    `action` は、`--foreground` が無いと断られる。
+  - 3.9.4 の `menu click` は、対象のアプリを前面に出す。4 では出ない。
+- **exit 0 は、UI が変わったことの証拠にならない。** 4 の操作の JSON は `effect` を持ち、`confirmed` は変化を
+  確かめたこと、`unverifiable` は送っただけのことを示す。`click`・`press`・`action`・`menu click` は
+  `unverifiable` だった。もう一度見て、結果を確かめる。
+- **4 の `type` が `could not be verified` で失敗しても、文字は入っていることがある。** 打ち直す前に、欄を見る。
 
-**`see --json`（成功）** — `.success = true`、`.data` の直下がすべて:
+### Screen Recording が無いときにできること
+
+ツリーを読むことは、どちらの版でもできる。その snapshot で操作できるかは、版で違う。
+
+- 3.9.4 では、`inspect-ui` の後の `click --on` が届いた。
+- 4 では、`click` と `press --snapshot` が断られる。`set-value`、`action`、`press --app MyApp --foreground` は届いた。
+  Screen Recording があれば、画像なしで読んだ snapshot でも `click` が届く。
+
+### 見えないとき
+
+- **普通のウィンドウでない panel は、`see --app` では撮れない**（`shareable window` が無いと出る）。facet の tree の
+  panel は、どちらの版でも、画像なしの読み方でなら読めた。
+- **SwiftUI（NSHostingView）の中身は、どちらの版でも見える**（facet の tree の見出しと、素の NSHostingView のボタンと
+  入力欄で実測）。不透明な要素 1 個しか出なければ、アプリの側の AX の欠如と決めずに、生の AXUIElement を辿って
+  確かめる。capsule の中なら `capsule-ax-dump`、ホストなら薄い Swift の CLI が要る。
+- **Electron 系は、経路で結果が変わる**（3.9.4 と VS Code で実測。4 は未検証）: `inspect-ui` は `element_count = 0` +
+  「No accessible UI elements found」を返すのに、同じアプリを `see --mode screen` で撮ると、
+  **517 要素（うち操作できるもの 400）が取れた**。0 要素は「AX が無い」ことを示さないので、`see` に切り替えて
+  確かめる。
+
+### JSON の形
+
+**`see --json`（成功）** — `.success = true`、`.data` の直下がすべて。4 の `--tree --no-screenshot --json` も同じ形:
 
 | キー | 中身（実測値の例） |
 |---|---|
-| `.data.ui_elements[]` | `{id, role, label, role_description, bounds{x,y,width,height}, is_actionable}`。`id` は `elem_8` の形式 |
+| `.data.ui_elements[]` | `{id, role, label, role_description, bounds{x,y,width,height}, is_actionable}`。`id` は `elem_8` の形式。4 には `ax_role`・`is_enabled`・`value` もあり、欄の中身を `value` で読める |
 | `.data.snapshot_id` / `.data.window_title` / `.data.application_name` | `meta` の階層は**無い** |
-| `.data.element_count` / `.data.interactable_count` | 画面全体 1 枚で 517 / 400 |
-| `.data.ui_map` | `~/.peekaboo/snapshots/<id>/snapshot.json` への**パス**（全量はこの先） |
+| `.data.element_count` / `.data.interactable_count` | 画面全体 1 枚で 517 / 400（3.9.4） |
+| `.data.ui_map` | 3.9.4 は `~/.peekaboo/snapshots/<id>/snapshot.json` への**パス**（全量はこの先）。4 は空文字で、`--no-remote` を付けたときだけパスになる |
 | `.data.capture_mode` / `.data.is_dialog` / `.data.execution_time` | — |
 | `.data.screenshot_raw` / `.data.screenshot_annotated` | **既定は空文字**。画像が要るなら `--path` / `--annotate` |
 
-- **出力は大きい**（画面全体で約 160KB）。素で `cat` せず、jq で絞るか、`--app` で対象を狭める。
+- **出力は大きい**（3.9.4 の画面全体で約 160KB）。素で `cat` せず、jq で絞るか、`--app` で対象を狭める。
 
-**`inspect-ui --json`（成功）** — `see` とは**別の形**。`.success = true` / `.data.isError = false`:
+**3.9.4 の `inspect-ui --json`（成功）** — `see` とは**別の形**。`.success = true` / `.data.isError = false`:
 
 - `.data.meta.snapshot_id` — **`.data.snapshot_id` ではない**
 - `.data.meta.{element_count, actionable_count, truncated, used_cache}`
 - `.data.meta.summary.{action, target_app, window_title, capture_app, capture_window}`
-- `.data.content[].text`（= `.data.text`）— **人が読むためのテキストの塊**。
+- `.data.content[].text`（= `.data.text`）— **人が読むためのテキストの塊**。role ごとに
+  `elem_8 - "保存" - at (100, 200) size 80x24` の形で並び、非操作要素には `[not actionable]` が付く。
   **`.data.ui_elements[]` は返らない**ので、jq で直接 select できない。
   絞り込むには、`--max-elements` で減らすか、テキストを grep する。
 
-**失敗** — `.success = false` + `.error.{code, message}`、**exit 1**（成功は 0）。code は、実測で 4 種:
+**失敗** — `.success = false` + `.error.{code, message}`、**exit 1**（成功は 0）。code は、同じ状態でも版と
+コマンドで違う:
 
-| code | いつ | どちら |
-|---|---|---|
-| `WINDOW_NOT_FOUND` | アプリは動いているが、ウィンドウが無い | `see` |
-| `UNKNOWN_ERROR` | ウィンドウはあるが、**共有できる**ものが無い（Finder のデスクトップだけ、など） | `see` |
-| `VALIDATION_ERROR` | 同じ「ウィンドウ無し」の状態 —— **`see` と code が違う** | `inspect-ui` |
-| `PERMISSION_ERROR_SCREEN_RECORDING` | Screen Recording が付与されていない | `see` |
+| 状態 | 4 の `see` | 4 の `see --tree --no-screenshot` | 3.9.4 の `see` | 3.9.4 の `inspect-ui` |
+|---|---|---|---|---|
+| アプリは動いているが、ウィンドウが無い | `INTERACTION_FAILED` | `INTERACTION_FAILED` | `WINDOW_NOT_FOUND` | `VALIDATION_ERROR` |
+| ウィンドウはあるが、**共有できる**ものが無い（Finder のデスクトップだけ、など） | `INTERACTION_FAILED` | 成功 | `UNKNOWN_ERROR` | 成功 |
+| Screen Recording が付与されていない | `--app` は `WINDOW_NOT_FOUND`、`--mode screen` は `PERMISSION_ERROR_SCREEN_RECORDING` | 成功 | `PERMISSION_ERROR_SCREEN_RECORDING` | 成功 |
+| Accessibility が付与されていない | 未検証 | `WINDOW_NOT_FOUND` | 未検証 | `VALIDATION_ERROR` |
 
-- どの message も、**アプリ名がローカライズした名前で来る**（Notes → 「メモ」）ので、文字列の一致に使わない。
-- **`--json` の出力が壊れて、jq が落ちることがある**（`debug_logs` の中に、`\'` という
+- **4 では、許可が無いことが `WINDOW_NOT_FOUND` に見える。** ウィンドウを探す前に、
+  `peekaboo permissions status --all-sources` で許可を確かめる。
+- message には、**アプリ名がローカライズした名前で来る**（Notes → 「メモ」）ことがあるので、文字列の一致に使わない。
+- **3.9.4 では、`--json` の出力が壊れて、jq が落ちることがある**（`debug_logs` の中に、`\'` という
   不正な JSON のエスケープが混じる）。2026-07-27 に `see` で **3 回遭遇**したが、
   同じコマンドを 5 回続けて実行しても**再現しなかった** —— ウィンドウの状態しだいで、
-  **確実な再現の条件は未特定**。落ちたら黙って諦めず、まず撮り直す。
-
-- 既定は background での配送（フォーカスを奪わない）。key window が要るときだけ、`--foreground`。
-- snapshot が期限切れなら `SNAPSHOT_NOT_FOUND` → 撮り直す。
-- **Electron 系は、経路で結果が変わる**（VS Code で実測）: `inspect-ui` は `element_count = 0` +
-  「No accessible UI elements found」を返すのに、同じアプリを `see --mode screen` で撮ると、
-  **517 要素（うち操作できるもの 400）が取れた**。0 要素は「AX が無い」ではなく、
-  **`inspect-ui` の経路で見えていないだけ**なので、`see` に切り替えて確かめる。
-- **SwiftUI（NSHostingView）も `inspect-ui` に映らない**（2026-08-04 に facet で実測）:
-  subtree の全体が、子を持たない不透明な要素 1 個になる。生の AXUIElement を辿れば、全階層が
-  見える（`AXOpaqueProviderGroup` の下に実際の要素がある）ので、アプリの側の AX の欠如と誤診しない。
-  capsule の中なら `capsule-ax-dump`、ホストなら生の walk をする薄い Swift の CLI が要る。
+  **確実な再現の条件は未特定**。落ちたら黙って諦めず、まず撮り直す。4 で起きるかは未検証。
 
 ## 注意
 
-- **exit code は素の 0/1**（自前の 0/1/2/3 ではない）。エラーの詳細が要るときは、必ず `--json` を付け、stderr ではなく JSON のエラーを読む。
+- **この skill のコマンドの exit code は素の 0/1**（自前の 0/1/2/3 ではない）。エラーの詳細が要るときは、必ず `--json` を付け、stderr ではなく JSON のエラーを読む。
 - 要素は、tree の dump が返す `elem_N` の id（+ 必要なら `--snapshot`）で指す。`button 1 of window 1` のような位置の index は、tree が変わると壊れるので使わない。
 - Peekaboo が重い、変化が速すぎるなどの実害が出たら、代わりの手 = facet の AX の module で、薄い Swift の CLI を自作する。※以前の仕様の下書きは `~/claude-cli-tools-memo.md` にあったが、**このファイルは今は無い** — 実害が出た時点で task を切り、設計し直すこと。
