@@ -266,9 +266,7 @@ in
     # 供給するので、ここは **開発機で素の `scripts/lint` を叩ける** ための供給源。
     # 同じ flake.lock 由来なので CI とローカルでバージョンが一致する。
     # 4 本（shfmt / typos / lychee / gitleaks）はいずれも nixpkgs にある汎用 CLI
-    # ＝ 判断フローでは home.packages 側。brew bundle は 1 つの cask が壊れると
-    # bundle 全体を道連れにする（2026-08-02〜の CI 赤で実際に道連れになった）ので、
-    # Nix で足りるものは Nix に置く。
+    # ＝ 判断フローでは home.packages 側。
     shellcheck # shell の lint。system/modules/scripts/*.sh 等の自己検証にも使う
     shfmt      # shell の formatter（scripts/lint の shfmt ゲート）
     actionlint # GitHub Actions workflow の静的チェック。push 前にローカルで拾う
