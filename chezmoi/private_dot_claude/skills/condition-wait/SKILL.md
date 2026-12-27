@@ -14,7 +14,7 @@ description: 何かが終わるのを待つコマンドを打つ前に使う —
 |---|---|---|
 | CI の run | `cifail wait` | すべての run が終わった後に、exit 1 と失敗の抜粋で戻る。最初の失敗では戻らない |
 | pull request の merge | `cifail wait` の後に、`closed` を待つ `wait4x exec` | CI の赤でも、merge されずに close されても戻る |
-| 自分で起動する処理の終わり | Bash の `run_in_background` | 終わったときに、exit code の付いた知らせが来る |
+| 自分で起動する処理の終わり | Bash の前景か `run_in_background` | 終わったときに、exit code が届く |
 | ログの行 | 成功の語と失敗の語の両方を探す `wait4x exec` | 失敗の語が出たら戻る |
 | ポート、HTTP、ファイル、VM の起動 | `wait4x` | 期限まで戻らない。期限を短くする |
 
@@ -31,6 +31,8 @@ cifail wait --run 123 -R owner/repo   # run 1 つ
 - Bash の `timeout` に 600000 を渡して、前景で動かす。10 分で終わらなければ、Claude Code が背景に移し、待ちは動き続ける。
   その間に turn を終えるときの返し方は、projects の
   [CLAUDE.md](https://github.com/akira-toriyama/projects/blob/main/CLAUDE.md) の 3 節にある。
+- 人間と話しているセッションは、10 分で終わらない見込みなら、初めから `run_in_background` で動かす。前景の間に人間が
+  書いたことは、[コマンドが終わるまで届かない](https://code.claude.com/docs/en/interactive-mode#when-claude-code-sends-what-you-queued)。
 - exit 124 で 1 行目が `pending` なら、同じコマンドをもう一度打つ。`timed_out` なら、run が `--timeout`（既定は 30 分）を
   越えている。出力が名指す run と job を見て、止まっているのか、長いだけなのかを確かめる。
 - exit 0 は、run が 1 つも無かったとき（1 行目が `no_runs`）にも返る。
@@ -58,7 +60,7 @@ prq 42 -R owner/repo
 - `timeout 40m <コマンド>` のように期限を付ける。待つためのコマンドは要らない。
 - その間にほかにすることが無いなら、Bash の `timeout` に 600000 を渡して、前景で動かす。10 分で終わらなければ、Claude
   Code が背景に移し、処理は動き続ける。
-- ほかにすることがあるなら、`run_in_background` で動かす。
+- ほかにすることがあるときと、「CI の run」の節の、人間と話しているセッションの場合は、`run_in_background` で動かす。
 - ほかの作業が無くなったら、turn を終える。処理が終わると、知らせで起きる。agent team の teammate は、最後の返答に、
   待っているものと期限を書く。書かないと、lead には作業が終わったように見える。
 - コマンドの後ろに `echo "exit=$?"` を付けない。処理が失敗しても、知らせの exit code は `echo` の 0 になる。
