@@ -86,7 +86,7 @@ brew install --cask foo
 # 5. Non-destructive check locally
 cd "$(ghq root)/github.com/akira-toriyama/dotfiles"
 nix flake check --no-build
-nix run nix-darwin#darwin-rebuild -- build --flake .#default --impure
+nix run .#darwin-rebuild -- build --flake .#default --impure
 
 # 6. PR
 git checkout -b wo/add-foo-cask
@@ -215,7 +215,7 @@ chezmoi diff        # details
 
 # Nix side
 nix flake check --no-build                                          # eval/types
-nix run nix-darwin#darwin-rebuild -- build --flake .#default --impure  # non-destructive build
+nix run .#darwin-rebuild -- build --flake .#default --impure        # non-destructive build
 
 # brew side (declared vs actually installed)
 brew list --cask | sort                                                          # actually installed

@@ -59,7 +59,7 @@ dotfiles/                       # flake and chezmoi source live in one repo
 │   ├── private_Library/private_Containers/...
 │   ├── private_Library/private_Application Support/com.mitchellh.ghostty/config.ghostty
 │   ├── private_dot_ssh/{private_config,create_private_known_hosts}
-│   └── run_onchange_*.sh(.tmpl)
+│   └── run_*.sh(.tmpl)
 ├── scripts/                    # repo operations scripts (lint / doc_paths.py, etc.)
 ├── docs/  README.md  CLAUDE.md  install.sh  LICENSE
 └── .githooks/  .github/  and the config files of the lint tools
@@ -92,14 +92,14 @@ Migration is just `git mv` of the existing `dot_config/` and friends under `chez
 | `nix` | Installs Nix from the `.pkg` of Determinate Systems |
 | `repo` | Clones this repo and enables its git hooks |
 | `switch` | Runs the first `darwin-rebuild switch` (packages, casks, macOS defaults), with the `darwin-rebuild` that `flake.lock` pins |
-| `chezmoi` | Runs `chezmoi apply` (dotfiles and the `run_onchange_` scripts) |
+| `chezmoi` | Runs `chezmoi apply` (dotfiles and the `run_*` scripts) |
 | `onepassword`, `clone` | Checks SSH to GitHub through the 1Password agent, then clones the other repos |
 
 The commands for later updates are in [operations.md](operations.md), section 4 and §5.8.
 
 Key points of the order:
 - **Create the workspace volume before Nix** — the path `ghq.root` points at (`GHQ_ROOT=/Volumes/workspace`, declared in home-manager) must exist before darwin-rebuild. Nix creates its own case-sensitive APFS volume for `/nix`, but the user work area is provided on this side.
-- **Run chezmoi after the switch** — the switch installs the `chezmoi` command itself, and the `op` CLI that a `run_onchange_` script calls.
+- **Run chezmoi after the switch** — the switch installs the `chezmoi` command itself, and the `op` CLI that `run_after_provision-op-sa-token.sh` calls.
 - For the implementation, see the `workspace-volume` phase of [install.sh](../install.sh) (idempotent: skips if a case-sensitive area already exists).
 
 ### 3.1 Preconditions for unattended execution (always check here when changing things)

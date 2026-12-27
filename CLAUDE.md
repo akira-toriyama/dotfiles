@@ -119,7 +119,7 @@ flowchart TD
 ```sh
 # Nix 側（system/packages）
 nix flake check --no-build                                                       # eval のみ
-nix run nix-darwin#darwin-rebuild -- build --flake .#default --impure            # 非破壊の build
+nix run .#darwin-rebuild -- build --flake .#default --impure                     # 非破壊の build
 sudo /run/current-system/sw/bin/darwin-rebuild switch --flake .#default --impure # 実際に反映する
 sudo /run/current-system/sw/bin/darwin-rebuild --rollback                        # 1 世代戻す
 
