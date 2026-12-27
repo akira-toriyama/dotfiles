@@ -75,6 +75,11 @@ NEWEST = 100
 CLIP = 140
 SECONDS = 60  # for one command; prq gives up on GitHub by itself after 30
 PARKED = ("icebox", "bin")
+# What to do about a cause that several commands share. Any other failure is told
+# in the command's own words alone.
+SANDBOX = "the Bash sandbox blocks ps and the network: run this outside the sandbox."
+LOGIN = "gh has no login that GitHub accepts: run `gh auth login`, then run this again."
+NETWORK = "GitHub could not be reached: check the network, then run this again."
 GATE = "'review-gate / gate'"
 
 LINKED = re.compile(r"^- (🚧|✅|🔗) `([^`#\s]+)#(\d+)`", re.MULTILINE)
@@ -86,10 +91,13 @@ BUG = re.compile(
 )
 LOCKED_BY = re.compile(r"\(pid (\d+)")
 TEAMMATE = re.compile(r"--agent-id (t-[0-9a-z]+-[^@\s]+)@")
+GH_OFFLINE = re.compile(r'Post "https://|error connecting to ')
 
 
 class CheckFailed(Exception):
-    pass
+    def __init__(self, why: str, advice: str = "") -> None:
+        super().__init__(why)
+        self.advice = advice
 
 
 @dataclass
@@ -108,13 +116,20 @@ class Report:
     def __init__(self) -> None:
         self.rows: list[tuple[str, str]] = []
         self.problems: list[str] = []
+        self.advice: list[str] = []
 
     def row(self, label: str, text: str) -> None:
         self.rows.append((label, text))
 
-    def unreadable(self, label: str, what: str, why: object) -> None:
+    def unreadable(self, label: str, what: str, why: Exception) -> None:
         self.row(label, f"{what}  unreadable".strip())
-        self.problems.append(f"{what or label}: {why}")
+        self.problem(what or label, why)
+
+    def problem(self, what: str, why: Exception) -> None:
+        self.problems.append(f"{what}: {why}")
+        advice = why.advice if isinstance(why, CheckFailed) else ""
+        if advice and advice not in self.advice:
+            self.advice.append(advice)
 
     def show(self) -> int:
         last = ""
@@ -122,15 +137,24 @@ class Report:
             print(f"{label if label != last else '':<9} {text}")
             last = label
         sys.stdout.flush()
-        for problem in self.problems:
-            print(f"{PROG}: {problem}", file=sys.stderr)
-        if self.problems:
-            print(
-                f"{PROG}: the Bash sandbox blocks ps and the network: run this"
-                " outside the sandbox.",
-                file=sys.stderr,
-            )
-        return 1 if self.problems else 0
+        if not self.problems:
+            return 0
+        # Claude Code sets this variable in the sandbox only. There the sandbox also
+        # hides the login of gh, so the other advice would be wrong.
+        advice = [SANDBOX] if "SANDBOX_RUNTIME" in os.environ else self.advice
+        for line in [*self.problems, *advice]:
+            print(f"{PROG}: {line}", file=sys.stderr)
+        return 1
+
+
+def advice_on(name: str, status: int, code: str, why: str) -> str:
+    """LOGIN, NETWORK or "". prq names the cause in a code, gh mostly in words."""
+    gh = name == "gh"
+    if code == "auth" or (gh and (status == 4 or "(HTTP 401)" in why)):
+        return LOGIN
+    if code == "network" or (gh and GH_OFFLINE.match(why)):
+        return NETWORK
+    return ""
 
 
 def run(args: list[str], env: dict[str, str] | None = None) -> str:
@@ -151,10 +175,13 @@ def run(args: list[str], env: dict[str, str] | None = None) -> str:
     # prq says with 1 and 2 that a pull request cannot merge now.
     if p.returncode != 0 and not (args[0] == "prq" and p.returncode < 3):
         why = p.stderr.strip() or f"exit {p.returncode}"
-        # prq and furrow print an error as JSON.
+        code = ""
+        # prq and furrow print an error as JSON. Only prq's has a code.
         with contextlib.suppress(ValueError, KeyError, TypeError):
-            why = json.loads(why)["error"]["message"]
-        raise CheckFailed(f"{args[0]} failed: {why}")
+            error = json.loads(why)["error"]
+            why, code = error["message"], error.get("code", "")
+        advice = advice_on(args[0], p.returncode, code, why)
+        raise CheckFailed(f"{args[0]} failed: {why}", advice)
     return p.stdout
 
 
@@ -253,7 +280,7 @@ query {{ {" ".join(parts)} }}"""
             texts.append(describe_merged(p, repo[f"p{p.number}"], default))
     except (CheckFailed, ValueError, KeyError, TypeError) as err:
         texts = ["merge commit unreadable"] * len(pulls)
-        report.problems.append(f"the merged pull requests: {err}")
+        report.problem("the merged pull requests", err)
     for p, text in zip(pulls, texts):
         report.row("pr", f"{label_of(p)}  {text}")
 
@@ -395,7 +422,7 @@ def read_places(
         running = processes()
     except CheckFailed as err:
         running = {}
-        report.problems.append(f"the running teammates: {err}")
+        report.problem("the running teammates", err)
         trees.append("unreadable in part")
     for repo in sorted({*task["repos"], *(p.repo for p in pulls)}):
         checkout = root / repo.split("/")[1]
@@ -405,7 +432,7 @@ def read_places(
         try:
             more = read_checkout(repo, checkout, owned, running)
         except CheckFailed as err:
-            report.problems.append(f"{checkout}: {err}")
+            report.problem(str(checkout), err)
             blind = ["unreadable in part"]
             continue
         trees += more[0]
