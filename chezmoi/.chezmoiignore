@@ -21,3 +21,10 @@
 {{ $azookey }}
 configure-azookey.sh
 {{- end }}
+
+# run_after_provision-op-sa-token.sh runs on every apply until op-sa has its token. Left in after
+# that, it would show as R in `chezmoi status` and make `chezmoi verify` fail for good.
+{{- $token := stat (joinPath .chezmoi.homeDir ".config/op/claude-sa-token") }}
+{{- if and $token (gt (int $token.size) 0) }}
+provision-op-sa-token.sh
+{{- end }}
