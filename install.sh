@@ -477,15 +477,22 @@ run_clone_phases() {
 
   df_phase verify-clone
   # V5a: 自作 CLI ラッパが hardcode する source clone の実在（HEAD 解決まで確認）
+  # The list comes from the installed wrappers (home/modules/packages.nix), as V2 and V6
+  # derive theirs: a list kept here by hand missed glyph, canon and zmk-vfx-beacon.
+  # `[^/]` leaves out the https://github.com/ links in their texts, -I the binaries.
+  grep -hIoE "[^/]/github\.com/$GITHUB_USERNAME/[A-Za-z0-9._-]+" "/etc/profiles/per-user/$USER/bin"/* 2>/dev/null |
+    sed 's|.*/||' | sort -u >"$DF_RUN_DIR/expected-wrapper-src" || :
   v5_missing=""
-  for r in furrow pare cifail prq facet wand perch chord glance projects claude-memory; do
+  while IFS= read -r r; do
     git -C "$WORKSPACE_ROOT/github.com/$GITHUB_USERNAME/$r" rev-parse --verify -q HEAD \
       >/dev/null 2>&1 || v5_missing="$v5_missing $r"
-  done
-  if [ -n "$v5_missing" ]; then
+  done <"$DF_RUN_DIR/expected-wrapper-src"
+  if [ ! -s "$DF_RUN_DIR/expected-wrapper-src" ]; then
+    df_check_fail V5a-wrapper-src "期待する clone を /etc/profiles/per-user/$USER/bin の wrapper から導出できない"
+  elif [ -n "$v5_missing" ]; then
     df_check_fail V5a-wrapper-src "自作 CLI の source が無い/壊れている:$v5_missing"
   else
-    df_check_ok V5a-wrapper-src "全 wrapper source clone 済み"
+    df_check_ok V5a-wrapper-src "全 $(wc -l <"$DF_RUN_DIR/expected-wrapper-src" | tr -d ' ') 件の wrapper source clone 済み"
   fi
   # V5b: gh repo list との全件突き合わせ（limit はソース側 ghq-get-mine の 200 より広く
   # 取り、200 超で検証が空振りになる縮退を検出できるようにする）
