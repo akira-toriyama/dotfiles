@@ -7,9 +7,9 @@
 #        ※ brew は `brew leaves` で deps を除外、top-level のみ
 #        ※ 未宣言 brew は「Nix 二重」と「brew のみ」に分割
 #        ※ mas は bootstrapBrewOverride で常に {} のため対象外
-#   2. chezmoi drift   — source ↔ live (~/.config) の乖離 (chezmoi verify)
-#        ※ re-add 忘れ (live→source 未取込) / apply 忘れ (source→live 未反映)
-#          / run_onchange 保留 (R) のいずれも検知
+#   2. chezmoi drift   — origin/main ↔ live の乖離 (dotfiles-live --offline)
+#        ※ merge 済みなのに未反映 (pull 忘れ / apply 忘れ / run_onchange 保留) と、
+#          live だけの編集 (re-add 忘れ) のどちらも検知
 #   3. git drift       — dotfiles repo の未 push / 滞留した未コミット
 #        ※ unpushed: commit したのに origin に無い (= 新 Mac で再現できない)
 #        ※ uncommitted: STALE_DAYS 日以上触られていない時だけ通知 (作業中のノイズ回避)
@@ -154,17 +154,23 @@ n_ub=$(count_lines "$undeclared_brews")
 n_mb=$(count_lines "$missing_brews")
 
 # ============================================================
-# 2. chezmoi drift (source <-> live 乖離)
+# 2. chezmoi drift (origin/main <-> live 乖離)
+#   checkout ではなく origin/main と比べるので、checkout が遅れていても見える。
+#   --offline: origin への ssh は 1Password の SSH agent の鍵を使うので、無人の 9:00 にはつながない。
+#   origin/main は、この Mac での fetch / pull のたびに進む。
+#   ~/.local/bin の写しではなく checkout のものを動かす。写し自体が未反映のことがある。
 # ============================================================
-chezmoi_status=""
+live_report=""
+n_cz=0
 if command -v chezmoi >/dev/null 2>&1; then
-  cz_rc=0
-  chezmoi --source "$FLAKE_DIR/chezmoi" verify >/dev/null 2>&1 || cz_rc=$?
-  if [ "$cz_rc" -ne 0 ]; then
-    chezmoi_status=$(chezmoi --source "$FLAKE_DIR/chezmoi" status 2>/dev/null | grep -v '^$' || true)
-  fi
+  live_rc=0
+  live_report=$(python3 "$FLAKE_DIR/chezmoi/dot_local/bin/executable_dotfiles-live" --offline 2>&1) || live_rc=$?
+  case "$live_rc" in
+  0) ;;
+  1) n_cz=$(echo "$live_report" | grep -cE '^(undelivered|live edit) ' || true) ;;
+  *) n_cz=1 ;; # 比べられなかった。黙ると「乖離なし」に見えるので、理由をレポートに出す
+  esac
 fi
-n_cz=$(count_lines "$chezmoi_status")
 
 # ============================================================
 # 3. git drift (unpushed / 滞留 uncommitted)
@@ -236,20 +242,14 @@ fence() { printf '```sh\n%s\n```\n' "$1"; }
 
   # ---- chezmoi ----
   if [ "$n_cz" -gt 0 ]; then
-    echo "## chezmoi 乖離 (${n_cz} 件) — source ↔ live"
+    echo "## chezmoi 乖離 (${n_cz} 件) — origin/main ↔ live"
     echo
-    echo "> \`~/.config\` を直接編集して re-add 忘れ、または apply 忘れ。"
+    echo "> \`undelivered\` = merge 済みだが live に未反映。\`live edit\` = live だけの編集 (source に未取込)。"
+    echo "> 打つコマンドは、下の \`next:\` の行。"
     echo
     echo '```'
-    echo "$chezmoi_status"
+    echo "$live_report"
     echo '```'
-    echo
-    echo "- 差分を見る"
-    fence "chezmoi diff"
-    echo "- live の編集を source に取り込む (re-add 忘れ)"
-    fence "chezmoi re-add <path>   # 例: chezmoi re-add ~/.config/xxx"
-    echo "- source を live に反映 (apply 忘れ / R 解消)"
-    fence "chezmoi apply -v"
     echo
   fi
 
