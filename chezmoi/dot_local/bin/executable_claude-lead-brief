@@ -259,7 +259,8 @@ def describe_tasks(tasks: list[dict[str, Any]]) -> list[str]:
             text += f"（待っている task: {ids(task['blocked_by'])}）"
             groups["`dep` を待っている"].append(text)
         else:
-            groups["今起こせる"].append(text)
+            # `backlog` is "not now", and only the lead knows whether that still holds.
+            groups["今起こせる"].append(f"{text}（`{task['lane']}`）")
     rows = []
     for name, texts in groups.items():
         rows.append(f"- {name}{'' if texts else ': 無し'}")

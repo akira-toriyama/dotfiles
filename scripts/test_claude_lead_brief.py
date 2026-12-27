@@ -175,7 +175,7 @@ NOW の時点（`claude-lead-brief` の出力）。
   - [[t-aaaa]] the title of t-aaaa
   - [[t-bbbb]] the title of t-bbbb
 - 今起こせる
-  - [[t-cccc]] the title of t-cccc
+  - [[t-cccc]] the title of t-cccc（`ready`）
 - `dep` を待っている
   - [[t-dddd]] the title of t-dddd（待っている task: [[t-aaaa]]・[[t-bbbb]]）
 - `waiting`
