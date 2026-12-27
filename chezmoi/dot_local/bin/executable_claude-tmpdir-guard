@@ -178,10 +178,10 @@ entries=$(printf '%s\n' "$cmd" | LC_ALL=C awk -v join=1 -f "$lib/mask.awk" 2>/de
 there=
 starts=
 while IFS= read -r entry; do
-  case $entry in
-  *[*?[]*) compgen -G "$entry" >/dev/null || continue ;;
-  *) [ -e "$entry" ] || [ -L "$entry" ] || continue ;;
-  esac
+  # Not quoted, so a glob expands. An entry holds no blank. The bash of `nix
+  # develop` has no compgen.
+  for hit in $entry; do break; done
+  [ -e "$hit" ] || [ -L "$hit" ] || continue
   there+=$entry$'\n'
   name=${entry##*/}
   name=${name%%[*?[]*}
