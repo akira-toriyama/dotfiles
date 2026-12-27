@@ -282,6 +282,19 @@ in
     # ruff / mypy はここに置かない: lint スイートの外で単独に叩く用途が無く、
     # devShells.lint の供給で足りている（brew にも入っていない）。
 
+    # === the checks of the other repos ===
+    # The scripts/check.sh of furrow, quern and other Go repos skips a tool that is not
+    # on PATH, and its green run then goes red in CI. CI does not take these three from
+    # this flake but from the reusable workflows of akira-toriyama/.github, so the
+    # versions differ. One verdict is known to differ: `taplo fmt --check` reads hidden
+    # directories such as .furrow/ here and not in CI (0.10.0 against npm's @taplo/cli
+    # 0.7.0, measured 2026-12-27).
+    # govulncheck fails on a module that needs a newer Go than the one that built
+    # govulncheck. The fix is a newer nixpkgs in flake.lock.
+    govulncheck # known vulnerabilities that Go code reaches
+    zizmor      # security of GitHub Actions workflows
+    taplo       # lint and format of TOML
+
     # === 再現テスト基盤（新 PC install.sh 自動検証）===
     # Tart: Apple Silicon ネイティブの macOS/Linux 仮想化。
     # cirruslabs/macos-sequoia-base イメージで「新 Mac 同然」の VM を立て、
