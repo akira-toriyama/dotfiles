@@ -225,9 +225,9 @@ in
     syft
 
     # === Claude Code を快適にする CLI ===
-    # Claude Code CLI 本体は mise の npm backend へ移設（home/modules/mise.nix）。npm 自己
-    # 更新で最新に張り付くため（旧: Nix pkg + cask の二重宣言＋宣言外の node global＝3系統
-    # 並存で最古の Nix 版が shadow され動かなかった）。ここは Claude が Bash で多用する周辺 CLI。
+    # The Claude Code CLI itself is not here: the official native installer puts it in
+    # ~/.local/bin (chezmoi/run_onchange_after_install-claude-code.sh says why). These are
+    # the CLIs around it that Claude runs from Bash.
     # ripgrep / fd: Claude Code が Bash で多用する高速検索・ファイル探索。
     # 特に rg は非対話 PATH に無く `rg ...` が落ちていたので宣言して常用可能にする。
     ripgrep
