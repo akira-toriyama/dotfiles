@@ -58,6 +58,10 @@
       # updates itself. `brew uninstall`, `brew reinstall`, and a `brew upgrade`
       # that finds the app older than the cask would stop the server that holds
       # the sessions: each removes its launchd job (read in Homebrew 7.0.15).
+      # Installing it runs `rex completion`. Homebrew 6.0.13 hung on that command when the
+      # ssh session that had started brew was gone: Gatekeeper asked on the screen whether
+      # to open Rex. Homebrew 7.0.15, which starts the command through utils/disclaim.rb,
+      # finished without the question (both measured in a VM, 2026-12-27).
       "rex-app"
       # The fonts of Rex: JetBrains Mono for its ligatures, and BIZ UDGothic for
       # Japanese, which JetBrains Mono lacks. Rex can use two fonts (Settings >
