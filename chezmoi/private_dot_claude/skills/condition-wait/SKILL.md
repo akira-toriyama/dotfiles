@@ -21,6 +21,7 @@ description: 何かが終わるのを待つコマンドを打つ前に使う —
 ## CI の run
 
 ```sh
+# サンドボックスの外で動かす
 cifail wait --pr 42 -R owner/repo     # pull request
 cifail wait --sha main -R owner/repo  # commit、branch、tag
 cifail wait --run 123 -R owner/repo   # run 1 つ
@@ -30,7 +31,8 @@ cifail wait --run 123 -R owner/repo   # run 1 つ
 - 10 分で終わらない見込みなら、`--max-block 40m --timeout 40m` を付けて `run_in_background` で動かす。その間に turn を
   終えるときの返し方は、projects の [CLAUDE.md](https://github.com/akira-toriyama/projects/blob/main/CLAUDE.md) の
   3 節にある。
-- exit 124 で 1 行目が `pending` なら、同じコマンドをもう一度打つ。
+- exit 124 で 1 行目が `pending` なら、同じコマンドをもう一度打つ。`timed_out` なら、run が `--timeout`（既定は 30 分）を
+  越えている。出力が名指す run と job を見て、止まっているのか、長いだけなのかを確かめる。
 - exit 0 は、run が 1 つも無かったとき（1 行目が `no_runs`）にも返る。
 - 複数の commit や pull request は、1 つずつ順に待つ。
 
@@ -42,6 +44,7 @@ auto-merge か、ほかの人の merge を待つなら、先に `cifail wait --p
 打つ。
 
 ```sh
+# サンドボックスの外で動かす
 wait4x exec "gh pr view 42 -R owner/repo --json closed --jq 'if .closed then . else error end'" -q -t 5m -i 15s
 prq 42 -R owner/repo
 ```
