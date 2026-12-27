@@ -119,6 +119,8 @@
 #  35. UserPromptSubmit hook: claude-epic-title names a lead's session after
 #      the epics it is working on, which is the name that Rex shows on its
 #      tab. Timeout 10 s: the prompt waits for the hook.
+#  36. SessionStart hook: claude-tell-pending shows a lead what the open epics
+#      of the board still have to tell the human.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
@@ -154,6 +156,7 @@ out=$(printf '%s\n' "$input" | jq --arg boards "$boards" '
   def seeded_hooks:
     [ ["SessionStart",     null,                   "git-stale-check",          null]
     , ["SessionStart",     null,                   "claude-model-note",        10]
+    , ["SessionStart",     null,                   "claude-tell-pending --session-start", 10]
     , ["PreToolUse",       "Task|Agent|Workflow",  "claude-fanout-cwd-guard",  null]
     , ["PreToolUse",       "Bash",                 "claude-vncdo-guard",       10]
     , ["PreToolUse",       "Edit|Write|MultiEdit", "claude-board-shard-guard", 10]

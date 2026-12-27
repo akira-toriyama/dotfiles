@@ -41,6 +41,7 @@ CONTEXT_NOTE = "$HOME/.local/bin/claude-context-note"
 PIPESTATUS_GUARD = "$HOME/.local/bin/claude-pipestatus-guard"
 PR_STATE_GUARD = "$HOME/.local/bin/claude-pr-state-guard"
 MODEL_NOTE = "$HOME/.local/bin/claude-model-note"
+TELL_PENDING = "$HOME/.local/bin/claude-tell-pending --session-start"
 SHARED_BODY_GUARD = "$HOME/.local/bin/claude-shared-body-guard"
 PROSE_LINT = "$HOME/.local/bin/claude-prose-lint"
 WO_DELETE_GUARD = "$HOME/.local/bin/claude-wo-delete-guard"
@@ -173,7 +174,9 @@ class NeverLoses(unittest.TestCase):
 class Seeds(unittest.TestCase):
     def test_it_adds_the_session_start_hooks(self) -> None:
         got = json.loads(run("{}").stdout)
-        self.assertEqual(commands(got, "SessionStart"), [STALE_CHECK, MODEL_NOTE])
+        self.assertEqual(
+            commands(got, "SessionStart"), [STALE_CHECK, MODEL_NOTE, TELL_PENDING]
+        )
 
     def test_the_model_note_runs_at_session_start_with_a_short_timeout(self) -> None:
         got = json.loads(run("{}").stdout)
@@ -191,7 +194,9 @@ class Seeds(unittest.TestCase):
             }
         }
         got = json.loads(run(json.dumps(live)).stdout)
-        self.assertEqual(commands(got, "SessionStart"), [STALE_CHECK, MODEL_NOTE])
+        self.assertEqual(
+            commands(got, "SessionStart"), [STALE_CHECK, MODEL_NOTE, TELL_PENDING]
+        )
 
     def test_it_adds_the_fanout_guard_as_a_pretooluse_hook(self) -> None:
         """A hook that can deny. If its registration drops, every other hook
@@ -662,6 +667,7 @@ class Idempotent(unittest.TestCase):
         got = json.loads(settings)
         self.assertEqual(commands(got, "SessionStart").count(STALE_CHECK), 1)
         self.assertEqual(commands(got, "SessionStart").count(MODEL_NOTE), 1)
+        self.assertEqual(commands(got, "SessionStart").count(TELL_PENDING), 1)
         self.assertEqual(commands(got, "PreToolUse").count(FANOUT_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(BASH_CWD_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(EPIC_GUARD), 1)
