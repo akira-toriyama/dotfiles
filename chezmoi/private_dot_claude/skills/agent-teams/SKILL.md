@@ -116,9 +116,10 @@ lead からは申請しない。人間に交代を頼まれたときも、手順
    書く。
 2. epic の本文の title の直後に、「lead の交代」の節を書く: 済んだこと、決まったこと、残り、次の一手、人間の答えを
    待っていること。この節は epic に 1 つだけで、名前を変えない。前の lead の節があれば、中身を置き換え、残したい
-   経過は「経過」の節に移す。書き込みは `furrow edit <epic> --body-file <path> --expect-updated <updated>` で行う。
-   `<updated>` は、本文を読んだときの `furrow show <epic> --json` の `updated`。手で編集した本文は、3 の
-   `furrow sync` では送られない。
+   経過は「経過」の節に移す。中の `### 人間に伝えること`（projects の CLAUDE.md の 3 節）は、置き換えるときも、行き先の
+   無い行を残す。行き先を書き足した行は消す。交代を申請するメッセージに、行き先の無い行を全部添える。書き込みは
+   `furrow edit <epic> --body-file <path> --expect-updated <updated>` で行う。`<updated>` は、本文を読んだときの
+   `furrow show <epic> --json` の `updated`。手で編集した本文は、3 の `furrow sync` では送られない。
 3. `furrow sync` で送り、同じ turn で人間に交代を申請する。質問は、行うことを名指しする: 「新しいタブで次の lead を
    起動し、このタブを閉じてよいですか？」。auto mode は、人間が何を承認したかを会話から読む。
 4. 人間が YES と答えたら、`claude-lead-handover <epic>` を、サンドボックスの外で 1 回実行する。YES に一言が添えて
@@ -152,7 +153,10 @@ task の進め方は、projects の [CLAUDE.md](https://github.com/akira-toriyam
 5. branch に移る。`git branch -m` での改名は、サンドボックスの中で失敗する。
    - 実装役: `git switch -c wo/<topic>` で作る。
    - review 役: `git switch wo/<topic>` で、前の teammate が残した branch に移る。`git rev-parse HEAD` が 4 の
-     `headRefOid` と違えば、何も書き換えずに lead に返す。
+     `headRefOid` と違えば、何も書き換えずに lead に返す。手元に branch が無いと（別の PC で作った branch）、
+     サンドボックスの中では upstream の設定を書けずに途中で失敗し、HEAD は `worktree-…` のまま残る。もう一度
+     `git switch wo/<topic>` を打てば移れる。upstream は付かないので、push は `git push origin wo/<topic>` で打つ
+     （2026-12-26 に測った）。
 6. 2 で別の repo に移ったなら、worktree の中の `CLAUDE.md` を読む。`cd` しただけでは読み込まれない。
 
 worktree に入った後は、同じ repo の元の checkout やほかの worktree で git を動かさない。`git -C` でも `cd` の後でも、
@@ -178,6 +182,9 @@ jq -r '.cachedUsageUtilization | "\((now - .fetchedAtMs / 1000) / 60 | floor) mi
 `gh pr create`・`gh pr edit`・`furrow note`・`furrow edit` の本文は、標準入力（`- <<'EOF'`）か、自分の scratchpad に
 書いたファイルの絶対パスで渡す。`$TMPDIR` と `/tmp` のファイルはほかのセッションも書けるので、hook の
 `claude-shared-body-guard` が、そこから読むコマンドと、そこの Markdown を scratchpad に写すコマンドを止める。
+
+ファイルは flag で渡す: `gh pr create`・`gh pr edit`・`furrow edit` は `--body-file <path>`、`furrow note` は
+`--file <path>`。`furrow note <id> <path>` は、path の文字列をそのまま本文に足す。
 
 ### 測定用の branch と tag、一時フォルダを消す
 
