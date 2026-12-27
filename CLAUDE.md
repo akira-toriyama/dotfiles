@@ -106,7 +106,7 @@ flowchart TD
 
 - `sudo darwin-rebuild` は PATH を引き継がないので、フルパスで書く: **`sudo /run/current-system/sw/bin/darwin-rebuild ...`**。
 - Determinate Nix との二重管理を避けるため、**`nix.enable = false`**（host の nix 用に設定済み）。`/etc/nix/nix.custom.conf` には触らない。
-- switch した直後の親の shell は `__NIX_DARWIN_SET_ENVIRONMENT_DONE=1` を引き継ぎ、PATH の異常に見える偽陽性を出す。**新しい terminal か、`env -i HOME=$HOME /bin/zsh -l -c '...'` で確かめる**。
+- switch した直後の親の shell は `__NIX_DARWIN_SET_ENVIRONMENT_DONE=1` を引き継ぎ、PATH の異常に見える偽陽性を出す。**新しい terminal か、`env -i HOME=$HOME USER=$USER /bin/zsh -l -c '...'` で確かめる**（`USER` が無いと、home-manager のコマンドが PATH から消える）。
 - `homebrew.onActivation.cleanup = "none"` はそのままにする。`"zap"` に移すのは、Phase 4 の残りがすべて宣言的になった後で、ユーザーの確認を得てから。
 - `homebrew.masApps` は使っていない（使っている MAS アプリは 0）。宣言しても、flake.nix の `bootstrapBrewOverride`（`lib.mkForce { }`。App Store にサインインしていない bootstrap/CI/VM で switch が失敗しないようにするもの）が live を常に空にする — 「宣言したのに入らない」は不具合ではない。詳細 → [docs/operations.md](docs/operations.md) の 3 節。
 - `system.defaults` は **ByHost の domain（`-currentHost`）を書けない**。ディスプレイの配置と Finder の一部の細部は、activationScripts の中の `defaults -currentHost write` 以外に手が無い。

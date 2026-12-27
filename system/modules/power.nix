@@ -15,6 +15,8 @@
   power.sleep = {
     display = 5;         # 放置 5 分で画面を完全オフ（OLED は減光より消灯が正）
     computer = "never";  # 画面オフ中も本体を眠らせない（バックグラウンド作業を止めない）
-    harddisk = "never";  # 作業 repo が載る外付け HDD (/Volumes/workspace) のスピンダウン防止
+    # No disk spins down. This is not for the work repos: /Volumes/workspace is on the internal
+    # SSD. Whether the two external USB disks need it is not measured (disks read 2026-12-27).
+    harddisk = "never";
   };
 }

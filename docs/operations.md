@@ -327,6 +327,8 @@ Use `.tmpl` + `{{ include "..." | sha256sum }}` only when you want a change in a
 
 For a new one, **`run_onchange_` is the default** (idempotent), not `run_once_`. `run_once_` is for a bootstrap that truly happens only once.
 
+Do not use a plain `run_` or `run_after_` script, which runs on every apply. `chezmoi status` lists it as `R` and `chezmoi verify` exits 1 even right after an apply, so the pre-push hook (§5.11) would warn on every push that touches chezmoi/ (measured 2026-12-27, chezmoi 2.70.5).
+
 #### House rule: the blast radius when moving `.tmpl` / the chord config
 
 - **The `.tmpl` itself is read-only**: `run_onchange_after_chord-validate.sh.tmpl` only reads the chord config with `include` and runs `chord config --validate`, so **it does not write to another repo and produces no side effects**. `verify-chord-validate.yml` also narrows its apply target to `~/.config/chord`. There is no need to worry that "editing the `.tmpl` breaks another repo".
@@ -369,9 +371,9 @@ ghq-get-mine                                                   # bulk-clone one'
 | Symptom | What to check |
 |---|---|
 | `darwin-rebuild switch` fails on something PATH-related | sudo does not inherit PATH → **call it with the full path** `sudo /run/current-system/sw/bin/darwin-rebuild ...` |
-| PATH looks broken in the parent shell after a switch | a false positive from inheriting `__NIX_DARWIN_SET_ENVIRONMENT_DONE=1` → **a new terminal** or `env -i HOME=$HOME /bin/zsh -l -c '...'` |
+| PATH looks broken in the parent shell after a switch | a false positive from inheriting `__NIX_DARWIN_SET_ENVIRONMENT_DONE=1` → **a new terminal** or `env -i HOME=$HOME USER=$USER /bin/zsh -l -c '...'`. Keep `USER`: without it, PATH has `/etc/profiles/per-user//bin`, and the commands that home-manager installs look missing (measured 2026-12-27) |
 | `chezmoi apply` stops at a prompt | the MM state → `--force` to prefer source, or re-add to prefer live |
-| `chezmoi` warns `skipped azooKey's settings` | macOS 27 denies the terminal access to azooKey's data, and `.chezmoiignore` leaves azooKey out so that the rest still applies → allow it in System Settings → Privacy & Security → Files & Folders, then run `chezmoi apply` again. In Rex the app to allow is `Rex Server`, not Rex (measured 2026-12-27, macOS 27.3.1, Rex 1.0.1) |
+| `chezmoi` warns `skipped azooKey's settings` | macOS 27 denies the terminal access to azooKey's data, and `.chezmoiignore` leaves azooKey out so that the rest still applies → nothing to do. azooKey keeps the settings it has, and each `chezmoi` run checks the access again. No way to allow the access is known: in Rex, System Settings → Privacy & Security → Files & Folders shows no switch for azooKey under `Rex Server`, and adding azooKey's `Data` folder there with + has no effect (measured 2026-12-27, macOS 27.3.1, Rex Server 1.0.2) |
 | a cask fails in CI | typo in the cask name / discontinued / macOS requirement mismatch → check with `brew info --cask <name>` |
 | `system.defaults` does not reach an app | TCC/sandbox-protected areas (Mail/Safari/Calendar, etc.) are not applied even when switch succeeds; do not chase it |
 
@@ -419,12 +421,12 @@ Editing `~/.config` → `chezmoi re-add` → **pushing while forgetting `chezmoi
 
 #### Enabling it (setting `core.hooksPath`)
 
-git **does not automatically enable a hook/setting that ships inside a clone** (a security design that prevents code from running the moment you clone a malicious repo). So `core.hooksPath` is set automatically through these routes:
+git **does not automatically enable a hook/setting that ships inside a clone** (a security design that prevents code from running the moment you clone a malicious repo). So `core.hooksPath` has to be set in each clone:
 
 - **A new PC**: `install.sh` sets it in its `repo` phase, right after the clone.
-- **Any other clone (ghq / a manual `git clone`, etc.)**: [`chezmoi/run_onchange_after_enable-git-hooks.sh`](../chezmoi/run_onchange_after_enable-git-hooks.sh) identifies the repo root of "the clone currently in use" from `CHEZMOI_SOURCE_DIR` **on every `chezmoi apply`** and sets it best-effort. What `chezmoi source-path` points at = the clone you actually push from, so it always hits.
+- **The first clone that runs `chezmoi apply` on a Mac** (ghq / a manual `git clone`, etc.): [`chezmoi/run_onchange_after_enable-git-hooks.sh`](../chezmoi/run_onchange_after_enable-git-hooks.sh) finds the root of that clone from `CHEZMOI_SOURCE_DIR` and sets it best-effort.
+- **Every other clone**: set it by hand, once per clone. `chezmoi apply` does not set it there, because chezmoi records the script as run for the Mac, not for the clone, and runs it again only when the script changes (measured 2026-12-27, chezmoi 2.70.5).
 
-To do it by hand (e.g. when you want it in effect before the above runs):
 ```sh
 git config core.hooksPath .githooks
 ```
