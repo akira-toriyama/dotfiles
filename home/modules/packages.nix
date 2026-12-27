@@ -246,7 +246,7 @@ in
 
     # === screen recordings ===
     # ffmpeg cuts a recording into frames, and gifski turns the frames into a GIF.
-    # Used by the header of wand's scripts/capture-demo.swift; the mac-app-dev skill
+    # Both are in the recipe of wand's scripts/capture-demo.swift; the mac-app-dev skill
     # and facet's CLAUDE.md use ffmpeg alone. Not Homebrew: its gifski depends on
     # openssl@4, whose post-install failed in each CI run read from 2026-11-24 to
     # 2026-12-12, and made `brew bundle` exit 1. The gifski of nixpkgs brings only
