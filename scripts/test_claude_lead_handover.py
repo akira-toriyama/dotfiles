@@ -204,7 +204,7 @@ class Handover(Fixture):
     def test_starts_the_next_lead_then_closes_its_own_pane(self) -> None:
         p = self.run_tool("e-aaaa")
         self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "", ""))
-        claude = ["claude", "--model", "opus", LINE]
+        claude = ["claude", "--remote-control", "--model", "opus", LINE]
         self.assertEqual(
             self.calls(),
             [

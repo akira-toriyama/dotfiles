@@ -32,6 +32,28 @@
         [[ -x "$HOME/.local/bin/git-stale-check" ]] && "$HOME/.local/bin/git-stale-check"
       }
       add-zsh-hook chpwd _git_stale_check_chpwd
+
+      # A Claude Code that a person starts connects to Remote Control, and a
+      # teammate of an agent team does not. Claude Code has no setting for the
+      # teammates alone, so ~/.claude/settings.json turns the connection off for
+      # every session (item 32 of modify_settings.json in chezmoi), and this
+      # adds the flag that turns it on for one. A teammate is started by the path
+      # of the binary, and Claude Code does not pass the flag on to it
+      # (docs/agent-teams.md, "Remote Control").
+      #   - The flag goes last: it takes an optional value, and would read a
+      #     prompt or a subcommand after it as the session's name.
+      #   - One bare lowercase word first is read as a subcommand, such as
+      #     `claude mcp`, which exits with an error on the flag.
+      #   - Claude's Bash tool loads this function too. Its output is no
+      #     terminal, so its calls stay as they are.
+      claude() {
+        if [[ ! -t 1 || ''${1-} =~ '^[a-z][a-z-]*$' ]] ||
+          (( ''${argv[(I)(--remote-control|--rc)(|=*)]} )); then
+          command claude "$@"
+        else
+          command claude "$@" --remote-control
+        fi
+      }
     '';
   };
 
