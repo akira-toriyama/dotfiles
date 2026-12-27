@@ -141,8 +141,37 @@ incident, any change touching power, lock, sleep, or 1Password settings must be 
 | home-manager and chezmoi both manage `~/.zshrc` | Single ownership. Put zsh on home-manager and do not keep `dot_zshrc` in chezmoi |
 | chezmoi expands the flake/modules into `$HOME` | **`.chezmoiroot=chezmoi`** (§2) |
 | Existing brew environment conflicts with nix-homebrew | `nix-homebrew.autoMigrate = true` |
-| Double management between standalone home-manager and the darwin module | Use **only the nix-darwin module** (`darwin-rebuild` alone) |
+| Double management between standalone home-manager and the darwin module | Both activate **the same generation** (§4.1) |
 | Secrets end up in `/nix/store` (world-readable) | Do not put them in Nix. A file that has to hold one goes through chezmoi with the `private_` prefix (0600) |
+
+### 4.1 Decision: `home-manager switch` beside `darwin-rebuild switch` (2026-12-27)
+
+Two commands bring `home/` to live: `darwin-rebuild switch`, which needs sudo, and `home-manager switch`, which does not
+([how to run them](operations.md#after-the-merge-bring-home-to-live)). The user decided this. It reverses an earlier
+decision to use only the nix-darwin module, which was made to avoid double management.
+
+- **Reason**: of the 19 runs of `darwin-rebuild switch` in the 30 days before the decision, 13 changed `home/` alone,
+  and each one needed the user's password.
+- **Why it is not double management**: both commands build `home/modules` with the same nixpkgs, nixpkgs config and
+  arguments, so the result is the same store path. `useUserPackages = false` belongs to this. It puts the packages in
+  `~/.nix-profile`, the only place where a standalone home-manager can put them.
+
+The shapes were compared in a Tart VM on 2026-12-27:
+
+| Shape | Result |
+|---|---|
+| The nix-darwin module with `useUserPackages = false`, and a standalone home-manager | **Adopted.** One place for the packages, and one generation |
+| The same with `useUserPackages = true` | A package that `home-manager switch` removed stayed in `/etc/profiles/per-user` until the next `darwin-rebuild switch` |
+| A standalone home-manager alone | A new Mac needs a second command after `darwin-rebuild switch`. Until it runs, `rg` and `gh` are missing and the git config has no effect |
+
+**Keep the two generations the same**: an option for the user goes in `home/modules`, never in
+`home-manager.users.*` or `home-manager.sharedModules` of a file in `system/`, which the standalone command does not read.
+These two commands print the same path:
+
+```sh
+nix eval --impure --raw .#homeConfigurations.default.activationPackage
+nix eval --impure --raw ".#darwinConfigurations.default.config.home-manager.users.$USER.home.activationPackage"
+```
 
 ---
 

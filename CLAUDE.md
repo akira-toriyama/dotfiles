@@ -96,16 +96,16 @@ flowchart TD
 1. **検証の関門は必ず通す**:
    - chezmoi を編集したら → merge の前は、worktree で `chezmoi --source "$PWD" diff <target>` を打ち、live がどう変わるかを確かめる（`--source` が無いと、worktree ではなく元の checkout と比べる）。反映は merge の後に、サンドボックスの外で `dotfiles-live`、続けて `dotfiles-live --apply`（[docs/operations.md](docs/operations.md) の 4 節）
    - Nix を編集したら → `nix flake check` と `darwin-rebuild build`（非破壊）が通るまで switch しない
-2. **`switch` は sudo のパスワード入力が要るので、コマンドを示してユーザーに実行してもらう**。
+2. **`darwin-rebuild switch` は sudo のパスワード入力が要るので、コマンドを示してユーザーに実行してもらう**。`home/` だけの変更には要らない。sudo の要らない `home-manager switch` で、自分で反映する（[docs/operations.md](docs/operations.md) の 4 節）。
 3. **生成のパイプラインを再導入しない。** 設定は静的なファイルで表す。
 4. **破壊的な git 操作を避ける**: `--force` push / 履歴の書き換え / （push 済みの commit への）`--amend` は、ユーザーの明示の指示なしには禁止。
-5. **この repo は Claude 主導（2026-07-03 から）**: 普通の git / gh / chezmoi / PR の操作（branch の作成、commit、push、PR の open/merge、`chezmoi diff`、`dotfiles-live --apply`）は、毎回ユーザーに聞かずに実行してよい。auto mode が `dotfiles-live --apply` を止めたら、別の方法を試さず、ユーザーに `! dotfiles-live --apply` を打ってもらう。例外は上のルールにある: ① `darwin-rebuild switch`（sudo）— ルール 2 のとおり、コマンドを示してユーザーに実行してもらう ② 破壊的な git — ルール 4 のとおり、ユーザーの明示の指示があるときだけ ③ 検証の関門（ルール 1）は「聞く」ものではなく「自分で通す」もの。
+5. **この repo は Claude 主導（2026-07-03 から）**: 普通の git / gh / chezmoi / PR の操作（branch の作成、commit、push、PR の open/merge、`chezmoi diff`、`dotfiles-live --apply`、`home-manager switch`）は、毎回ユーザーに聞かずに実行してよい。auto mode が `dotfiles-live --apply` か `home-manager switch` を止めたら、別の方法を試さず、同じコマンドを `!` を付けてユーザーに打ってもらう。例外は上のルールにある: ① `darwin-rebuild switch`（sudo）— ルール 2 のとおり、コマンドを示してユーザーに実行してもらう ② 破壊的な git — ルール 4 のとおり、ユーザーの明示の指示があるときだけ ③ 検証の関門（ルール 1）は「聞く」ものではなく「自分で通す」もの。
 
 ## 既知の落とし穴（読まずに「直そう」としない）
 
 - `sudo darwin-rebuild` は PATH を引き継がないので、フルパスで書く: **`sudo /run/current-system/sw/bin/darwin-rebuild ...`**。
 - Determinate Nix との二重管理を避けるため、**`nix.enable = false`**（host の nix 用に設定済み）。`/etc/nix/nix.custom.conf` には触らない。
-- switch した直後の親の shell は `__NIX_DARWIN_SET_ENVIRONMENT_DONE=1` を引き継ぎ、PATH の異常に見える偽陽性を出す。**新しい terminal か、`env -i HOME=$HOME USER=$USER /bin/zsh -l -c '...'` で確かめる**（`USER` が無いと、home-manager のコマンドが PATH から消える）。
+- switch した直後の親の shell は `__NIX_DARWIN_SET_ENVIRONMENT_DONE=1` を引き継ぎ、PATH の異常に見える偽陽性を出す。**新しい terminal か、`env -i HOME=$HOME /bin/zsh -l -c '...'` で確かめる**。
 - `homebrew.onActivation.cleanup = "none"` はそのままにする。この Mac では `"zap"` に替えない。替えるのは、新しい Mac を作るとき（projects の t-e77z、ユーザーの決定 2026-12-27）。
 - `homebrew.masApps` は使っていない（使っている MAS アプリは 0）。宣言しても、flake.nix の `bootstrapBrewOverride`（`lib.mkForce { }`。App Store にサインインしていない bootstrap/CI/VM で switch が失敗しないようにするもの）が live を常に空にする — 「宣言したのに入らない」は不具合ではない。詳細 → [docs/operations.md](docs/operations.md) の 3 節。
 - `system.defaults` は **ByHost の domain（`-currentHost`）を書けない**。ディスプレイの配置と Finder の一部の細部は、activationScripts の中の `defaults -currentHost write` 以外に手が無い。
@@ -120,7 +120,8 @@ flowchart TD
 # Nix 側（system/packages）
 nix flake check --no-build                                                       # eval のみ
 nix run .#darwin-rebuild -- build --flake .#default --impure                     # 非破壊の build
-sudo /run/current-system/sw/bin/darwin-rebuild switch --flake .#default --impure # 実際に反映する
+nix run .#home-manager -- switch --flake .#default --impure                      # home/ だけを反映する（sudo なし）
+sudo /run/current-system/sw/bin/darwin-rebuild switch --flake .#default --impure # 全部を反映する（home/ も）
 sudo /run/current-system/sw/bin/darwin-rebuild --rollback                        # 1 世代戻す
 
 # chezmoi 側（手で編集する dotfiles）

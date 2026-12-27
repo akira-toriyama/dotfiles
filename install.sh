@@ -51,7 +51,7 @@ BRANCH="${BRANCH:-main}"
 REPO_DIR="${REPO_DIR:-$HOME/dotfiles}"
 FLAKE_HOST="${FLAKE_HOST:-default}"
 WORKSPACE_ROOT="/Volumes/workspace"
-HM_PATH="/etc/profiles/per-user/$USER/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin"
+HM_PATH="$HOME/.nix-profile/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin"
 
 MODE=full
 SKIP_CLONE=0
@@ -350,20 +350,27 @@ df_gate_ghtoken() {
 # ── 事後条件検証（システム層）。full の終盤 と --phase2 の両方から呼ぶ ──────────────
 run_verify_system() {
   df_phase verify-system
-  # 「終わった」を主張する前に事実を確認する。/etc/profiles/per-user/$USER/bin に
-  # コマンドが揃うのは useUserPackages 由来で activation 中断でも起きる＝証拠にならない
-  # （2026-07-18 の誤診の元）。以下は home-manager activation の実走を直接見る。
+  # V1: whether the home-manager activation ran to its end. That the commands are in
+  # ~/.nix-profile/bin does not show it (the misdiagnosis of 2026-07-18): one step of the
+  # activation puts them there, and a later step can still fail. The activation links
+  # current-home last, after all its steps.
   hm_state="${XDG_STATE_HOME:-$HOME/.local/state}/home-manager"
   gcroot="$hm_state/gcroots/current-home"
   expect_gen=""
   act=$(grep -o "/nix/store/[a-z0-9]*-activation-$USER" /run/current-system/activate 2>/dev/null | head -1 || :)
   [ -n "$act" ] && expect_gen=$(grep -o '/nix/store/[a-z0-9]*-home-manager-generation' "$act" 2>/dev/null | head -1 || :)
+  actual_gen=$(readlink -f "$gcroot" 2>/dev/null || :)
   if [ ! -e "$gcroot" ]; then
     df_check_fail V1-hm-activation "$gcroot が無い = home-manager activation が完走していない"
-  elif [ -n "$expect_gen" ] && [ "$(readlink -f "$gcroot" 2>/dev/null)" != "$expect_gen" ]; then
-    df_check_fail V1-hm-stale "home-manager 世代が古い: actual=$(readlink -f "$gcroot" 2>/dev/null) expected=$expect_gen"
-  else
+  elif [ -z "$expect_gen" ] || [ "$actual_gen" = "$expect_gen" ]; then
     df_check_ok V1-hm-activation "home-manager activation 完走"
+  elif [ "$actual_gen" = "$(env PATH="$HM_PATH:$PATH" nix eval --impure --raw \
+    "$REPO_DIR#homeConfigurations.default.activationPackage" 2>/dev/null)" ]; then
+    # A standalone `home-manager switch` took home/ past the system's generation.
+    expect_gen=$actual_gen
+    df_check_ok V1-hm-activation "home-manager activation 完走（system の後に home-manager switch 済み）"
+  else
+    df_check_fail V1-hm-stale "home-manager 世代が古い: actual=$actual_gen expected=$expect_gen"
   fi
 
   # V2: user layer の実体。期待リストは手書きせず現世代から導出（drift しない）
@@ -386,10 +393,8 @@ run_verify_system() {
     df_check_fail V2-home-files "期待ファイル一覧を導出できない（世代パス不明 = V1 を先に直す）"
   fi
 
-  # (V3 旧 hm-profile チェックは撤去: nix-darwin + useUserPackages 構成の home-manager は
-  #  profile を ~/.local/state/nix/profiles にも /nix/var/nix/profiles/per-user にも
-  #  作らない（gcroots/current-home のみ）。Tart VM の健全なフル実行で実測確認 2026-07-19。
-  #  残すと恒久 false FAIL で ✓ 完了 が構造的に出なくなる。activation の witness は V1/V2。）
+  # No V3: it looked for home-manager's own profile, which only a standalone
+  # `home-manager switch` makes, so a new Mac does not have it.
 
   # V4: workspace volume + ghq root。GHQ_ROOT は export しない —— env は git config に
   # 勝つため、壊れた home-manager 層を覆い隠して「壊れた環境に正しく clone」する
@@ -502,7 +507,7 @@ run_clone_phases() {
   # The list comes from the installed wrappers (home/modules/packages.nix), as V2 and V6
   # derive theirs: a list kept here by hand missed glyph, canon and zmk-vfx-beacon.
   # `[^/]` leaves out the https://github.com/ links in their texts, -I the binaries.
-  grep -hIoE "[^/]/github\.com/$GITHUB_USERNAME/[A-Za-z0-9._-]+" "/etc/profiles/per-user/$USER/bin"/* 2>/dev/null |
+  grep -hIoE "[^/]/github\.com/$GITHUB_USERNAME/[A-Za-z0-9._-]+" "$HOME/.nix-profile/bin"/* 2>/dev/null |
     sed 's|.*/||' | sort -u >"$DF_RUN_DIR/expected-wrapper-src" || :
   v5_missing=""
   while IFS= read -r r; do
@@ -510,7 +515,7 @@ run_clone_phases() {
       >/dev/null 2>&1 || v5_missing="$v5_missing $r"
   done <"$DF_RUN_DIR/expected-wrapper-src"
   if [ ! -s "$DF_RUN_DIR/expected-wrapper-src" ]; then
-    df_check_fail V5a-wrapper-src "期待する clone を /etc/profiles/per-user/$USER/bin の wrapper から導出できない"
+    df_check_fail V5a-wrapper-src "期待する clone を ~/.nix-profile/bin の wrapper から導出できない"
   elif [ -n "$v5_missing" ]; then
     df_check_fail V5a-wrapper-src "自作 CLI の source が無い/壊れている:$v5_missing"
   else

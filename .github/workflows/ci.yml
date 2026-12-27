@@ -307,7 +307,7 @@ jobs:
         # brew 6 修正後の初 smoke が落ちた。07-06〜18 は switch が先に死んでいて検出不能)。
         # 導出が空になる縮退（eval 変更や user 名変更）も明示 fail で検出する。
         run: |
-          export PATH="/etc/profiles/per-user/runner/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:$PATH"
+          export PATH="$HOME/.nix-profile/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:$PATH"
           nix eval --impure --json ".#darwinConfigurations.ci.config.home-manager.users.runner.home.packages" \
             --apply "map (p: p.outPath)" | jq -r '.[]' > /tmp/hm_pkgs.txt
           fail=0 n=0
@@ -337,7 +337,7 @@ jobs:
         # Apple Silicon 側 brew を明示 (PATH 先頭が旧 x86 brew を引くと別 Caskroom を見て
         # missing 誤判定になる)。
         run: |
-          export PATH="/etc/profiles/per-user/runner/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:$PATH"
+          export PATH="$HOME/.nix-profile/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:$PATH"
           nix eval --impure --json ".#darwinConfigurations.ci.config.homebrew.casks" \
             | jq -r '.[] | if type=="string" then . else .name end' | sort > /tmp/expected_casks.txt
           echo "--- 期待 casks（flake 由来・単一ソース）---"; cat /tmp/expected_casks.txt
@@ -363,7 +363,7 @@ jobs:
         # ゲートは install.sh の V6-brews と daily の check-dotfiles-drift.sh が持つ。
         # tap 修飾（hashicorp/tap/packer）は install.sh の V6 と同じく basename に落とす。
         run: |
-          export PATH="/etc/profiles/per-user/runner/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:$PATH"
+          export PATH="$HOME/.nix-profile/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:$PATH"
           nix eval --impure --json ".#darwinConfigurations.ci.config.homebrew.brews" \
             | jq -r '.[] | if type=="string" then . else .name end' | sed 's|.*/||' | sort > /tmp/expected_brews.txt
           echo "--- 期待 brews（flake 由来・単一ソース）---"; cat /tmp/expected_brews.txt
@@ -393,7 +393,7 @@ jobs:
 
       - name: chezmoi apply (dot_claude / VSCode 拡張 / 他)
         run: |
-          export PATH="/etc/profiles/per-user/runner/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:$PATH"
+          export PATH="$HOME/.nix-profile/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:$PATH"
           chezmoi --source ./chezmoi apply --verbose
 
       - name: brew 失敗の封じ込め証明（canary variant・最後に流す）

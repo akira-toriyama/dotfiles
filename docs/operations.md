@@ -163,9 +163,27 @@ The decision follows [the install-target decision flow in CLAUDE.md](../CLAUDE.m
 
 | What was edited | Command that reflects it |
 |---|---|
-| `*.nix` (under flake / system / home) | `darwin-rebuild switch` |
+| `home/` alone | `home-manager switch` (no sudo), after the merge |
+| `flake.nix`, `flake.lock`, `system/` | `darwin-rebuild switch` (sudo). It brings `home/` along |
 | `chezmoi/...` | `dotfiles-live --apply`, after the merge |
-| Both | `darwin-rebuild switch` → `dotfiles-live --apply` (the order matters; Nix puts things like the `op` CLI in place first) |
+| Nix and `chezmoi/` | the `switch` of the first two rows → `dotfiles-live --apply` (the order matters; Nix puts things like the `op` CLI in place first) |
+
+### After the merge: bring home/ to live
+
+When a pull request changes nothing of Nix outside `home/`, run this in the main checkout, outside the Bash sandbox:
+
+```sh
+git pull --ff-only
+nix run .#home-manager -- switch --flake .#default --impure
+```
+
+- It asks for no password, and Claude runs it without the user. When Claude Code's auto mode refuses it, do not try
+  another way. Ask the user to type the same command after `!`.
+- It activates the generation that `darwin-rebuild switch` would activate from the same checkout, so a later
+  `darwin-rebuild switch` changes nothing in `home/`
+  ([the decision](reproduction-architecture.md#41-decision-home-manager-switch-beside-darwin-rebuild-switch-2026-12-27)).
+- `dotfiles-live` prints the command when the checkout lacks changes of `home/` alone.
+- To go back: [§5.2](#52-rollback).
 
 ### After the merge: bring chezmoi/ to live
 
@@ -178,8 +196,8 @@ dotfiles-live --apply    # pull the checkout (ff-only), apply those targets and 
 
 - It compares live with `origin/main` itself. `chezmoi status` compares live with the checkout, so it
   cannot show a change that the checkout does not have yet.
-- When the checkout also lacks nix changes, the first command puts the pull and the `switch` before `--apply`. The
-  user runs the `switch`, because it asks for the sudo password.
+- When the checkout also lacks nix changes, the first command puts the pull and the `switch` before `--apply`. It
+  names the `switch` that the changes need. The user runs the one with sudo, because it asks for the password.
 - **`--apply` never overwrites a live edit**: a file that changed since chezmoi last wrote it, or whose content main
   never had. It names the file, applies nothing and exits 1. Whether to keep or drop the edit is the user's decision.
 - When Claude Code's auto mode refuses `dotfiles-live --apply`, do not try another way. Ask the user to type
@@ -205,22 +223,27 @@ brew uninstall --cask foo
 
 # For a Nix package
 # 1. Delete it from home/modules/packages.nix → PR → merge
-# 2. darwin-rebuild switch removes it automatically
+# 2. home-manager switch removes it (section 4)
 ```
 
 Switching `homebrew.onActivation.cleanup` to `"zap"` auto-uninstalls undeclared brews/casks. **It stays `"none"` on this Mac**: the change to `"zap"` comes with the next new Mac (projects t-e77z; the user's decision of 2026-12-27, [the section of CLAUDE.md on known pitfalls](../CLAUDE.md#既知の落とし穴読まずに直そうとしない)).
 
-### 5.2 darwin-rebuild rollback
+### 5.2 Rollback
+
+A rollback is the immediate escape when something goes wrong after a `switch`. Use the one of the command that ran last.
 
 ```sh
+# After darwin-rebuild switch: one generation back, home/ with it
 sudo /run/current-system/sw/bin/darwin-rebuild --rollback
-# Goes back one generation. The immediate escape when something goes wrong after a switch.
+darwin-rebuild --list-generations
+
+# After home-manager switch: home/ alone, one generation back, without sudo
+nix run .#home-manager -- switch --flake .#default --impure --rollback
+nix run .#home-manager -- generations
 ```
 
-To list the generations:
-```sh
-darwin-rebuild --list-generations
-```
+`home-manager` records only the generations of its own runs. Until it has recorded two, `--rollback` stops with
+`no profile version older than the current`.
 
 ### 5.3 Drift detection (an instant check on this machine)
 
@@ -368,8 +391,9 @@ darwin-rebuild build --flake .#default --impure                  # non-destructi
 
 # Reflecting
 dotfiles-live --apply                                          # bring the merged chezmoi/ to live
+nix run .#home-manager -- switch --flake .#default --impure    # bring the merged home/ to live
 sudo /run/current-system/sw/bin/darwin-rebuild switch \
-  --flake .#default --impure                                     # switch the Nix system (sudo required)
+  --flake .#default --impure                                     # switch the Nix system and home/ (sudo required)
 
 # Into the source
 chezmoi add <path>                                             # add something new
@@ -389,7 +413,7 @@ ghq-get-mine                                                   # bulk-clone one'
 | Symptom | What to check |
 |---|---|
 | `darwin-rebuild switch` fails on something PATH-related | sudo does not inherit PATH → **call it with the full path** `sudo /run/current-system/sw/bin/darwin-rebuild ...` |
-| PATH looks broken in the parent shell after a switch | a false positive from inheriting `__NIX_DARWIN_SET_ENVIRONMENT_DONE=1` → **a new terminal** or `env -i HOME=$HOME USER=$USER /bin/zsh -l -c '...'`. Keep `USER`: without it, PATH has `/etc/profiles/per-user//bin`, and the commands that home-manager installs look missing (measured 2026-12-27) |
+| PATH looks broken in the parent shell after a switch | a false positive from inheriting `__NIX_DARWIN_SET_ENVIRONMENT_DONE=1` → **a new terminal** or `env -i HOME=$HOME /bin/zsh -l -c '...'` |
 | `chezmoi apply` stops at a prompt | the MM state → `--force` to prefer source, or re-add to prefer live |
 | `chezmoi` warns `skipped azooKey's settings` | macOS 27 denies the terminal access to azooKey's data, and `.chezmoiignore` leaves azooKey out so that the rest still applies → nothing to do. azooKey keeps the settings it has, and each `chezmoi` run checks the access again. No way to allow the access is known: in Rex, System Settings → Privacy & Security → Files & Folders shows no switch for azooKey under `Rex Server`, and adding azooKey's `Data` folder there with + has no effect (measured 2026-12-27, macOS 27.3.1, Rex Server 1.0.2) |
 | a cask fails in CI | typo in the cask name / discontinued / macOS requirement mismatch → check with `brew info --cask <name>` |

@@ -144,6 +144,12 @@ not call it directly). Because of the PATH inheritance problem, invoke it by **f
 `sudo /run/current-system/sw/bin/darwin-rebuild switch ...`.
 - **Don't call it:** apply, deploy, system update, 切替
 
+### `home-manager switch`
+**The step that takes effect for `home/` alone**. Needs no sudo, so the AI runs it:
+`nix run .#home-manager -- switch --flake .#default --impure`. It activates the generation that
+`darwin-rebuild switch` activates from the same checkout.
+- **Don't call it:** apply, home update, ユーザー切替
+
 ### brew bundle receipt
 **The file activation leaves behind when `brew bundle` fails**:
 `/var/log/dotfiles/brew-bundle.failed`. Since `homebrew-nonfatal.nix` stops a failed formula
@@ -373,7 +379,7 @@ chezmoi management, and **the app side only reads it** (dotfiles never launches 
 
 - `__NIX_DARWIN_SET_ENVIRONMENT_DONE` — the flag behind the false positive where the parent
   shell right after a switch looks like it has a broken PATH. **Verify in a new terminal** or
-  with `env -i HOME=$HOME USER=$USER /bin/zsh -l -c '...'`.
+  with `env -i HOME=$HOME /bin/zsh -l -c '...'`.
 - `nix.enable = false` — the default that avoids double management with Determinate Nix.
   Do not touch `/etc/nix/nix.custom.conf`.
 - ByHost domain (`-currentHost`) — **cannot be written** from `system.defaults`.

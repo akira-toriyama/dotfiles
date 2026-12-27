@@ -14,8 +14,8 @@
 # 追記後は手で `nix flake check` → PR を想定 (このスクリプトは switch しない)。
 set -euo pipefail
 
-# per-user nix profile bin も含める (ghq 等を brew から消して Nix 版に寄せた後も解決できるように)
-NIX_PROFILE_BIN="/etc/profiles/per-user/$(id -un)/bin"
+# home-manager の profile の bin も含める (ghq 等を brew から消して Nix 版に寄せた後も解決できるように)
+NIX_PROFILE_BIN="$HOME/.nix-profile/bin"
 export PATH="/opt/homebrew/bin:${NIX_PROFILE_BIN}:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/bin:/bin"
 
 NAME=""

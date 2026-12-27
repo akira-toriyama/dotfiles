@@ -76,6 +76,7 @@ ALLOW: dict[str, str] = {
     "~/.zprofile": "home-manager の programs.zsh が生成",
     "~/.claude.json": "Claude Code 自身が実行時に書く（使用量・セッション状態）",
     "~/.config/furrow/config.toml": "home-manager が生成（global 既定ボード）",
+    "~/.nix-profile": "a link that Nix makes, to the profile that home-manager fills",
     "~/Library/Fonts": "OS のディレクトリ。cask 版フォントの配置先",
     "~/.dotfiles-install/latest": "install.sh が実行時に作る symlink",
     "~/.claude/commands": (

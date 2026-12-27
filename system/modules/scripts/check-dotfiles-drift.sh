@@ -64,10 +64,10 @@ DETAIL_FILE="/tmp/dotfiles-drift-latest.md"
 ADD_SH="add-homebrew"
 RECHECK="dotfiles-drift-check"
 
-# Nix (home.packages) が置く per-user profile の bin。
+# home-manager (home.packages) が package を入れる profile の bin。
 #   - ここに同名があれば「brew と Nix の二重 install」と判定する
 #   - add-homebrew (writeShellApplication) もここに入るので PATH にも含める
-NIX_PROFILE_BIN="/etc/profiles/per-user/$(id -un)/bin"
+NIX_PROFILE_BIN="$HOME/.nix-profile/bin"
 
 # launchd 環境は PATH がほぼ空。Homebrew + Nix の bin を明示注入する。
 PATH="/opt/homebrew/bin:${NIX_PROFILE_BIN}:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/bin:/bin"

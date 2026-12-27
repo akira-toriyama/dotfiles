@@ -14,11 +14,7 @@
 
   nixpkgs.hostPlatform = "aarch64-darwin";
 
-  nixpkgs.config.allowUnfreePredicate = pkg:
-    builtins.elem (lib.getName pkg) [
-      "1password-cli"
-      "tart"  # macOS/Linux VM on Apple Silicon (Apple Virtualization framework 利用)
-    ];
+  nixpkgs.config = import ../nixpkgs-config.nix { inherit lib; };
 
   users.users.${username} = {
     name = username;

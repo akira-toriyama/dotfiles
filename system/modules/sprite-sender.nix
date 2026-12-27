@@ -31,14 +31,14 @@
   # until canon t-a0c6). macOS judges this run's Bluetooth permission by the
   # wrapper's bash, its responsible process, and not by the app (packages.nix).
   #
-  # By hand: bash <repo>/system/modules/scripts/sprite-daily.sh /etc/profiles/per-user/<user>/bin <sender.json>
+  # By hand: bash <repo>/system/modules/scripts/sprite-daily.sh ~/.nix-profile/bin <sender.json>
   launchd.user.agents.sprite-sender = {
     serviceConfig = {
       Label = "org.nixos.sprite-sender";
       ProgramArguments = [
         "/bin/bash"
         "${./scripts/sprite-daily.sh}"
-        "/etc/profiles/per-user/${username}/bin"
+        "/Users/${username}/.nix-profile/bin"
         "/Volumes/workspace/github.com/akira-toriyama/dotfiles-private/sprite-sender/sender.json"
       ];
       StartCalendarInterval = [{
