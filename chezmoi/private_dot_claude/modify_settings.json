@@ -131,35 +131,6 @@
 # stdin passes through verbatim.
 set -u
 
-# shellcheck disable=SC2016  # $HOME must stay literal — Claude expands it at hook run
-cmd='$HOME/.local/bin/git-stale-check'
-# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
-cmd_fanout='$HOME/.local/bin/claude-fanout-cwd-guard'
-# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
-cmd_vnc='$HOME/.local/bin/claude-vncdo-guard'
-# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
-cmd_shard='$HOME/.local/bin/claude-board-shard-guard'
-# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
-cmd_bashcwd='$HOME/.local/bin/claude-bash-cwd-guard'
-# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
-cmd_epic='$HOME/.local/bin/claude-epic-guard'
-# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
-cmd_contextnote='$HOME/.local/bin/claude-context-note'
-# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
-cmd_pipestatus='$HOME/.local/bin/claude-pipestatus-guard'
-# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
-cmd_prstate='$HOME/.local/bin/claude-pr-state-guard'
-# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
-cmd_modelnote='$HOME/.local/bin/claude-model-note'
-# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
-cmd_sharedbody='$HOME/.local/bin/claude-shared-body-guard'
-# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
-cmd_proselint='$HOME/.local/bin/claude-prose-lint'
-# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
-cmd_wodelete='$HOME/.local/bin/claude-wo-delete-guard'
-# shellcheck disable=SC2016  # same: literal $HOME, expanded at hook run
-cmd_epictitle='$HOME/.local/bin/claude-epic-title'
-
 input=$(cat)
 [ -n "$input" ] || input='{}'
 
@@ -176,21 +147,38 @@ if ! command -v jq >/dev/null 2>&1 || ! printf '%s' "$input" | jq -e . >/dev/nul
   exit 0
 fi
 
-out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --arg vnc "$cmd_vnc" --arg shard "$cmd_shard" --arg bashcwd "$cmd_bashcwd" --arg epic "$cmd_epic" --arg contextnote "$cmd_contextnote" --arg pipestatus "$cmd_pipestatus" --arg prstate "$cmd_prstate" --arg sharedbody "$cmd_sharedbody" --arg modelnote "$cmd_modelnote" --arg proselint "$cmd_proselint" --arg wodelete "$cmd_wodelete" --arg epictitle "$cmd_epictitle" --arg boards "$boards" '
-  def hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $cmd);
-  def fanout_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $fanout);
-  def vnc_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $vnc);
-  def shard_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $shard);
-  def bashcwd_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $bashcwd);
-  def epic_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $epic);
-  def contextnote_hook_present: [ (.hooks.PostToolUse // [])[]?.hooks[]?.command ] | any(. == $contextnote);
-  def pipestatus_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $pipestatus);
-  def prstate_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $prstate);
-  def modelnote_hook_present: [ (.hooks.SessionStart // [])[]?.hooks[]?.command ] | any(. == $modelnote);
-  def sharedbody_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $sharedbody);
-  def proselint_hook_present: [ (.hooks.PostToolUse // [])[]?.hooks[]?.command ] | any(. == $proselint);
-  def wodelete_hook_present: [ (.hooks.PreToolUse // [])[]?.hooks[]?.command ] | any(. == $wodelete);
-  def epictitle_hook_present: [ (.hooks.UserPromptSubmit // [])[]?.hooks[]?.command ] | any(. == $epictitle);
+out=$(printf '%s\n' "$input" | jq --arg boards "$boards" '
+  # One row per seeded hook: event, matcher, command under ~/.local/bin, timeout
+  # in seconds. A null leaves the key out. "held" also sets the timeout of a
+  # handler that is already in the live file. The items above explain each hook.
+  def seeded_hooks:
+    [ ["SessionStart",     null,                   "git-stale-check",          null]
+    , ["SessionStart",     null,                   "claude-model-note",        10]
+    , ["PreToolUse",       "Task|Agent|Workflow",  "claude-fanout-cwd-guard",  null]
+    , ["PreToolUse",       "Bash",                 "claude-vncdo-guard",       10]
+    , ["PreToolUse",       "Edit|Write|MultiEdit", "claude-board-shard-guard", 10]
+    , ["PreToolUse",       "Bash",                 "claude-bash-cwd-guard",    10]
+    , ["PreToolUse",       "Bash",                 "claude-epic-guard",        30]
+    , ["PreToolUse",       "Bash",                 "claude-pr-state-guard",    10]
+    , ["PreToolUse",       "Bash",                 "claude-shared-body-guard", 10]
+    , ["PreToolUse",       "Bash",                 "claude-wo-delete-guard",   10]
+    , ["PreToolUse",       "Bash",                 "claude-pipestatus-guard",  10]
+    , ["PostToolUse",      null,                   "claude-context-note",      10]
+    , ["PostToolUse",      "Edit|Write|MultiEdit", "claude-prose-lint",        60, "held"]
+    , ["UserPromptSubmit", null,                   "claude-epic-title",        10]
+    ];
+  def seed_hook($row):
+    $row as [$event, $matcher, $name, $timeout, $held]
+    | ("$HOME/.local/bin/" + $name) as $cmd
+    | if [ (.hooks[$event] // [])[]?.hooks[]?.command ] | any(. == $cmd) then
+        if $held then (.hooks[$event][]?.hooks[]? | select(.command == $cmd) | .timeout) = $timeout else . end
+      else
+          (.hooks //= {})
+        | (.hooks[$event] //= [])
+        | .hooks[$event] += [ (if $matcher then { matcher: $matcher } else {} end)
+                              + { hooks: [ { type: "command", command: $cmd }
+                                           + (if $timeout then { timeout: $timeout } else {} end) ] } ]
+      end;
 
   def retired: [ "$HOME/.local/bin/claude-work-report-check"
                , "$HOME/.local/bin/claude-projects-lint-note"
@@ -216,91 +204,7 @@ out=$(printf '%s\n' "$input" | jq --arg cmd "$cmd" --arg fanout "$cmd_fanout" --
     end;
 
   without_retired
-  | ( if hook_present then .
-    else
-        (.hooks //= {})
-      | (.hooks.SessionStart //= [])
-      | (.hooks.SessionStart += [ { hooks: [ { type: "command", command: $cmd } ] } ])
-    end )
-  | ( if modelnote_hook_present then .
-      else
-          (.hooks //= {})
-        | (.hooks.SessionStart //= [])
-        | (.hooks.SessionStart += [ { hooks: [ { type: "command", command: $modelnote, timeout: 10 } ] } ])
-      end )
-  | ( if fanout_hook_present then .
-      else
-          (.hooks //= {})
-        | (.hooks.PreToolUse //= [])
-        | (.hooks.PreToolUse += [ { matcher: "Task|Agent|Workflow", hooks: [ { type: "command", command: $fanout } ] } ])
-      end )
-  | ( if vnc_hook_present then .
-      else
-          (.hooks //= {})
-        | (.hooks.PreToolUse //= [])
-        | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $vnc, timeout: 10 } ] } ])
-      end )
-  | ( if shard_hook_present then .
-      else
-          (.hooks //= {})
-        | (.hooks.PreToolUse //= [])
-        | (.hooks.PreToolUse += [ { matcher: "Edit|Write|MultiEdit", hooks: [ { type: "command", command: $shard, timeout: 10 } ] } ])
-      end )
-  | ( if bashcwd_hook_present then .
-      else
-          (.hooks //= {})
-        | (.hooks.PreToolUse //= [])
-        | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $bashcwd, timeout: 10 } ] } ])
-      end )
-  | ( if epic_hook_present then .
-      else
-          (.hooks //= {})
-        | (.hooks.PreToolUse //= [])
-        | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $epic, timeout: 30 } ] } ])
-      end )
-  | ( if prstate_hook_present then .
-      else
-          (.hooks //= {})
-        | (.hooks.PreToolUse //= [])
-        | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $prstate, timeout: 10 } ] } ])
-      end )
-  | ( if sharedbody_hook_present then .
-      else
-          (.hooks //= {})
-        | (.hooks.PreToolUse //= [])
-        | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $sharedbody, timeout: 10 } ] } ])
-      end )
-  | ( if wodelete_hook_present then .
-      else
-          (.hooks //= {})
-        | (.hooks.PreToolUse //= [])
-        | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $wodelete, timeout: 10 } ] } ])
-      end )
-  | ( if contextnote_hook_present then .
-      else
-          (.hooks //= {})
-        | (.hooks.PostToolUse //= [])
-        | (.hooks.PostToolUse += [ { hooks: [ { type: "command", command: $contextnote, timeout: 10 } ] } ])
-      end )
-  | ( if proselint_hook_present then
-        (.hooks.PostToolUse[]?.hooks[]? | select(.command == $proselint) | .timeout) = 60
-      else
-          (.hooks //= {})
-        | (.hooks.PostToolUse //= [])
-        | (.hooks.PostToolUse += [ { matcher: "Edit|Write|MultiEdit", hooks: [ { type: "command", command: $proselint, timeout: 60 } ] } ])
-      end )
-  | ( if pipestatus_hook_present then .
-      else
-          (.hooks //= {})
-        | (.hooks.PreToolUse //= [])
-        | (.hooks.PreToolUse += [ { matcher: "Bash", hooks: [ { type: "command", command: $pipestatus, timeout: 10 } ] } ])
-      end )
-  | ( if epictitle_hook_present then .
-      else
-          (.hooks //= {})
-        | (.hooks.UserPromptSubmit //= [])
-        | (.hooks.UserPromptSubmit += [ { hooks: [ { type: "command", command: $epictitle, timeout: 10 } ] } ])
-      end )
+  | reduce seeded_hooks[] as $row (.; seed_hook($row))
   | (.permissions //= {})
   | (.permissions.allow //= [])
   | .permissions.allow |= map(select(((type == "string") and startswith("Bash(rundiff -- ")) | not))
