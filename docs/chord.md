@@ -78,10 +78,7 @@ private_config.toml → regenerate with `python3 scripts/gen-chord-doc.py`.
 | `TU_RR_J` | Tab left (VS Code: Cmd+Shift+[) | com.microsoft.VSCode |
 | `TU_RR_K` | Tab right (Chrome: Ctrl+Tab) | com.google.Chrome |
 | `TU_RR_K` | Tab right (VS Code: Cmd+Shift+]) | com.microsoft.VSCode |
-| `TU_LL_D` | Previous window (rift focus) | * |
-| `TU_LL_G` | Next window (rift focus) | * |
 | `TU_LL_F` | Drag scroll (while held, mouse movement becomes scrolling) | * |
-| `VK_X1` | Mission Control (grid view of all workspaces) | * |
 | `Ctrl + B` | ← Left | * |
 | `Ctrl + F` | → Right | * |
 | `Ctrl + P` | ↑ Up | * |
