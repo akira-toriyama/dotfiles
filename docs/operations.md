@@ -182,7 +182,8 @@ nix run .#home-manager -- switch --flake .#default --impure
 - It activates the generation that `darwin-rebuild switch` would activate from the same checkout, so a later
   `darwin-rebuild switch` changes nothing in `home/`
   ([the decision](reproduction-architecture.md#41-decision-home-manager-switch-beside-darwin-rebuild-switch-2026-12-27)).
-- `dotfiles-live` prints the command when the checkout lacks changes of `home/` alone.
+- `dotfiles-live` names the command only next to undelivered changes of `chezmoi/`, or when its `--apply` pulled the
+  change. After the merge of a pull request that changes `home/` alone, it says `nothing left`.
 - To go back: [§5.2](#52-rollback).
 
 ### After the merge: bring chezmoi/ to live
