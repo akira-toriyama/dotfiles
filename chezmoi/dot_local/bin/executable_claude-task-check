@@ -63,7 +63,7 @@ rows:
   branch    each branch that is left, here or, after the merge, on GitHub
   body      the file of the body; then each section with results, findings, a
             review or a handover to a reviewer: its lines and its text. When
-            they hold more than 6000 characters, the last sections come first,
+            they hold more than 6000 characters, the older ones are cut first,
             and a command that prints the rest follows
   bug       each line that starts with `バグ:` or `バグ（…）:`, cut to one row
   next      the tasks that waited for this one and can start now, without those
@@ -95,12 +95,12 @@ LINKED = re.compile(r"^- (🚧|✅|🔗) `([^`#\s]+)#(\d+)`", re.MULTILINE)
 URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 HEADING = re.compile(r"(#{1,6})\s+(.*)")
 SECTION = re.compile(
-    r"見つけたもの|結果(?!の書き方|」)|(?:^|の )review[\s\d人回目]*(?:（|$)"
+    r"(?:見つけたもの|結果)(?!の書き方|」)|(?:^|の )review[\s\d人回目の記録]*(?:（|$)"
 )
 HANDOVER = re.compile(
     r"引き継ぎ|review 待ち|(?:役|-review\d?`?)(?:（[^）]*）)?\s*(?:へ|に渡す)"
 )
-BY_LEAD = re.compile(r"lead から|（[^）]*\blead\b")
+BY_LEAD = re.compile(r"lead から|（(?:[^）]*(?:、|の ))?lead\b")
 BUG = re.compile(
     r"\s*(?:(?:[-*]|\d+\.)\s+)?(?:\[[ x]\]\s+)?([*`]*バグ(?:（.*?）)?[*`]*:.*)"
 )

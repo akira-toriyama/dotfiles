@@ -491,10 +491,12 @@ class Body(Fixture):
             "review（t-ab12-review、2026-12-27）",
             "2 人目の review（t-ab12-review2、2026-12-27）",
             "review 1 回目（t-ab12-review、2026-12-27）",
+            "review の記録（t-ab12-review、2026-12-27）",
             "review 役へ（t-ab12-impl、2026-12-27）",
             "次の review 役に渡すこと",
             "`t-ab12-review2` へ",
             "引き継ぎ（実装役 → review 役、2026-12-27）",
+            "引き継ぎ（t-ab12-impl → lead → review 役、2026-12-27）",
             "追記（t-ab12-impl、2026-12-27）: review 待ち",
         ]
         others = [
@@ -502,6 +504,7 @@ class Body(Fixture):
             "lead から review 役へ（2026-12-27）",
             "review 役へ（lead、2026-12-27）",
             "review に渡す範囲（lead、2026-12-27）",
+            "lead の追記（[[t-cd34]] の「見つけたもの」から）",
             "途中の記録（t-ab12-impl、2026-12-27）",
         ]
         titles = wanted + others
