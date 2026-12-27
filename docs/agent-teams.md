@@ -486,11 +486,16 @@ teammate that waited for a 23-minute CI run and had replied `CI 待ち、期限 
   limit of a Bash call in the foreground did not stop it.
 
 A command in the foreground that reaches the `timeout` of its Bash call, 10 minutes at most, goes on in the
-background ([docs](https://code.claude.com/docs/en/tools-reference#foreground-commands-that-move-to-the-background)).
-The result says so, and the end of the command is reported like that of a command started with
-`run_in_background` (measured in a pane teammate on 2.1.358, 2026-12-27, with a `timeout` of 60 seconds). So a
-wait that starts in the foreground ends the turn only when it takes longer than 10 minutes. The price is that a
-message from the lead waits for up to those 10 minutes.
+background ([docs](https://code.claude.com/docs/en/tools-reference#foreground-commands-that-move-to-the-background)),
+and the result says so. A wait that starts in the foreground therefore ends the turn only when it takes longer than
+10 minutes. The price is that a message from the lead waits for up to those 10 minutes. Measured in a pane
+teammate on 2.1.358, 2026-12-27:
+
+- A `cifail wait` that took 7 minutes ended in the same turn, and the lead got no notification. The five other
+  teammates of that lead started their waits in the background at that time, and the lead got one from each.
+- A `cifail wait` with a `timeout` of 20 seconds moved to the background, and the teammate ended its turn. The
+  command ran for 6 more minutes, and its end started the teammate's next turn at once. Unverified: the same with a
+  `timeout` of 10 minutes.
 
 ## What reaches the lead
 
