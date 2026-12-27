@@ -167,9 +167,7 @@ jobs:
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # main
 
       - name: Run python unit tests
-        run: |
-          nix develop .#lint --command \
-            python3 -m unittest discover -s scripts -p 'test_*.py' -v
+        run: nix develop .#lint --command python3 scripts/run_tests.py
 
   # chezmoi テンプレートのレンダリング検証（構文エラー早期検出）
   chezmoi-templates:
