@@ -211,10 +211,12 @@ jq -r '.cachedUsageUtilization | "\((now - .fetchedAtMs / 1000) / 60 | floor) mi
 
 `cifail` は、サンドボックスの外で実行する。
 
-- 10 分で終わらない見込みなら、`cifail wait --pr <番号> --max-block 40m --timeout 40m` を `run_in_background` で動かす。
-  `--max-block` が無いと、背景でも 9 分で `pending`（exit 124）になって戻る。待っている間の返答は、CLAUDE.md の 3 節の
-  とおりにする。
-- 10 分で終わる見込みなら、Bash の `timeout` に 600000 を渡し、`cifail wait --pr <番号>` を前景で動かす。
+- `cifail wait --pr <番号> --max-block 40m --timeout 40m` を、`run_in_background` を付けず、Bash の `timeout` に 600000 を
+  渡して、前景で動かす。10 分で終わるかどうかは予想しない。
+- 10 分で終わらなければ、Claude Code が待ちを背景に移し、そのことを結果に書く。待ちは動き続けるので、打ち直さない。
+  そこで初めて、CLAUDE.md の 3 節のとおりに「CI 待ち、期限 HH:MM」の 1 行だけを返し、turn を終える。
+- 初めから `run_in_background` で動かすのは、待つ間にほかの作業があるときだけ。作業が無いのに背景で動かすと、短い
+  待ちでも turn が終わり、そのたびに lead が起きる。
 
 待ちが終わったら、`prq <番号>` を 1 回打つ。exit code だけでなく、次の 2 つも読む。`gh pr checks` は、
 `claude-pr-state-guard` が止める。
