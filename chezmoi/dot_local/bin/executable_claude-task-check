@@ -16,6 +16,9 @@ Where each answer comes from:
     because it is not always the default one.
   - worktrees and branches: git in the checkouts beside the board's repo. Nothing
     records which task they belong to, so `Owned` holds what counts as a sign.
+  - the text of the body: the sections that `is_wanted` picks by their headings,
+    because each teammate words a heading in its own way. `furrow note` adds at
+    the end, so the last sections are the newest, and they get the room first.
 
 It only reads, and it does not judge: the exit status says whether everything
 could be read, not whether the work is good. What cannot be read is printed as
@@ -36,6 +39,7 @@ import contextlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -57,8 +61,10 @@ rows:
             whose process still runs in it. One whose process is gone is printed
             for every task of its repo, because its owner may be unknown
   branch    each branch that is left, here or, after the merge, on GitHub
-  body      the file of the body, and the lines of each section with findings
-            or results
+  body      the file of the body; then each section with results, findings, a
+            review or a handover to a reviewer: its lines and its text. When
+            they hold more than 6000 characters, the last sections come first,
+            and a command that prints the rest follows
   bug       each line that starts with `バグ:` or `バグ（…）:`, cut to one row
   next      the tasks that waited for this one and can start now, without those
             in `icebox` and `bin`
@@ -73,6 +79,9 @@ exit status:
 # How many of the newest commits of a branch are searched for the merge commit.
 NEWEST = 100
 CLIP = 140
+# How many characters of the sections are printed for one task. On 2026-12-27 this
+# held all sections of 32 of the 36 done tasks of an epic; the longest had 10837.
+ROOM = 6000
 SECONDS = 60  # for one command; prq gives up on GitHub by itself after 30
 PARKED = ("icebox", "bin")
 # What to do about a cause that several commands share. Any other failure is told
@@ -85,7 +94,13 @@ GATE = "'review-gate / gate'"
 LINKED = re.compile(r"^- (🚧|✅|🔗) `([^`#\s]+)#(\d+)`", re.MULTILINE)
 URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 HEADING = re.compile(r"(#{1,6})\s+(.*)")
-SECTION = re.compile(r"見つけたもの|結果(?!の書き方|」)")
+SECTION = re.compile(
+    r"見つけたもの|結果(?!の書き方|」)|(?:^|の )review[\s\d人回目]*(?:（|$)"
+)
+HANDOVER = re.compile(
+    r"引き継ぎ|review 待ち|(?:役|-review\d?`?)(?:（[^）]*）)?\s*(?:へ|に渡す)"
+)
+BY_LEAD = re.compile(r"lead から|（[^）]*\blead\b")
 BUG = re.compile(
     r"\s*(?:(?:[-*]|\d+\.)\s+)?(?:\[[ x]\]\s+)?([*`]*バグ(?:（.*?）)?[*`]*:.*)"
 )
@@ -459,19 +474,54 @@ def headings(lines: list[str]) -> list[tuple[int, int, str]]:
     return found
 
 
-def read_body(body: str, path: Path, report: Report) -> None:
-    lines = body.splitlines()
-    report.row("body", str(path))
+def is_wanted(title: str) -> bool:
+    """Whether a teammate wrote the section to report or to hand over."""
+    handover = HANDOVER.search(title) and not BY_LEAD.search(title)
+    return bool(SECTION.search(title) or handover)
+
+
+def sections(lines: list[str]) -> list[tuple[int, int, str]]:
+    """The first line, the last line and the title of each wanted section."""
+    found = []
     heads = headings(lines)
+    past = 0  # a wanted section inside another one is printed with that one
     for n, (start, level, title) in enumerate(heads):
-        if level == 1 or not SECTION.search(title):
+        if start < past or level == 1 or not is_wanted(title):
             continue
         ends = (i for i, other, _ in heads[n + 1 :] if other <= level)
-        end = next(ends, len(lines))
+        past = end = next(ends, len(lines))
         while end > start + 1 and not lines[end - 1].strip():
             end -= 1
         if end > start + 1:  # `furrow add` can seed a heading with nothing below it
-            report.row("body", f"{start + 1}-{end}  {title}")
+            found.append((start + 1, end, title))
+    return found
+
+
+def read_body(body: str, path: Path, report: Report) -> None:
+    lines = body.splitlines()
+    report.row("body", str(path))
+    found = sections(lines)
+    room = ROOM
+    shown = {}  # the last printed line of each section, by its first line
+    for start, end, _ in reversed(found):
+        last = start
+        while last < end and len(lines[last]) <= room:
+            room -= len(lines[last])
+            last += 1
+        shown[start] = last
+    rest = []
+    for start, end, title in found:
+        report.row("body", f"{start}-{end}  {title}")
+        last = shown[start]
+        for line in lines[start:last]:
+            if line.strip():
+                report.row("body", f"  {line}")
+        if last < end:
+            report.row("body", f"  … {last + 1}-{end} not shown")
+            rest.append(f"{last + 1},{end}p")
+    if rest:
+        command = f"sed -n '{';'.join(rest)}' {shlex.quote(str(path))}"
+        report.row("body", f"the rest: {command}")
     bugs = [(i, m[1]) for i, line in enumerate(lines, 1) if (m := BUG.match(line))]
     for i, text in bugs:
         report.row("bug", f"{i}  {text[:CLIP]}{'…' if len(text) > CLIP else ''}")
