@@ -21,14 +21,13 @@ side and fires actions. The daemon is [akira-toriyama/chord](https://github.com/
   slot, `CHORD_BATTERY_PERCENT`); it posts with `terminal-notifier`
   (`system/modules/homebrew.nix`). On a new Mac, allow terminal-notifier once under
   System Settings → Notifications, and grant chord Input Monitoring (the watch reads the
-  same vendor-HID report as v-keys). Which slot is the left / right half has not been
-  measured, so the alert names the slot.
+  same vendor-HID report as v-keys). The alert names the half and its slot number.
 - [chezmoi/run_onchange_after_chord-validate.sh.tmpl](../chezmoi/run_onchange_after_chord-validate.sh.tmpl):
   a validation gate that runs `chord config --validate` after `chezmoi apply`. It runs only
   when chord is present, and returns exit 1 on failure. It is a no-op where chord cannot
   run: on CI Linux there is no `chord`, and on a fresh bootstrap the wrapper exits 127
-  because chord's clone does not exist yet. This is the only script that keeps a `.tmpl` (it embeds the hash of the
-  chord config via `{{ include ... | sha256sum }}` to use as the re-run trigger on change).
+  because chord's clone does not exist yet. It is a `.tmpl` because it embeds the hash of the
+  chord config via `{{ include ... | sha256sum }}`, the re-run trigger on change.
 - [scripts/gen-chord-doc.py](../scripts/gen-chord-doc.py):
   generates the shortcut table in this document from the `# doc:` comments in the config
   above. All it does is normalize the notation of `input` tokens with `_format_token`.
@@ -38,7 +37,7 @@ side and fires actions. The daemon is [akira-toriyama/chord](https://github.com/
 ## Usage
 
 ```sh
-$EDITOR ~/.config/chord/config.toml         # edit directly (same workflow as eventfx etc.)
+$EDITOR ~/.config/chord/config.toml         # edit the live file directly
 chord config --validate                     # sanity check (optional)
 chezmoi re-add ~/.config/chord/config.toml  # re-add live file → source
 ```

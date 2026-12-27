@@ -9,7 +9,7 @@ description: Go の CLI/ツール（furrow・cifail・pare の系統）を書く
 
 ## modern idiom / 新しい stdlib API — 採り方と、外部の索引に権威を渡さないこと
 
-知識の境界（2026-01）より新しい stdlib API を採るときの規律。要点は、**外部の索引を書き換えの権威にしない**こと。JetBrains の `modern-go-guidelines` plugin は、2026-08-31 に入れて同じ日に外した（実際のセッションでの発火は 0/3。自前の repo では 1 件を黙って壊し、防いだ失敗は 0 件）。同じ形の索引を再び入れるときも、最初の 3 条（設計・挙動・名指し）が索引より先に効く。
+モデルの知識の境界より新しい stdlib API を採るときの規律。要点は、**外部の索引を書き換えの権威にしない**こと。JetBrains の `modern-go-guidelines` plugin は、2026-08-31 に入れて同じ日に外した（実際のセッションでの発火は 0/3。自前の repo では 1 件を黙って壊し、防いだ失敗は 0 件）。同じ形の索引を再び入れるときも、最初の 3 条（設計・挙動・名指し）が索引より先に効く。
 
 - **設計は既存が勝ち、表現だけは modern が勝つ**: 一貫性が問われるのは層の構成・命名・error の分類であって、stdlib API の綴りではない。modern idiom を採るのは**いま書く行・いま編集する行**だけで、触っていない行を**ついでに modernize するのは禁止**。
 - **挙動にはバイトも含まれる**: JSON の出力・並び順・exit code が 1 バイトでも動けば、挙動の変更。置き換えたら、golden を走らせて確かめる。「挙動が変わるなら skip する」を自己申告で済ませない — 壊れた 2 件は、どちらも全テストが緑のまま壊れていた。
@@ -39,7 +39,7 @@ description: Go の CLI/ツール（furrow・cifail・pare の系統）を書く
 ## エラーと exit code の対応
 - **exit code の契約は、core の名前付きの `Code` int 型＋定数で、1 か所に**定義する。各コードに、「呼び手が何をすべきか」を comment で書く（2=引数を直せ・retry するな / 1=該当なし（空の結果は crash ではない）/ 3=内部-IO）。script や agent が分岐に使う**公開の API＝意味を安定に保つ**（一般則は cli-app-dev）。
 - **失敗を理解した地点で、すぐに `*core.Error{Code,Msg,…}` に分類する**（`Usagef`/`APIf`/`Validationf` の 1 行の constructor）。上位で文字列を照合して、導き直さない。※標準の「`%w` で wrap して、呼び手に任せる」から意図的に外す（exit code が製品の契約だから）。
-- **すべての error を、`ExitCode(err) int` という 1 つの集約点で解決する**: 型付きのものを拾い、nil→0、未分類（`*core.Error` でないもの）→internal(3)。**usage(2) には決して倒さない**（未分類は、定義により internal）。拾い方は go.mod の下限しだい。**1.26+ で新しく書くとき／その行を編集するときは `errors.AsType[*core.Error](err)`**（out 変数が要らず、`(E, bool)` を返す）。1.25 系は `errors.As`。1.25 に `AsType` は無く、書くと **`go vet` が落ちる** — `errors.AsType requires go1.26 or later (file is go1.25)`。⚠️ `go build` と実行は通ってしまうので、build では気づけない。どちらかは repo の一覧を覚えず、go.mod を見る。⚠️ 既存の呼び出しは、2026-08-31 の時点で全 repo が `errors.As` のまま（`AsType` は 0 か所）＝**一括で置き換えない**（上の、ついでの modernize の禁止がそのまま効く）。
+- **すべての error を、`ExitCode(err) int` という 1 つの集約点で解決する**: 型付きのものを拾い、nil→0、未分類（`*core.Error` でないもの）→internal(3)。**usage(2) には決して倒さない**（未分類は、定義により internal）。拾い方は go.mod の下限しだい。**1.26+ で新しく書くとき／その行を編集するときは `errors.AsType[*core.Error](err)`**（out 変数が要らず、`(E, bool)` を返す）。1.25 系は `errors.As`。1.25 に `AsType` は無く、書くと **`go vet` が落ちる** — `errors.AsType requires go1.26 or later (file is go1.25)`。⚠️ `go build` と実行は通ってしまうので、build では気づけない。どちらかは repo の一覧を覚えず、go.mod を見る。⚠️ 既存の `errors.As` は**一括で置き換えない**（上の、ついでの modernize の禁止がそのまま効く）。
 - **cobra から素の error が最上位に来たら usage(2)**（既定が反転する唯一の場所＝Execute の wrapper の中で、`ExitCode` の中ではない）。app/core は必ず `*core.Error` を返す契約なので、素の error = flag/parse の問題。
 - **`%w` で wrap するのは、`errors.Is` で分岐する sentinel を保つときだけ**（furrow の `ErrNonFastForward`＝sync が pull+push を retry すべきかの判定）。それ以外は分類し直して、決定的なコードの対応を保つ。sentinel は `var Err…`、型付きの struct は `Error` の接尾辞（staticcheck ST1005: error の文字列は小文字で、句点なし）。
 - 追加のコードは、本物の第 3 の結末があるときだけ、慣例に倣う番号で足す（124=timeout、GNU の timeout に準拠）。意味は comment に書く。判定をすでに stdout に出したなら、error の struct の `Silent` flag で二重の報告を止める。

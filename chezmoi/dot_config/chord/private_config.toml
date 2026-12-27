@@ -1,6 +1,5 @@
 # ~/.config/chord/config.toml の chezmoi ソース (plain TOML、template 評価なし)。
 # 編集は ~/.config/chord/config.toml を直接編集 → `chezmoi re-add` で取り込み。
-# eventfx 等と同じ「直接編集 → re-add」運用。
 #
 # canon の 4 thumb 層 (LL/LM/RM/RR) + X_1 は vendor-HID v-key 化済み。
 # keyboard が `&vkey <id>` を送り、chord は [v-key-aliases] で id を論理名化、

@@ -155,14 +155,14 @@ The decision follows [the install-target decision flow in CLAUDE.md](../CLAUDE.m
 
 | Kind | File to edit | Example |
 |---|---|---|
-| A general-purpose CLI available in nixpkgs | `home/modules/packages.nix` | `jq`, `gh`, `chezmoi`, `docker`, `_1password-cli` |
-| A CLI not in nixpkgs / macOS-only | `brews = [ ... ]` in `system/modules/homebrew.nix` | `blueutil`, `duti`, etc. (currently empty) |
+| A general-purpose CLI available in nixpkgs | `home/modules/packages.nix` | `jq`, `gh`, `chezmoi`, `_1password-cli` |
+| A CLI not in nixpkgs / macOS-only | `brews = [ ... ]` in `system/modules/homebrew.nix` | `cliclick`, `terminal-notifier` |
 | Custom tap | `taps = [ ... ]` in `system/modules/homebrew.nix` + the matching `casks/brews` | `openclaw/tap` → `peekaboo` |
-| Runtime (node / python / deno / ruby) | `globalConfig.tools` in `home/modules/mise.nix` | `node = "lts"`, `python = "3.13"` |
+| Runtime (node / python / go / rust) | `globalConfig.tools` in `home/modules/mise.nix` | `node = "lts"`, `python = "3.13"` |
 | Program config that has a DSL (zsh / git / mise, etc.) | `programs.*` in `home/modules/*.nix` | `programs.zsh.*`, `programs.mise.*` |
 | macOS defaults (dock / finder / -g, etc.) | `system/modules/defaults.nix` | `system.defaults.dock.autohide`, etc. |
 | Hand-edited raw dotfile / binary asset | `chezmoi/dot_*` | `chezmoi/dot_config/chord/...` |
-| Secret (key / token / PAT) | `chezmoi/private_*.tmpl` | `{{ onepasswordRead "op://..." }}` |
+| Secret (key / token / PAT) | None: it stays in 1Password, and a script reads it (§5.5) | `op-sa read "op://Automation/<item>/<field>"` |
 
 ### How each edit is reflected
 
@@ -192,7 +192,7 @@ brew uninstall --cask foo
 # 2. darwin-rebuild switch removes it automatically
 ```
 
-Switching `homebrew.onActivation.cleanup` to `"zap"` auto-uninstalls undeclared brews/casks. **It is left at `"none"` for now** (the policy is to change it only after the rest of phase 4 is declarative and the user has confirmed, [the section of CLAUDE.md on known pitfalls](../CLAUDE.md#既知の落とし穴読まずに直そうとしない)).
+Switching `homebrew.onActivation.cleanup` to `"zap"` auto-uninstalls undeclared brews/casks. **It stays `"none"` on this Mac**: the change to `"zap"` comes with the next new Mac (projects t-e77z; the user's decision of 2026-12-27, [the section of CLAUDE.md on known pitfalls](../CLAUDE.md#既知の落とし穴読まずに直そうとしない)).
 
 ### 5.2 darwin-rebuild rollback
 
@@ -243,7 +243,7 @@ That alone does:
 1. Xcode CLT install
 2. Nix install (Determinate)
 3. flake clone → git hooks enabled (`core.hooksPath = .githooks`, §5.11) → `darwin-rebuild switch --flake .#default --impure` (casks / brews / macOS defaults in one go; masApps is skipped because `bootstrapBrewOverride` forces it to `{}`)
-4. chezmoi init → apply (places dot_* / private_*, and injects secrets on the assumption that `op signin` is done)
+4. `chezmoi apply` (places dot_* / private_*)
 5. `run_onchange_` runs automatically (VSCode extension install / chord-validate, etc.)
 
 Details: [docs/reproduction-architecture.md](reproduction-architecture.md)
@@ -451,7 +451,7 @@ ghq-get-mine
 - **Idempotent**: an already-cloned repo is a no-op (`-u` is not passed = the working copy is inviolable)
 - **Prerequisites**: gh authentication (or `GITHUB_TOKEN`) + SSH reachability to GitHub. If they are not in place it
   fail-fasts with a one-line warning → re-running it once they are in place fills in only what is missing
-- The real thing: `writeShellScriptBin` in
+- The real thing: `writeShellApplication` in
   [home/modules/packages.nix](../home/modules/packages.nix)
 
 ### 5.13 The azooKey smart conversion bridge (azookey-bridge) — retired (2026-08-04)
@@ -558,4 +558,3 @@ settings by hand.
 
 - [CLAUDE.md](../CLAUDE.md) — iron rules, ownership split, decision flows, known pitfalls
 - [docs/reproduction-architecture.md](reproduction-architecture.md) — the overall architecture, the design of the new-PC bootstrap
-- [docs/system-inventory.md](system-inventory.md) — the inventory of environment source material
