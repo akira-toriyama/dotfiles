@@ -691,9 +691,9 @@ else
     fi
     df_step_try "nix-pkg-install-$nix_attempt" quiet \
       sudo -n /usr/sbin/installer -pkg "$nix_pkg" -target / || {
-      sleep 10
-      continue
-    }
+        sleep 10
+        continue
+      }
     break
   done
   if [ -f /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh ]; then
