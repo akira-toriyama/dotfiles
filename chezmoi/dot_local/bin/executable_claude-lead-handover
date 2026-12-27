@@ -109,7 +109,10 @@ fi
 line="$epic の lead を引き継いで続けて。epic の本文の「lead の交代」から読む"
 [ -z "$note" ] || line="${line}。$note"
 
-next=$(rex run -s "$REX_BLOCK" -c "$dir" --json -- claude --model opus "$line" |
+# The settings turn Remote Control off, and the flag turns it on for a lead
+# (docs/agent-teams.md, "Remote Control"). Never put it right before the line:
+# it takes an optional value, and would read the line as the session's name.
+next=$(rex run -s "$REX_BLOCK" -c "$dir" --json -- claude --remote-control --model opus "$line" |
   jq -er '.block_ids[0]') ||
   die 'Rex did not confirm the new tab. Look for one before you run this again.'
 
