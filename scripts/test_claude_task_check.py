@@ -10,11 +10,12 @@ What is pinned:
   4. the body: the lines of the sections, and only the lines that start with `バグ:`
   5. the tasks that can start: only those with no open dep left
   6. what cannot be read is `unreadable` with exit 1, never `none`, and the rest
-     is still printed
+     is still printed. A missing login of gh, no network and the Bash sandbox are
+     told apart
 
 furrow, prq, gh and ps are stubs first on PATH. git is the real one, on
 repositories that the tests make. The answers of prq and gh are shortened from
-what they printed on 2026-12-24.
+what they printed on 2026-12-24, and their errors are from 2026-12-27.
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ SCRIPT = ROOT / "chezmoi" / "dot_local" / "bin" / "executable_claude-task-check"
 # Each stub logs its arguments, and fails when its file with the answer is missing.
 STUB = """#!/bin/sh
 echo "$*" >>"$STUB/calls-{name}"
-[ -e "$STUB/{file}" ] || {{ cat "$STUB/error" >&2; exit 3; }}
+[ -e "$STUB/{file}" ] || {{ cat "$STUB/error" >&2; exit "$(cat "$STUB/status")"; }}
 cat "$STUB/{file}"
 """
 ERROR = '{"error":{"code":"network","message":"no route to the host"}}'
@@ -84,7 +85,7 @@ class Fixture(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         # git prints a worktree's real path.
         self.root = Path(tmp.name).resolve()
-        self.write("error", ERROR)
+        self.fails(3, ERROR)
         self.write("ps", "1 /sbin/launchd\n")
         self.write("furrow-ls", "[]")
         self.task()
@@ -94,6 +95,11 @@ class Fixture(unittest.TestCase):
 
     def write(self, name: str, text: str) -> None:
         (self.root / name).write_text(text, encoding="utf-8")
+
+    def fails(self, status: int, error: str) -> None:
+        """How each stub without an answer fails."""
+        self.write("status", str(status))
+        self.write("error", error)
 
     def task(self, body: str = "", **change: Any) -> None:
         value = {
@@ -148,13 +154,13 @@ class Fixture(unittest.TestCase):
             self.git("worktree", "lock", "--reason", reason, str(path))
         return path
 
-    def run_tool(self, *args: str) -> subprocess.CompletedProcess[str]:
+    def run_tool(self, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [sys.executable, str(SCRIPT), *(args or ("t-ab12",))],
             capture_output=True,
             encoding="utf-8",
             check=False,
-            env=self.env(),
+            env={**self.env(), **env},
         )
 
     def rows(
@@ -494,7 +500,49 @@ class Unreadable(Fixture):
         self.assertEqual(rows["body"][1:], ["2-3  結果"])
         self.assertEqual(rows["next"], ["none"])
         self.assertIn(f"{PULL}: prq failed: no route to the host\n", p.stderr)
-        self.assertIn("outside the sandbox", p.stderr)
+
+    def test_the_advice_fits_the_cause(self) -> None:
+        login = "gh has no login that GitHub accepts: run `gh auth login`,"
+        network = "GitHub could not be reached: check the network,"
+        refused = 'Post "https://api.github.com/graphql": connection refused'
+        # The body, the exit status and stderr of the command that fails, the advice.
+        cases: list[tuple[str, int, str, list[str]]] = [
+            (MERGED, 4, "please run:  gh auth login", [login]),
+            (MERGED, 1, "gh: Bad credentials (HTTP 401)", [login]),
+            (OPENED, 3, '{"error":{"code":"auth","message":"Bad"}}', [login]),
+            (MERGED, 1, refused, [network]),
+            (MERGED, 1, "error connecting to api.github.com", [network]),
+            (OPENED + OPENED.replace("545", "546"), 4, ERROR, [network]),
+            (OPENED, 4, '{"error":{"code":"timeout","message":"No"}}', [network]),
+            (MERGED, 1, "gh: Something went wrong (HTTP 502)", []),
+            (OPENED, 3, '{"error":{"code":"saml_blocked","message":"No"}}', []),
+        ]
+        for body, status, error, advice in cases:
+            with self.subTest(error=error):
+                self.task(body)
+                self.fails(status, error)
+                p = self.run_tool()
+                self.assertEqual(p.returncode, 1, p.stderr)
+                lines = p.stderr.splitlines()
+                failed = [line for line in lines if " failed: " in line]
+                self.assertEqual(
+                    lines[len(failed) :],
+                    [f"claude-task-check: {a} then run this again." for a in advice],
+                )
+
+    def test_in_the_sandbox_only_the_sandbox_is_named(self) -> None:
+        self.task(MERGED)
+        self.fails(4, "please run:  gh auth login")
+        (self.root / "ps").unlink()
+        p = self.run_tool(SANDBOX_RUNTIME="1")
+        self.assertEqual(p.returncode, 1)
+        self.assertEqual(
+            p.stderr.splitlines()[2:],
+            [
+                "claude-task-check: the Bash sandbox blocks ps and the network:"
+                " run this outside the sandbox."
+            ],
+        )
 
     def test_github_fails(self) -> None:
         self.task(MERGED)
