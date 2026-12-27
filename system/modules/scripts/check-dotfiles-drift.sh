@@ -19,7 +19,8 @@
 #     その CI が原理的に見られない「live にあるが source に無い」穴だけを担当する。
 #   - 静的に分かる穴 (モジュール配線忘れ = orphan 等) は CI 側で弾く (マージ前ブロック)。
 #   - あえて検知しない / できない穴 (accept・defer):
-#       ⑤ masApps        : mas 上流バグで凍結中の既知ギャップ
+#       ⑤ MAS アプリ      : 宣言は常に {} (上の 1)。App Store から手で入れる
+#                          (docs/operations.md の 3 節)
 #       ⑥ 1Password 参照  : テンプレに op:// が無いうちは対象外 (参照追加時に resolver 検討)
 #       ⑦ 管理外 GUI 設定 : 追跡是非は意図問題 → chezmoi add する運用規律で対応
 #       未宣言の手動 defaults: どれを再現したいかは意図問題で原理的に検知不能
@@ -65,7 +66,7 @@ RECHECK="dotfiles-drift-check"
 
 # Nix (home.packages) が置く per-user profile の bin。
 #   - ここに同名があれば「brew と Nix の二重 install」と判定する
-#   - add-homebrew (writeShellScriptBin) もここに入るので PATH にも含める
+#   - add-homebrew (writeShellApplication) もここに入るので PATH にも含める
 NIX_PROFILE_BIN="/etc/profiles/per-user/$(id -un)/bin"
 
 # launchd 環境は PATH がほぼ空。Homebrew + Nix の bin を明示注入する。
@@ -125,6 +126,26 @@ while IFS= read -r name; do
 done <<<"$extra_brews_all"
 dup_brews=$(echo "$dup_brews" | grep -v '^$' || true)
 undeclared_brews=$(echo "$undeclared_brews" | grep -v '^$' || true)
+
+# 「brew のみ」のうち、同じ名前の package が nixpkgs にあるもの。レポートは、これに
+# homebrew.nix の brews を案内しない (brews に足すと Nix との二重宣言になる)。
+# 実機の構成の pkgs に訊くので、unfree で build できないものは入らない。
+# eval が失敗すると空になる。そのときも、レポートは nixpkgs を先に見るよう案内する。
+nixpkgs_brews=""
+if [ -n "$undeclared_brews" ]; then
+  # shellcheck disable=SC2016  # ${…} は Nix の式
+  nixpkgs_brews=$(
+    BREW_NAMES="$undeclared_brews" nix eval --raw --impure \
+      "$FLAKE_DIR#darwinConfigurations.default.pkgs" --apply '
+        pkgs:
+        let
+          names = builtins.filter builtins.isString (builtins.split "\n" (builtins.getEnv "BREW_NAMES"));
+          available = n: (builtins.tryEval (pkgs.${baseNameOf n}.meta.available or false)).value;
+        in
+        builtins.concatStringsSep "\n" (builtins.filter available names)
+      ' 2>/dev/null || true
+  )
+fi
 
 n_ec=$(count_lines "$extra_casks")
 n_mc=$(count_lines "$missing_casks")
@@ -271,14 +292,21 @@ fence() { printf '```sh\n%s\n```\n' "$1"; }
   if [ "$n_ub" -gt 0 ]; then
     echo "## 未宣言 brew (${n_ub} 件) — brew のみ"
     echo
-    echo "> 宣言化 (Nix に取り込む) か 削除 かを判断。"
+    echo "> 宣言するか、削除するかを判断。言語ランタイムなら、宣言は \`home/modules/mise.nix\` へ。"
     echo
     while IFS= read -r name; do
       [ -z "$name" ] && continue
       desc=$(get_desc_brew "$name")
       echo "### $name${desc:+ — $desc}"
-      echo "- 宣言 (実行後に自動で再チェック+通知)"
-      fence "$ADD_SH --name=\"$name\" --desc=\"$desc\""
+      case $'\n'"$nixpkgs_brews"$'\n' in
+      *$'\n'"$name"$'\n'*)
+        echo "- 宣言: nixpkgs にあるので、\`home/modules/packages.nix\` の home.packages に \`${name##*/}\` を足す。switch の後に、下で brew 側を消す"
+        ;;
+      *)
+        echo "- 宣言: nixpkgs に別の名前で無いかを <https://search.nixos.org/packages?channel=unstable&query=${name##*/}> で見る。あれば home.packages へ、無ければ下で brews へ (実行後に自動で再チェック+通知)"
+        fence "$ADD_SH --name=\"$name\" --desc=\"$desc\""
+        ;;
+      esac
       echo "- 削除"
       fence "brew uninstall $name"
       echo
