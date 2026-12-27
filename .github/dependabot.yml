@@ -41,3 +41,13 @@ updates:
     # a one-grammar HISTORY.
     commit-message:
       prefix: ":arrow_up:(deps) "
+  - package-ecosystem: nix
+    directory: /
+    schedule:
+      interval: weekly
+    labels: [hold]
+    groups:
+      nix:
+        patterns: ["*"]
+    commit-message:
+      prefix: ":arrow_up:(deps) "
