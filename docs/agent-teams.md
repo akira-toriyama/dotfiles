@@ -37,6 +37,7 @@ is not a teammate's own. Inside the sandbox, which refuses `ps`, the command pri
 | Agent teams are on for a Claude Code started from a shell | `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` in [`home/modules/default.nix`](../home/modules/default.nix) |
 | Every teammate is a pane teammate | `teammateMode`, item 24 of [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json) |
 | A teammate or subagent that is given no model runs on Opus, except Explore, Plan and a fork ([The model of a subagent](#the-model-of-a-subagent)) | `CLAUDE_CODE_SUBAGENT_MODEL` in the `env` of `~/.claude/settings.json`, item 30 of [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json) |
+| A lead connects to Remote Control, and a teammate does not ([Remote Control](#remote-control)) | `remoteControlAtStartup`, item 32 of [`modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json); the function `claude` in [`home/modules/zsh.nix`](../home/modules/zsh.nix); [`claude-lead-handover`](../chezmoi/dot_local/bin/executable_claude-lead-handover) |
 | tmux, and the size of a window that no terminal shows | [`home/modules/tmux.nix`](../home/modules/tmux.nix) |
 | Rex brings a lead's conversation back after a restart of its server ([A restart of the Rex server](#a-restart-of-the-rex-server)) | the `SessionStart` hook of Rex in `~/.claude/settings.json`, installed by [`run_onchange_after_setup-rex-for-claude.sh.tmpl`](../chezmoi/run_onchange_after_setup-rex-for-claude.sh.tmpl) |
 
@@ -275,6 +276,44 @@ epic that the lead works on only through a teammate therefore enters the name at
 another worktree of the same repo, and starting a teammate is an Agent call. It allows the call when the
 session's directory is not in a git repo, as for a lead started above several repos (both measured by running
 the hook).
+
+### Remote Control
+
+Only a lead connects to [Remote Control](https://code.claude.com/docs/en/remote-control), so that the human finds it in
+the list of sessions on another device (the user's decision, 2026-12-27). The settings hold `remoteControlAtStartup` at
+`false`, and a lead starts with the flag `--remote-control`, which outranks that `false` for its one session
+([docs](https://code.claude.com/docs/en/settings-reference#remotecontrolatstartup)). Two places pass the flag: the zsh
+function `claude`, for a lead that a person starts, and `claude-lead-handover`, for the next lead.
+
+Measured with three test leads outside tmux, each with one pane teammate, on 2.1.358, 2026-12-27. The `true` was the
+one in `~/.claude/settings.json`, and the `false` was in a file passed with `--settings`, which outranks it. A lead
+counts as connected when its Bash calls had `CLAUDE_CODE_BRIDGE_SESSION_ID`, and a teammate when its screen showed `/rc`
+below the header:
+
+| `remoteControlAtStartup` | Flag of the lead | Lead | Teammate |
+|---|---|---|---|
+| `true` | none | connected | connected |
+| `false` | `--remote-control` | connected | not connected |
+| `false` | none | not connected | not connected |
+
+- **Claude Code does not pass `--remote-control` on to a teammate.** It passed `--settings` on: the command line of each
+  teammate held it.
+- **`CLAUDE_CODE_BRIDGE_SESSION_ID` does not show that a teammate is connected.** The teammate of the second row had the
+  variable in its environment, with the id of the lead's connection.
+- **A commit of a teammate that is not connected has no `Claude-Session` trailer.** The teammate of the second row was
+  told to end a commit message with `Co-Authored-By` alone, and the one of the first row with `Claude-Session` too.
+- **A change of the value did not end a connection.** The lead and the teammate of the first row still showed `/rc`
+  18 seconds after a `false` had been written into their `--settings` file. Unverified: whether Claude Code reads that
+  file again while it runs.
+- **The flag takes an optional value.** `claude --remote-control mcp get x` read `mcp` as the name of the session and
+  stopped. After a subcommand, the flag is an error: `unknown option '--remote-control'`. With `claude -p` it had no
+  effect. The comments of the function say how it avoids the first two cases.
+
+The settings reference, the pages on environment variables and CLI flags, and the changelog up to 2.1.358 name nothing
+that turns the connection off for the teammates alone (read on 2026-12-27). A `false` in project or local settings also
+reaches the lead, which starts in the same directory.
+
+Not measured: a `false` in `~/.claude/settings.json` itself, and a lead that goes on in the background after `/exit`.
 
 ## The directory the lead starts in
 
@@ -635,6 +674,9 @@ server with its own socket and state directory.
 - **The teammates do not come back.** The one teammate and its tmux server ended with the Rex server. The lead
   that came back called `SendMessage`, which returned `No agent named 't-test-impl' is reachable.` (measured
   2026-12-24).
+- **A lead started with `--remote-control` comes back connected.** Rex keeps the flag in the command that it saves.
+  Measured with two leads, one typed through the zsh function `claude` and one started with `rex run`, on a second
+  server (2.1.358 and Rex 1.0.1, 2026-12-27).
 - `rex block call -b <pane> program_resume_records`, run outside the Bash sandbox, prints `"chosen":true` and
   `"trusted":true` for a lead that would come back.
 

@@ -503,11 +503,17 @@ class Seeds(unittest.TestCase):
                 self.assertEqual(got["viewMode"], "default")
                 self.assertIs(got["spinnerTipsEnabled"], tips)
 
-    def test_it_turns_remote_control_on_unless_the_live_file_says_off(self) -> None:
-        for given, want in (({}, True), ({"remoteControlAtStartup": False}, False)):
+    def test_it_holds_remote_control_at_startup_off(self) -> None:
+        """Every apply turns off the true that an earlier seed wrote, and the
+        one that `/config` writes: with it, each teammate connects."""
+        for given in (
+            {},
+            {"remoteControlAtStartup": True},
+            {"remoteControlAtStartup": False},
+        ):
             with self.subTest(given=given):
                 got = json.loads(run(json.dumps(given)).stdout)
-                self.assertIs(got["remoteControlAtStartup"], want)
+                self.assertIs(got["remoteControlAtStartup"], False)
 
 
 class Retires(unittest.TestCase):
