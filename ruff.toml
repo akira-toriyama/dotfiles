@@ -10,12 +10,10 @@ exclude = [".git", "result", "result-*"]
 # The two `claude-*` commands are here because their `python3` is mise's 3.13 only
 # where the mise shim resolves (home/modules/mise.nix); without mise's Python it is
 # the 3.9.
-# `dotfiles-live` is here because the daily drift check starts it with that 3.9.
 # Everything else runs on mise's 3.13.
 [per-file-target-version]
 "chezmoi/dot_local/bin/executable_claude-task-check" = "py39"
 "chezmoi/dot_local/bin/executable_claude-team-status" = "py39"
-"chezmoi/dot_local/bin/executable_dotfiles-live" = "py39"
 "system/modules/scripts/canon-firmware-check.py" = "py39"
 
 [lint]

@@ -312,8 +312,8 @@ CLAUDE.md (`<type>/<topic>` until 2026-11-30). PR → CI green → `gh pr merge 
 [`.githooks/pre-push`](../.githooks/pre-push) runs `chezmoi verify` on a push that touches
 chezmoi/ and **warns** about drift (including `R` in `chezmoi status`)
 (**warn-only, since 2026-07-03. It does not stop the push** — because this repo is run
-Claude-led). Before the merge the warning is expected: `dotfiles-live` brings the change to
-live after it. The permanent gates are CI and branch protection on main. Details → [operations.md §5.11](operations.md).
+Claude-led). On noticing it, bring live back in line with `chezmoi apply`. The permanent
+gates are CI and branch protection on main. Details → [operations.md §5.11](operations.md).
 - **Don't call it:** pre-push check, verify hook, プッシュ前検証
 
 ### `chezmoi templates render` (CI)

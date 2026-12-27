@@ -31,7 +31,6 @@ SELF = "scripts/lint"
 EXTENSIONLESS_PY = (
     "chezmoi/dot_local/bin/executable_claude-task-check",
     "chezmoi/dot_local/bin/executable_claude-team-status",
-    "chezmoi/dot_local/bin/executable_dotfiles-live",
     "chezmoi/dot_local/bin/executable_furrow-epic-table",
 )
 

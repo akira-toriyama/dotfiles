@@ -10,7 +10,7 @@
 #     push まで止まる誤発火 (false positive) の摩擦が実害だった (PR #185 で --no-verify
 #     を強いた実績)。止めずに「apply 忘れかも」の気づきだけ残す方が総合的に良い。
 #   - 恒久ゲートは CI (darwin build/switch smoke + chezmoi apply + templates render) と
-#     main のブランチ保護が担う。ローカル live の追従は、merge の後の dotfiles-live で。
+#     main のブランチ保護が担う。ローカル live の追従は各自 chezmoi apply で。
 #
 # スコープ: この push が chezmoi/ を変更する時だけ検査する (無関係な nix/docs の
 # push では黙って通す)。判定は chezmoi verify (source ↔ live 不一致、run_onchange
@@ -40,8 +40,8 @@ if chezmoi --source "$repo_root/chezmoi" verify; then
 fi
 
 # 乖離検知。warn-only: push は止めない (exit 0)。
-echo "⚠ pre-push notice: この source の chezmoi/ と live が違います (push は継続)。" >&2
-echo "  merge の前なら、これが普通です。merge の後に、次で live に届けます:" >&2
-echo "    dotfiles-live            # 届いていない target と、打つコマンド" >&2
-echo "    dotfiles-live --apply    # pull + その target だけの apply + 読み直し" >&2
+echo "⚠ pre-push notice: chezmoi の source ↔ live に乖離あり (push は継続)。" >&2
+echo "  apply 忘れなら次で追従できます (今回の push はブロックしません):" >&2
+echo "    chezmoi status        # 乖離一覧 (run_onchange 保留 R も)" >&2
+echo "    chezmoi apply -v      # live に反映 + run_onchange 検証" >&2
 exit 0

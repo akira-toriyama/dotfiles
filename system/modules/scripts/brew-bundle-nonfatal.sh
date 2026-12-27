@@ -3,7 +3,7 @@
 # activation script の中から呼ぶ。
 #
 # なぜ必要か: activation script は set -e で走り、断片は activation-scripts.nix の
-# :138 (homebrew) → :140 (postActivation = home-manager) の固定順で連結される。
+# :144 (homebrew) → :146 (postActivation = home-manager) の固定順で連結される。
 # brew bundle が 1 formula でも落とすと home-manager activation にも
 # /run/current-system の世代更新にも到達しない (2026-08-26 実測)。formula の可用性は
 # upstream / runner 側の事情で壊れるので、ユーザレイヤ全体をそれの人質にしない。
