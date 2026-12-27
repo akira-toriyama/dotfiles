@@ -165,11 +165,12 @@ n_cz=0
 if command -v chezmoi >/dev/null 2>&1; then
   live_rc=0
   live_report=$(python3 "$FLAKE_DIR/chezmoi/dot_local/bin/executable_dotfiles-live" --offline 2>&1) || live_rc=$?
-  case "$live_rc" in
-  0) ;;
-  1) n_cz=$(echo "$live_report" | grep -cE '^(undelivered|live edit) ' || true) ;;
-  *) n_cz=1 ;; # 比べられなかった。黙ると「乖離なし」に見えるので、理由をレポートに出す
-  esac
+  if [ "$live_rc" -ne 0 ]; then
+    n_cz=$(echo "$live_report" | grep -cE '^(undelivered|live edit) ' || true)
+    # 行が無いのは、比べられなかったとき (exit 3 か、Python の例外の exit 1)。
+    # 黙ると「乖離なし」に見えるので、1 件と数えて理由をレポートに出す。
+    [ "$n_cz" -gt 0 ] || n_cz=1
+  fi
 fi
 
 # ============================================================
