@@ -105,6 +105,12 @@ trap - INT
 # fd 3 = 実端末（tee を畳んだ後でも人間向けに 1 行出せる）
 exec 3>&1
 exec >"$DF_FIFO_DIR/pipe" 2>&1
+# A question must fail its step, not hang the run: the run takes no input (the user's
+# decision, 2026-07-19), and the output of a quiet step goes to its detail log, where
+# nobody sees the question. With the terminal as stdin, `xcodes` waited there for an
+# Apple ID (VM, 2026-12-12). A program that opens /dev/tty can still wait, as `op` does
+# (chezmoi/run_after_provision-op-sa-token.sh).
+exec </dev/null
 rm -f "$DF_FIFO_DIR/pipe"
 rmdir "$DF_FIFO_DIR" 2>/dev/null || :
 
@@ -169,6 +175,21 @@ df_check_fail() {
 }
 df_check_ok() { df_say "  ok [$1] $2"; }
 
+# What is left after `✓ 完了`. The list itself is in the bootstrap doc; Xcode is here,
+# because chezmoi/run_onchange_after_install-xcode.sh skips it in this run.
+# shellcheck disable=SC2329  # called by df_finish
+df_manual_steps() {
+  printf '\n残りの手作業（install.sh は行わない）:\n'
+  if ! ls -d /Applications/Xcode*.app >/dev/null 2>&1; then
+    printf '  - Xcode を入れる（Apple ID と Mac のパスワードを聞かれる）。新しいターミナルで:\n'
+    printf '      xcodes install --latest --experimental-unxip --select\n'
+  fi
+  printf '  - 1Password の自動ロックを戻す、アプリに権限を付ける、azooKey を有効にする、など\n'
+  printf '    （一覧と手順 = private repo dotfiles-private の docs/bootstrap.md\n'
+  printf '      「What is left to do by hand after ✓ 完了」節。手元では\n'
+  printf '      %s/github.com/%s/dotfiles-private/docs/bootstrap.md）\n' "$WORKSPACE_ROOT" "$GITHUB_USERNAME"
+}
+
 # shellcheck disable=SC2329  # trap EXIT から呼ばれる
 df_finish() {
   df_rc=$?
@@ -204,6 +225,7 @@ df_finish() {
   case "$df_verdict" in
   OK)
     printf '\n✓ 完了。全 phase + 事後条件検証を通過。新しいターミナルを開いて使用開始。\n'
+    df_manual_steps
     ;;
   PARTIAL)
     printf '\nPARTIAL: --skip-clone のため未完（ghq-get-mine と claude-memory link が残っている）\n'
@@ -477,15 +499,22 @@ run_clone_phases() {
 
   df_phase verify-clone
   # V5a: 自作 CLI ラッパが hardcode する source clone の実在（HEAD 解決まで確認）
+  # The list comes from the installed wrappers (home/modules/packages.nix), as V2 and V6
+  # derive theirs: a list kept here by hand missed glyph, canon and zmk-vfx-beacon.
+  # `[^/]` leaves out the https://github.com/ links in their texts, -I the binaries.
+  grep -hIoE "[^/]/github\.com/$GITHUB_USERNAME/[A-Za-z0-9._-]+" "/etc/profiles/per-user/$USER/bin"/* 2>/dev/null |
+    sed 's|.*/||' | sort -u >"$DF_RUN_DIR/expected-wrapper-src" || :
   v5_missing=""
-  for r in furrow pare cifail prq facet wand perch chord glance projects claude-memory; do
+  while IFS= read -r r; do
     git -C "$WORKSPACE_ROOT/github.com/$GITHUB_USERNAME/$r" rev-parse --verify -q HEAD \
       >/dev/null 2>&1 || v5_missing="$v5_missing $r"
-  done
-  if [ -n "$v5_missing" ]; then
+  done <"$DF_RUN_DIR/expected-wrapper-src"
+  if [ ! -s "$DF_RUN_DIR/expected-wrapper-src" ]; then
+    df_check_fail V5a-wrapper-src "期待する clone を /etc/profiles/per-user/$USER/bin の wrapper から導出できない"
+  elif [ -n "$v5_missing" ]; then
     df_check_fail V5a-wrapper-src "自作 CLI の source が無い/壊れている:$v5_missing"
   else
-    df_check_ok V5a-wrapper-src "全 wrapper source clone 済み"
+    df_check_ok V5a-wrapper-src "全 $(wc -l <"$DF_RUN_DIR/expected-wrapper-src" | tr -d ' ') 件の wrapper source clone 済み"
   fi
   # V5b: gh repo list との全件突き合わせ（limit はソース側 ghq-get-mine の 200 より広く
   # 取り、200 超で検証が空振りになる縮退を検出できるようにする）
@@ -769,8 +798,8 @@ fi
 
 df_phase chezmoi
 # --no-tty: 対話プロンプト（外部変更されたターゲットの上書き確認）を無効化する。
-# 無いと stdin が TTY の環境（通常のターミナル実行）で無言のハングになり得る。
-# プロンプト事象はエラー化され step 失敗 = 正直な FAILED として観測される
+# With it chezmoi asks on stdin, which the prelude points at /dev/null: EOF, and the step
+# fails. Without it chezmoi opens /dev/tty and waits (both measured 2026-12-27, 2.70.5).
 df_step chezmoi-apply quiet env \
   PATH="$HM_PATH:$PATH" \
   chezmoi --source "$REPO_DIR/chezmoi" apply --verbose --no-tty || :
