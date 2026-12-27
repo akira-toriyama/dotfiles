@@ -1,46 +1,110 @@
 ---
 name: condition-wait
-description: 条件を待つときに使う — ログに行が現れる（regex）、TCP のポートが開く、HTTP の endpoint が健全になる、ファイルができる、プロセスが終わる — until/sleep の polling のループを手で書く代わりに。exit code の契約がはっきりした wait4x のレシピと、既知の落とし穴。
+description: 何かが終わるのを待つコマンドを打つ前に使う — CI の run、pull request の merge、自分で起動する長い処理、ログの行、TCP のポート、HTTP の endpoint、ファイル、VM の起動。相手が失敗してもすぐ戻る待ち方を、待つものごとの表から選ぶ。`until` や `while` と `sleep` のループを手で書こうとしたときと、`wait4x` を使うときも、先に読む。
 ---
 
-# 条件待ちは wait4x（until+sleep を手で書かない）
+# 条件を待つ
 
-> 出典: エージェント向けの CLI の調査（2026-07-03、実機で検証済み。採用の task = projects t-v1t1・done）。wait4x は nix で宣言済み（packages.nix）。
+待つものを下の表で探し、その行の待ち方を使う。`until` や `while` と `sleep` のループは手で書かない。
 
-## exit code の契約
+`wait4x` が待てるのは、条件の成立だけ。相手が失敗しても、期限まで待って exit 124 を返す。だから、失敗でも戻る待ち方が
+あるものには使わない。
 
-`0` = 条件が成立 ／ **`124` = timeout**（coreutils と互換・確実に見分けられる）／ `1` = その他（使い方のエラーを含む点だけが、自前の規約と違う）。
+| 待つもの | 使うもの | 相手が失敗したとき |
+|---|---|---|
+| CI の run | `cifail wait` | すべての run が終わった後に、exit 1 と失敗の抜粋で戻る。最初の失敗では戻らない |
+| pull request の merge | `cifail wait` の後に、`closed` を待つ `wait4x exec` | CI の赤でも、merge されずに close されても戻る |
+| 自分で起動する処理の終わり | Bash の `run_in_background` | 終わったときに、exit code の付いた知らせが来る |
+| ログの行 | 成功の語と失敗の語の両方を探す `wait4x exec` | 失敗の語が出たら戻る |
+| ポート、HTTP、ファイル、VM の起動 | `wait4x` | 期限まで戻らない。期限を短くする |
 
-## ⚠️ 落とし穴 3 点（すべて実機で再現を確認済み）
-
-1. **`-t` を必ず明示する** — 既定の timeout は、たった **10s**。
-2. **exec の文字列に `$` を入れない** — wait4x が parse のときに**空の env で展開**して、消える。`$PID` などは、呼び出す shell の側で展開させる（下のレシピ 5 の形は安全）。
-3. **exec と `-- 後続コマンド` を併用しない** — 引数が二重に使われるバグがある。後続は shell の `&&` でつなぐ。`--` が使えるのは tcp/http だけ。
-
-## レシピ
+## CI の run
 
 ```sh
-# 1) ログに regex が現れるまで（+ 一致した行を表示）。ログの rotation に強い（poll のたびにファイルを開き直す）
-wait4x exec 'grep -qE "READY" /path/app.log' -q -t 60s -i 500ms && grep -m1 -E "READY" /path/app.log
-
-# 2) TCP のポート（tcp/http は `-- 後続` を使える）
-wait4x tcp 127.0.0.1:5432 -q -t 60s
-
-# 3) HTTP の健全性（--expect-body-regex / --expect-header / --expect-body-json も使える）
-wait4x http http://127.0.0.1:8080/health --expect-status-code 200 -q -t 60s
-
-# 4) ファイルの存在/空でないこと
-wait4x exec 'test -s /path/artifact' -q -t 30s
-
-# 5) プロセスの終了を待つ（$PID はこの shell が展開するので安全）
-wait4x exec "kill -0 $PID" --invert-check -q -t 300s
-
-# 6) AND の結合は && でつなぐ（CLI の 1 回の呼び出しで AND にできるのは、同じ種類の複数の対象だけ）
-wait4x tcp 127.0.0.1:8080 -q -t 60s && wait4x exec 'grep -q ready /path/app.log' -q -t 60s
+cifail wait --pr 42 -R owner/repo     # pull request
+cifail wait --sha main -R owner/repo  # commit、branch、tag
+cifail wait --run 123 -R owner/repo   # run 1 つ
 ```
 
-古い定石の `timeout 60 tail -F | grep -m1` は使わない: 一致した後も tail が生き続けて、pipeline は期限まで終わらない（実測）。
+- turn の中で待つ。`run_in_background` に入れて turn を終えることは、projects の
+  [CLAUDE.md](https://github.com/akira-toriyama/projects/blob/main/CLAUDE.md) の 3 節が禁じている。
+- 1 回の呼び出しは、既定で 9 分まで待つ。Bash の `timeout` に 600000 を渡す。exit 124 で 1 行目が
+  `pending` なら、同じコマンドをもう一度打つ。
+- exit 0 は、run が 1 つも無かったとき（1 行目が `no_runs`）にも返る。
+- 複数の commit や pull request は、1 つずつ順に待つ。
 
-## 見張っているもの
+## pull request の merge
 
-upstream の PR wait4x#506（`wait4x file FILE --expect-content-regex`）が merge されたら、レシピ 1 は 1 つのコマンドに畳める。
+自分で merge するなら、待たない。`--auto` の無い `gh pr merge --squash` は、merge が済んでから戻る。
+
+auto-merge か、ほかの人の merge を待つなら、先に `cifail wait --pr 42` を打つ。赤なら、そこで直す。緑になったら、次を
+打つ。
+
+```sh
+wait4x exec "gh pr view 42 -R owner/repo --json closed --jq 'if .closed then . else error end'" -q -t 5m -i 15s
+prq 42 -R owner/repo
+```
+
+`closed` は、merge されたときも、merge されずに close されたときも true になる。どちらだったかは、`prq` の `state` で
+読む。期限までに閉じなかったときは、`blockers` が理由を示す。`prq` の exit 0 は、まだ merge されていない `CLEAN` でも
+返る。人間の merge のように長くかかるものは、`-t` を延ばし、`run_in_background` で待つ。
+
+## 自分で起動する処理
+
+- 10 分（Bash の `timeout` の上限）までに終わり、その間にほかにすることが無いなら、`timeout` を付けて前景で動かす。
+- それ以外は、`run_in_background` で起動して、ほかの作業を続ける。待つためのコマンドは要らない。
+- ほかの作業が無くなったら、turn を終えて知らせを待つ。ただし、agent team の teammate は turn を終えない。最後の返答が
+  そのまま lead に届き、作業が終わったように見える。teammate は、終わりの行をログに残して、それを待つ。
+
+```sh
+# run_in_background で起動する。最後の exit が無いと、失敗しても知らせは exit code 0 になる
+make test >"$LOG" 2>&1; rc=$?; echo "exit=$rc" >>"$LOG"; exit $rc
+# 前景で待つ。exit 124 なら、もう一度打つ
+wait4x exec "grep -q ^exit= $LOG" -q -t 9m; tail -3 "$LOG"
+```
+
+## ログの行
+
+```sh
+wait4x exec 'grep -qE "READY|FATAL|Traceback" /path/app.log' -q -t 60s
+grep -m1 -E "READY|FATAL|Traceback" /path/app.log   # どちらだったかを読む
+```
+
+何も書かずに落ちる相手なら、プロセスが消えたことも条件に入れる。`$PID` は、呼び出す shell が展開する。
+
+```sh
+# サンドボックスの外で動かす
+wait4x exec "sh -c 'grep -qE \"READY|FATAL\" /path/app.log || ! kill -0 $PID'" -q -t 60s
+```
+
+## ポート、HTTP、ファイル、VM の起動
+
+```sh
+# exec 'test …' のほかは、サンドボックスの外で動かす
+wait4x tcp 127.0.0.1:5432 -q -t 60s
+wait4x http http://127.0.0.1:8080/health --expect-status-code 200 -q -t 60s
+wait4x exec 'test -s /path/artifact' -q -t 30s
+IP=$(tart ip --wait 120 my-vm) && wait4x tcp "$IP:22" -q -t 120s
+```
+
+## `wait4x` の落とし穴
+
+exit code は、`0` が成立、`124` が期限切れ、`1` が書き方の誤り。次は v3.6.0 で測った。
+
+- **待つ前に、条件のコマンドを 1 回そのまま打つ。** コマンド名の打ち間違いと、サンドボックスの拒否は、条件がまだ成立
+  していないことと区別されず、期限まで待って 124 になる。`--invert-check` を付けると、逆にすぐ 0 になる。`-q` は、その
+  理由を隠す。
+- **サンドボックスの外で動かす**: `tcp`、`http`、`gh` を使う条件、別の Bash の呼び出しが起動したプロセスへの
+  `kill -0`。中では、開いているポートも 124 になり、生きているプロセスも消えたと判定される。
+- **`-t` を必ず付ける。** 既定は 10 秒。Bash の `timeout`（既定は 2 分）より短くする。長くするなら、Bash の `timeout` も
+  延ばす。
+- **`exec` の文字列は shell が読まない。** `|`、`&&`、`;`、`>`、`$(…)` は、すぐに exit 1 になる。`!` と glob は、期限まで
+  待って 124 になる。使うなら `sh -c '…'` で包む。
+- **`exec` の文字列の `$V` は、export した変数だけが展開される。** export していない変数は空になる。二重引用符で囲んで、
+  呼び出す shell に展開させる。
+- **`exec` に `-- <後続のコマンド>` を付けない。** 後続のコマンドが、条件のコマンドの引数にも入る。`&&` でつなぐ。
+
+`timeout 60 tail -F <log> | grep -m1 …` も使わない。一致した後も `tail` が残り、期限まで終わらない。
+
+upstream の [wait4x#506](https://github.com/wait4x/wait4x/pull/506)（`wait4x file <path> --expect-content-regex`）が
+release に入ったら、ログの行の `exec` を置き換えられる。
