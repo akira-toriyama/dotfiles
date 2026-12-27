@@ -14,12 +14,13 @@
 # 最低要求で使えなくなるだけなので、版まで宣言しない）。
 #
 # 前提: Apple ID 認証は対話（初回は 2FA 入力。以後は keychain のセッションで再認証
-# 不要）。install.sh のブートストラップは darwin-rebuild switch → chezmoi apply の順
-# なので、apply 時点で xcodes は PATH に居る（docs/operations.md §5.4）。
+# 不要）。
 #
-# 非対話（TTY 無し = Claude の chezmoi apply 等）では skip して apply を落とさない。
-# skip でも run_onchange の実行済み hash は記録されるので、次の対話 apply では
-# 自動再実行されない — その場合は下の手動コマンドを直接叩く。
+# So it installs only where a person can see the question and answer it: with both stdin
+# and stdout on a terminal. install.sh, dotfiles-live and Claude's own `chezmoi apply`
+# skip it, and the skip must not fail the apply. chezmoi records a skipped run as done
+# and does not run it again, so Xcode is then a step by hand: install.sh prints the
+# command after `✓ 完了`.
 set -e
 
 # xcodes は /Applications/Xcode-<版>.app の名前で入れる（2026-11-09 実測:
@@ -36,7 +37,8 @@ if ! command -v xcodes >/dev/null 2>&1; then
   exit 0
 fi
 
-if [ ! -t 0 ]; then
+# Not stdin alone: with stdout in a log, xcodes waits for the Apple ID and shows nothing.
+if [ ! -t 0 ] || [ ! -t 1 ]; then
   echo "⚠ 非対話実行のため Xcode インストールを skip。手動で: xcodes install --latest --experimental-unxip --select" >&2
   exit 0
 fi

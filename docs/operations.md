@@ -123,9 +123,11 @@ with `lib.mkForce { }` (so that switch does not fail on a bootstrap/CI/VM that i
 the App Store. PR #108 unified this into one policy shared by everyday use and bootstrap).
 **Whatever you declare in masApps, live is `{}`** — "declared but not installed" is not a defect.
 
-**Xcode is not a MAS concern here**: it is installed by
+**Xcode is not a MAS concern here**: it is installed via `xcodes` (declared in
+`home/modules/packages.nix`), not via the App Store. On a new Mac you run the `xcodes`
+command that `install.sh` prints after `✓ 完了`, because it asks for the Apple ID.
 [`chezmoi/run_onchange_after_install-xcode.sh`](../chezmoi/run_onchange_after_install-xcode.sh)
-via `xcodes` (declared in `home/modules/packages.nix`), not via the App Store. The mas route was
+runs the same command only in a `chezmoi apply` that you start in a terminal. The mas route was
 rejected — mas 7 shells out to sudo internally (measured 2026-09-02) and adds an App Store
 sign-in prerequisite for nothing.
 
@@ -537,6 +539,11 @@ sh install.sh --skip-clone
 # From the host, when done:
 tart delete rehearsal-1
 ```
+
+**No step reads its stdin from the terminal.** `install.sh` points its own stdin at `/dev/null`, so every step gets the
+same stdin in a run over `ssh -tt` and in a run with `</dev/null`, and a question asked on stdin reads EOF instead of
+waiting. A program that opens `/dev/tty` can still wait, and `install.sh` sets no time limit on a step. When a run stops
+making progress, look for that program in a second session with `ps -ax -o pid,stat,etime,command`.
 
 VM inventory (`tart list`):
 
