@@ -9,6 +9,8 @@ description: 自分の（akira-toriyama の）repo で GitHub の機能を作る
 
 - **新しいリポジトリを作成するとき** → 「Best practices for repositories」を読む。
   https://docs.github.com/en/repositories/creating-and-managing-repositories/best-practices-for-repositories
+  - **`.github` の [`repos.toml`](https://github.com/akira-toriyama/.github/blob/main/repos.toml) に、その repo の表を足す**。表が無い repo には標準のファイルも基準の設定も届かず、`fleet-sync` などの毎日の run が赤くなる。何も外さないなら、空の表にする。fleet-sync に触らせないなら、同じ変更で `skip-fleet-sync` に理由を書く。
+  - private の repo は、名前ではなく id の表にする（`.github` は public）。書き方は `repos.toml` の先頭のコメントにある。
 - **GitHub Actions のワークフローを作る/設定するとき** → 「Writing workflows」を読む。
   https://docs.github.com/en/actions/writing-workflows
 - **Actions のセキュリティを固めるとき（secrets / permissions / action の SHA のピン留め）** → 「Secure use reference」を読む。
