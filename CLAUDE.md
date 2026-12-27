@@ -81,7 +81,7 @@ flowchart TD
   - 規約の検査 — `chezmoi/` の下の shebang 付きスクリプトに、`executable_` prefix を強制する（例外: `run_*` / `modify_*` / `.chezmoiscripts/`）
   - `chezmoi templates render` — すべての `.tmpl` を `execute-template` で検証する
 - **merge の前に CI の緑を確かめる。** 失敗したら、**新しい commit** で直す（`--amend` / `--force` push / 履歴の書き換えが許されるかの正本は、「作業の絶対ルール」の 4）。
-- **push のとき、pre-push hook（[.githooks/pre-push](.githooks/pre-push)）は chezmoi/ に触れる push に `chezmoi verify` をかけ、drift を警告するが push は止めない（警告のみ。2026-07-03 から、Claude が主導する運用のため）。** drift に気づいたら、`chezmoi apply` で live を合わせ直す。恒久の関門は CI（darwin の build/switch の smoke + chezmoi apply + templates render）と、main の branch protection が担う。詳細 → [docs/operations.md §5.11](docs/operations.md)。
+- **push のとき、pre-push hook（[.githooks/pre-push](.githooks/pre-push)）は chezmoi/ に触れる push に `chezmoi verify` をかけ、drift を警告するが push は止めない（警告のみ。2026-07-03 から、Claude が主導する運用のため）。** merge の前は live にまだ無いので、この警告が出るのが普通。live には、merge の後に `dotfiles-live` で届ける。恒久の関門は CI（darwin の build/switch の smoke + chezmoi apply + templates render）と、main の branch protection が担う。詳細 → [docs/operations.md §5.11](docs/operations.md)。
 
 ## secret の扱い（必ず守る）
 
@@ -94,12 +94,12 @@ flowchart TD
 ## 作業の絶対ルール
 
 1. **検証の関門は必ず通す**:
-   - chezmoi を編集したら → commit の前に、`chezmoi diff` で source ⇔ live の一致を確かめる
+   - chezmoi を編集したら → merge の前は、worktree で `chezmoi --source "$PWD" diff <target>` を打ち、live がどう変わるかを確かめる（`--source` が無いと、worktree ではなく元の checkout と比べる）。反映は merge の後に、サンドボックスの外で `dotfiles-live`、続けて `dotfiles-live --apply`（[docs/operations.md](docs/operations.md) の 4 節）
    - Nix を編集したら → `nix flake check` と `darwin-rebuild build`（非破壊）が通るまで switch しない
 2. **`switch` は sudo のパスワード入力が要るので、コマンドを示してユーザーに実行してもらう**。
 3. **生成のパイプラインを再導入しない。** 設定は静的なファイルで表す。
 4. **破壊的な git 操作を避ける**: `--force` push / 履歴の書き換え / （push 済みの commit への）`--amend` は、ユーザーの明示の指示なしには禁止。
-5. **この repo は Claude 主導（2026-07-03 から）**: 普通の git / gh / chezmoi / PR の操作（branch の作成、commit、push、PR の open/merge、`chezmoi diff/apply`）は、毎回ユーザーに聞かずに実行してよい。例外は上のルールにある: ① `darwin-rebuild switch`（sudo）— ルール 2 のとおり、コマンドを示してユーザーに実行してもらう ② 破壊的な git — ルール 4 のとおり、ユーザーの明示の指示があるときだけ ③ 検証の関門（ルール 1）は「聞く」ものではなく「自分で通す」もの。
+5. **この repo は Claude 主導（2026-07-03 から）**: 普通の git / gh / chezmoi / PR の操作（branch の作成、commit、push、PR の open/merge、`chezmoi diff`、`dotfiles-live --apply`）は、毎回ユーザーに聞かずに実行してよい。auto mode が `dotfiles-live --apply` を止めたら、別の方法を試さず、ユーザーに `! dotfiles-live --apply` を打ってもらう。例外は上のルールにある: ① `darwin-rebuild switch`（sudo）— ルール 2 のとおり、コマンドを示してユーザーに実行してもらう ② 破壊的な git — ルール 4 のとおり、ユーザーの明示の指示があるときだけ ③ 検証の関門（ルール 1）は「聞く」ものではなく「自分で通す」もの。
 
 ## 既知の落とし穴（読まずに「直そう」としない）
 
@@ -124,9 +124,10 @@ sudo /run/current-system/sw/bin/darwin-rebuild switch --flake .#default --impure
 sudo /run/current-system/sw/bin/darwin-rebuild --rollback                        # 1 世代戻す
 
 # chezmoi 側（手で編集する dotfiles）
-chezmoi diff                                                                     # source ⇔ live（apply の前に必ず）
+chezmoi --source "$PWD" diff <target>                                            # worktree の source ⇔ live（merge の前）
 chezmoi --source ./chezmoi execute-template < <file.tmpl>                        # execute-template の検証（CI と同じ）
-chezmoi apply -v
+dotfiles-live                                                                    # origin/main ⇔ live（merge の後。届いていない target と打つコマンド）
+dotfiles-live --apply                                                            # pull + その target だけの apply + 読み直し
 chezmoi add <path>                                                               # live のファイルを取り込む（chezmoi/ の下へ）
 
 # 1Password（secret の注入は op signin が済んでいる前提）
