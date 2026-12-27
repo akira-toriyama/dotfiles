@@ -1584,8 +1584,10 @@ class AsksBeforeAMoveIntoBin(unittest.TestCase):
             "furrow set t-1 --due-shift -1d --lane bin",
             'furrow set t-1 --lane bin --note "a duplicate of t-2"',
             'furrow set t-1 --note "a duplicate of t-2" --lane bin',
-            "furrow add --stdin --lane bin <titles.txt",
             "furrow add --batch ideas.ndjson --lane bin",
+            "furrow set t-1 --meta size=3 --lane bin",
+            "furrow set t-1 --rm-meta size --lane bin",
+            'furrow add "an idea" --meta size=3 --lane bin',
         ):
             with self.subTest(command=command):
                 self.assertEqual(bash(command).decision, "ask")
@@ -1596,6 +1598,8 @@ class AsksBeforeAMoveIntoBin(unittest.TestCase):
             "furrow move -q 'repo:glyph' --all-repos bin --yes",
             "furrow set -q 'epic:e-1' --lane bin --yes",
             "furrow set --query='epic:e-1' --lane bin --yes=true",
+            "furrow set -q 'epic:e-1' --meta size=3 --lane bin --yes",
+            "furrow set -q 'epic:e-1' --rm-meta size --lane bin --yes",
         ):
             with self.subTest(command=command):
                 self.assertEqual(bash(command).decision, "ask")
@@ -1665,6 +1669,10 @@ class AllowsEveryOtherLane(unittest.TestCase):
             "furrow move t-1 icebox --note bin",
             "furrow add bin --lane backlog",
             "furrow add -- --lane bin",
+            "furrow set t-1 --meta --lane=bin",
+            "furrow add x --meta --lane=bin",
+            "furrow set --meta size=3 --lane bin",
+            "furrow add --meta size=3 --lane bin",
             "furrow move bin icebox",
             "furrow move t-1 icebox # not bin",
         ):

@@ -110,7 +110,7 @@
 # read, and --yes takes pflag's boolean values. What furrow refuses or only
 # previews passes: a value flag left without its value, a selection with -q
 # that lacks --yes or comes with task ids, --yes with task ids, a move or a
-# set with no task, an add with no title and neither --stdin nor --batch.
+# set with no task, an add with neither a title nor --batch.
 # Measured with furrow v12 (its v12 branch) on a scratch board
 # (2026-12-24): --lane=bin, --lane='bin', '--lane' bin, `move -- <id> bin`,
 # `move <id> bin --note why`, `move <id> --note why bin` and `furrow
@@ -172,10 +172,11 @@
 #     substring check in front of the lexer (`*furrow*epic* | *furrow*bin*`)
 #     lets it through unread. An escape inside $'…' is not read either.
 #   - a value flag that furrow adds after v12: its value is read as an
-#     argument, which can hide a move's lane (and can make a harmless call
-#     asked about). A flag value spaced from its flag in front of the verb
-#     (`furrow --lane bin set <id>`) stops the match, unless the verb is an
-#     epic one, and a call nested deeper than 8 substitutions is not read.
+#     argument, which can hide a move's lane and passes a set of a selection
+#     as one with ids (and can make a harmless call asked about). A flag value
+#     spaced from its flag in front of the verb (`furrow --lane bin set <id>`)
+#     stops the match, unless the verb is an epic one, and a call nested deeper
+#     than 8 substitutions is not read.
 #   - the close in a `furrow epic move <id> "$LANE"`: a lane the shell supplies
 #     has no role here, so the dialog names a move, and no repo of the epic is
 #     asked whether it holds the close.
@@ -704,28 +705,27 @@ def lane_written($verb):
   (if $verb == "move" then ["--note", "--query"]
    elif $verb == "set" then
      ["--add-dep", "--add-label", "--add-ref", "--add-repo", "--after", "--assignee-repo",
-      "--before", "--due", "--due-shift", "--effort", "--epic", "--follows", "--lane", "--note",
-      "--priority", "--query", "--repeat", "--rm-dep", "--rm-label", "--rm-ref", "--rm-repo",
-      "--start", "--title", "--value"]
+      "--before", "--due", "--due-shift", "--effort", "--epic", "--follows", "--lane", "--meta",
+      "--note", "--priority", "--query", "--repeat", "--rm-dep", "--rm-label", "--rm-meta",
+      "--rm-ref", "--rm-repo", "--start", "--title", "--value"]
    else
      ["--assignee-repo", "--batch", "--body", "--body-file", "--check", "--dep", "--due",
-      "--effort", "--epic", "--follows", "--label", "--lane", "--priority", "--ref", "--repeat",
-      "--repo", "--start", "--value"]
+      "--effort", "--epic", "--follows", "--label", "--lane", "--meta", "--priority", "--ref",
+      "--repeat", "--repo", "--start", "--value"]
    end) as $takes
   | read_args($takes)
   | last_value("--lane") as $lane
   | [.flags[] | select(.name == "--yes") | .value] as $yes
   | ($yes | length > 0 and (last | . == null or truthy)) as $applied
   | ($verb != "add" and any(.flags[]; .name == "--query")) as $selects
-  | any(.flags[]; .name == "--batch"
-                  or (.name == "--stdin" and (.value == null or (.value | truthy)))) as $feed
+  | any(.flags[]; .name == "--batch") as $batch
   # What furrow refuses or only previews writes nothing: a value flag left
-  # without its value, an add with no title and neither --stdin nor --batch,
+  # without its value, an add with neither a title nor --batch,
   # a set or a move with neither ids nor a selection, a selection without
   # --yes or with ids, and --yes with ids.
   | (if $verb == "move" then 1 else 0 end) as $lane_args
   | if is_help or .dangling or any($yes[]; . != null and (truthy or falsy | not)) then null
-    elif $verb == "add" then (if (.pos | length) > 0 or $feed then $lane else null end)
+    elif $verb == "add" then (if (.pos | length) > 0 or $batch then $lane else null end)
     elif $selects then
       (if $applied and (.pos | length) == $lane_args
        then (if $verb == "move" then .pos[0] else $lane end)
