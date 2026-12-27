@@ -768,8 +768,8 @@ if df_step_try darwin-switch plain switch_cmd && [ ! -f "$DF_BREW_RECEIPT" ]; th
 else
   # Fallback: install each tap, formula and cask on its own, then try the switch once
   # more (a bounded retry). An entry that failed does not keep `brew bundle` from
-  # installing the rest (measured with Homebrew 7.0.15), so what this adds is a retry of
-  # the ones that failed, and a line for each in the log.
+  # installing the rest (measured with Homebrew 7.0.15), so what this adds is one more
+  # try of the ones that failed, and a line in the log for every entry.
   # 対象リストは flake から nix eval で導出する —— /nix/store の *-Brewfile を find で
   # 拾う方式は複数世代あると任意の（stale な）1 つを掴む。V6 と同じ流儀で正本から引く
   df_say "switch 失敗 → per-item brew フォールバック + bounded retry"
