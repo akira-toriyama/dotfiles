@@ -45,7 +45,7 @@ dotfiles/                       # flake and chezmoi source live in one repo
 ├── system/                     # nix-darwin
 │   ├── hosts/generic.nix       #   per-machine entry
 │   └── modules/                #   one file per concern (default.nix imports them);
-│                               #   scripts/ holds what the LaunchAgents and activation run
+│                               #   scripts/ holds the scripts that the Nix files read in
 ├── home/                       # home-manager
 │   ├── modules/                #   one file per concern (default.nix imports them)
 │   └── packages/               #   prose-lint.nix (shared by packages.nix and devShells.lint)
