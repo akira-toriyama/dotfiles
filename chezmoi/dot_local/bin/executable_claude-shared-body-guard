@@ -12,7 +12,7 @@
 # each interactive session its own. A variable that the command sets counts as
 # its value.
 #
-# Why this exists. The $TMPDIR that Claude Code sets is one directory outside the
+# Why this exists. The default $TMPDIR is one directory outside the
 # Bash sandbox and another one inside it, and every session on the machine shares
 # both. So a common name such as pr-body.md is another session's file, or an older
 # one:

@@ -439,7 +439,7 @@ the steps of both teammates for the measurements below. Unverified: the same ste
 
 In a Bash call of an interactive session, `$TMPDIR` is the session's own scratchpad. The SessionStart hook
 [`claude-session-env`](../chezmoi/dot_local/bin/executable_claude-session-env) sets it, because every session of
-the same user shares the `$TMPDIR` that Claude Code sets: one directory outside the Bash sandbox, under
+the same user shares the `$TMPDIR` that a call has without the hook: one directory outside the Bash sandbox, under
 `/var/folders`, and another one inside it, `/tmp/claude-501` (measured with two sessions on each side). The header
 of the hook names the two tasks that destroyed another session's files there.
 

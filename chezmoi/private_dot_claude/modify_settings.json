@@ -123,7 +123,7 @@
 #      of the board still have to tell the human.
 #  37. SessionStart hook: claude-session-env points $TMPDIR of the session's
 #      Bash calls at its own scratchpad, because every session shares the
-#      $TMPDIR of Claude Code, and two tasks destroyed another session's files
+#      default $TMPDIR, and two tasks destroyed another session's files
 #      there. In the sandbox it also names a Go build cache that can be written.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
