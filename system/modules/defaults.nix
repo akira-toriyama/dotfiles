@@ -1,7 +1,7 @@
 { username, ... }:
 
 {
-  # macOS defaults を宣言的に管理（system-inventory.md の表が入力）。
+  # macOS defaults を宣言的に管理。
   # 放置時の電源（画面オフ/スリープ）は power.nix が所有。
   #
   # 持ち込まない判断:

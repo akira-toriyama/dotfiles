@@ -8,8 +8,8 @@
 #
 # Usage:
 #   add-homebrew.sh --name="act" --desc="Run your GitHub Actions locally"
-#   add-homebrew.sh --name="acsandmann/tap/rift"          # --desc 省略時は brew info から補完
-#                                                          # tap (acsandmann/tap) も自動追記
+#   add-homebrew.sh --name="openclaw/tap/peekaboo"        # --desc 省略時は brew info から補完
+#                                                          # tap (openclaw/tap) も自動追記
 #
 # 追記後は手で `nix flake check` → PR を想定 (このスクリプトは switch しない)。
 set -euo pipefail
@@ -77,7 +77,7 @@ insert_after_block() {
 
 # tap formula/cask (owner/repo/name 形式) なら tap も宣言する。
 # nix-darwin homebrew は宣言された tap からしか解決しないので、これが無いと
-# 新 PC の switch で "No available formula/cask" になる (既存 omniwm と同じ理由)。
+# 新 PC の switch で "No available formula/cask" になる。
 if [[ "$NAME" == */*/* ]]; then
   TAP="${NAME%/*}" # owner/repo/name → owner/repo
   if grep -q "\"$TAP\"" "$HB"; then

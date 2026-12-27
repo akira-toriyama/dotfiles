@@ -15,7 +15,6 @@
 
 `Don't call it:` の側にある同義語は使わない。
 詳細: [docs/reproduction-architecture.md](docs/reproduction-architecture.md) /
-環境の資料: [docs/system-inventory.md](docs/system-inventory.md) /
 Claude Code の agent teams: [docs/agent-teams.md](docs/agent-teams.md) /
 運用: [docs/operations.md](docs/operations.md)
 
@@ -30,7 +29,7 @@ Claude Code の agent teams: [docs/agent-teams.md](docs/agent-teams.md) /
 | macOS の defaults | **nix-darwin** | `system/modules/defaults.nix` |
 | DSL を持つプログラムの設定（zsh など） | **home-manager** `programs.*` | `home/modules/*.nix` |
 | 手で編集する生の dotfiles / バイナリの素材 | **chezmoi** | `chezmoi/dot_*` |
-| secret（SSH の鍵 / PAT など） | **chezmoi + 1Password `op`** | `chezmoi/private_*.tmpl` |
+| secret（SSH の鍵 / PAT など） | **1Password** | repo に置かない（読み方は「secret の扱い」の節） |
 | Claude への指示 / skills / agents / hooks | **chezmoi** | `chezmoi/private_dot_claude/` + `chezmoi/dot_local/bin/` + `chezmoi/dot_local/lib/claude-hooks/` |
 
 **1 つのファイルに所有者は 1 つ。** Nix と chezmoi が同じファイルを両方で管理してはならない（事故の主な原因）。
@@ -42,7 +41,7 @@ flowchart TD
     Start([何かを足したい]) --> Q1{種類は?}
     Q1 -->|GUI アプリ| Q2{cask の経路}
     Q1 -->|CLI ツール| Q3{nixpkgs に<br/>あるか?}
-    Q1 -->|ランタイム<br/>node/python/deno など| M[programs.mise.globalConfig.tools]
+    Q1 -->|ランタイム<br/>node/python/go など| M[programs.mise.globalConfig.tools]
     Q2 -->|普通の cask| C1[homebrew.casks]
     Q2 -->|独自の tap 経由| C2[homebrew.taps + casks]
     Q2 -->|MAS のみ| C3[homebrew.masApps]
@@ -56,10 +55,10 @@ flowchart TD
 
 | 対象 | 選択 | 理由 |
 |---|---|---|
-| `_1password-cli` (op) | Nix | CLI で nixpkgs にあり、`onepasswordRead` テンプレートの前提 |
+| `_1password-cli` (op) | Nix | CLI で nixpkgs にあり、`op read` と `op-sa` の前提 |
 | `1password` GUI | Brew cask | `.app`。SSH agent / op CLI との連携は cask に乗る |
-| `font-*-nerd-font` | Brew cask | cask 版はフォントを `~/Library/Fonts` に置くので、Spotlight やほかのアプリから見える |
-| `docker` CLI | Nix | colima 経由。要るのは CLI だけ |
+| フォント（`font-*`） | Brew cask | cask はフォントを `~/Library/Fonts` に置くので、Spotlight やほかのアプリから見える |
+| `docker` CLI | Brew cask（`docker-desktop`） | アプリ・CLI・`docker compose` が 1 つの cask に入っている |
 | `mise` 本体 | home-manager `programs.mise` | `enable = true` で zsh の初期化まで自動で配線される |
 
 ## 配置の決まり
@@ -107,7 +106,7 @@ flowchart TD
 - `sudo darwin-rebuild` は PATH を引き継がないので、フルパスで書く: **`sudo /run/current-system/sw/bin/darwin-rebuild ...`**。
 - Determinate Nix との二重管理を避けるため、**`nix.enable = false`**（host の nix 用に設定済み）。`/etc/nix/nix.custom.conf` には触らない。
 - switch した直後の親の shell は `__NIX_DARWIN_SET_ENVIRONMENT_DONE=1` を引き継ぎ、PATH の異常に見える偽陽性を出す。**新しい terminal か、`env -i HOME=$HOME USER=$USER /bin/zsh -l -c '...'` で確かめる**（`USER` が無いと、home-manager のコマンドが PATH から消える）。
-- `homebrew.onActivation.cleanup = "none"` はそのままにする。`"zap"` に移すのは、Phase 4 の残りがすべて宣言的になった後で、ユーザーの確認を得てから。
+- `homebrew.onActivation.cleanup = "none"` はそのままにする。この Mac では `"zap"` に替えない。替えるのは、新しい Mac を作るとき（projects の t-e77z、ユーザーの決定 2026-12-27）。
 - `homebrew.masApps` は使っていない（使っている MAS アプリは 0）。宣言しても、flake.nix の `bootstrapBrewOverride`（`lib.mkForce { }`。App Store にサインインしていない bootstrap/CI/VM で switch が失敗しないようにするもの）が live を常に空にする — 「宣言したのに入らない」は不具合ではない。詳細 → [docs/operations.md](docs/operations.md) の 3 節。
 - `system.defaults` は **ByHost の domain（`-currentHost`）を書けない**。ディスプレイの配置と Finder の一部の細部は、activationScripts の中の `defaults -currentHost write` 以外に手が無い。
 - **TCC/sandbox で守られた** macOS アプリ（Mail / Safari / Calendar など）の defaults は、switch が成功しても黙って適用されない。AI は「直し」を足して追いかけてはならない。
@@ -120,7 +119,7 @@ flowchart TD
 ```sh
 # Nix 側（system/packages）
 nix flake check --no-build                                                       # eval のみ
-nix run nix-darwin#darwin-rebuild -- build --flake .#default --impure            # 非破壊の build
+nix run .#darwin-rebuild -- build --flake .#default --impure                     # 非破壊の build
 sudo /run/current-system/sw/bin/darwin-rebuild switch --flake .#default --impure # 実際に反映する
 sudo /run/current-system/sw/bin/darwin-rebuild --rollback                        # 1 世代戻す
 

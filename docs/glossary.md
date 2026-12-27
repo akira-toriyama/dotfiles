@@ -48,7 +48,7 @@ flowchart TB
   end
   subgraph CHEZMOI["chezmoi/ (.chezmoiroot)"]
     DOTS["dot_config / dot_local / private_*"]
-    TMPL[".tmpl + onepasswordRead"]
+    OPSA["op-sa"]
   end
   subgraph SECRETS["1Password"]
     OP["op CLI (op read)"]
@@ -58,7 +58,7 @@ flowchart TB
   INSTALL --> CHEZMOI
   FLAKE --> DARWIN
   FLAKE --> HM
-  TMPL -->|"injected at apply time"| OP
+  OPSA -->|"reads by reference"| OP
   DARWIN -.macOS environment.-> USER
   HM -.dotfiles + packages.-> USER
   CHEZMOI -.live dotfiles.-> USER
@@ -98,13 +98,13 @@ The layer that **owns the user domain (packages / dotfiles that have a DSL)**.
 - **Don't call it:** hm, user nix, ユーザー Nix
 
 ### chezmoi
-The layer that owns **raw dotfiles / binary assets / secret-reference templates**.
+The layer that owns **raw dotfiles / binary assets / scripts**.
 - Location: [`chezmoi/`](../chezmoi/) (the root is designated by `.chezmoiroot`)
 - **Don't call it:** dotfile manager, ドットファイル管理 (fine as a general word)
 
 ### 1Password (`op`)
-**The only place secrets are stored**. No literal value goes into the repository; secrets are
-injected at apply time through a **reference** (`op read "op://Vault/Item/field"`).
+**The only place secrets are stored**. No literal value goes into the repository; a script
+reads a secret through a **reference** (`op read "op://Vault/Item/field"`).
 - CLI: `_1password-cli` (via Nix) + `1password` GUI (Brew cask)
 - **Don't call it:** 1pass, op cli (fine only when referring to the CLI alone), シークレット
   ストア
@@ -194,7 +194,8 @@ The [[chezmoi]] diff-merge script that **takes the existing live file on stdin a
 on stdout**. Because it does not replace the whole file, it can guarantee only the specific
 keys while keeping the settings a user / AI added on the live side.
 - Example: [`chezmoi/private_dot_claude/modify_settings.json`](../chezmoi/private_dot_claude/modify_settings.json)
-  (guarantees 5 items in `~/.claude/settings.json` and passes the rest through)
+  (guarantees the items listed in the comment at its top and passes the rest of
+  `~/.claude/settings.json` through)
 - **Don't call it:** merge script, patch script, マージスクリプト
 
 ### `create_` prefix
@@ -278,7 +279,7 @@ active (non-archived) repos on GitHub into `GHQ_ROOT` (`/Volumes/workspace`) in 
 Idempotent (already-cloned ones are a no-op). Used in install.sh's `clone` phase
 (`df_step ghq-get-mine`) and for keeping up with new repos day to day.
 - Location: [`home/modules/packages.nix`](../home/modules/packages.nix)
-  (`writeShellScriptBin`) / the operating procedure is
+  (`writeShellApplication`) / the operating procedure is
   [operations.md §5.12](operations.md)
 - **Don't call it:** clone-all, repo 一括取得スクリプト, ghq sync
 
@@ -328,10 +329,10 @@ The CI job that verifies `execute-template` for every `.tmpl`.
 **home.packages** = CLIs that are in nixpkgs and need Linux compatibility. When in doubt, **Nix**
 (reproducibility / Linux compatibility / hash pin).
 - Examples: `_1password-cli` (Nix), `1password` GUI (Brew cask),
-  `font-*-nerd-font` (Brew cask, for the `~/Library/Fonts` Spotlight integration)
+  fonts (`font-*`, Brew cask, for the `~/Library/Fonts` Spotlight integration)
 
 ### `programs.mise.globalConfig.tools`
-Where **runtimes** (node / python / deno, etc.) are owned. Setting `home-manager` `programs.mise`
+Where **runtimes** (node / python / go, etc.) are owned. Setting `home-manager` `programs.mise`
 to `enable = true` wires it all the way into zsh init automatically.
 - **Don't call it:** asdf, version manager (fine as a generic name)
 
@@ -460,5 +461,5 @@ process). Do not hand-write `until` + `sleep`.
   [`docs/reproduction-architecture.md`](reproduction-architecture.md) /
   the source file, and do not re-explain it here.
 - Check that it does not collide with the vocabulary of the linked repos (canon / chord / wand /
-  glance / eventfx / perch / facet). If it does, line them up on `Don't call it:` and spell out
+  glance / perch / facet). If it does, line them up on `Don't call it:` and spell out
   the separation (example: dotfiles' **chord** ≠ canon's **combo**).
