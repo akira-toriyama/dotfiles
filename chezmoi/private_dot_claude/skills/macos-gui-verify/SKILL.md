@@ -115,7 +115,7 @@ SSH 経由の合成キーの CGEvent は、VM の中のアプリに**届かな�
 |---|---|---|
 | 画像なしで AX ツリーを読む | `see --app MyApp --tree --no-screenshot` | `inspect-ui --app MyApp` |
 | 修飾キー付きのキーを押す | `press cmd+s --snapshot "$ID"` | `hotkey cmd,s --app MyApp` |
-| AX の action を呼ぶ | `action AXPress --on elem_1 --foreground` | `perform-action --action AXPress --on elem_1` |
+| AX の action を呼ぶ | `action AXPress --on elem_1 --snapshot "$ID" --foreground` | `perform-action --action AXPress --on elem_1 --snapshot "$ID"` |
 | ホイールを回す | `scroll --direction down --amount 3 --foreground` | `scroll --direction down --amount 3` |
 
 - 4 で 3.9.4 の名前を打つと、`was removed in v4` と出て exit 1 で終わり、代わりのコマンドが `.error.hint` に入る。
@@ -126,8 +126,7 @@ SSH 経由の合成キーの CGEvent は、VM の中のアプリに**届かな�
 - 3.9.4 の書き方は、この Mac と capsule の VM に 3.9.4 が残る間だけ要る。どちらも 4 になったら消す。
 
 この節から「注意」までの版ごとの振る舞いは、断りが無ければ、4.11.1 と 3.9.4 を capsule の base の clone
-（macOS 26.5）で 1 つずつ実行して測った（2026-12-27）。失敗の表の `--mode screen` だけは、ホスト（macOS 27.3.1）で
-測った。
+（macOS 26.5）で 1 つずつ実行して測った（2026-12-27）。
 
 ## 基本のループ（見る → 選ぶ → 押す）
 
@@ -151,14 +150,15 @@ peekaboo menu click --app MyApp --item "New"               # snapshot は要ら�
 ```
 
 - **4 の snapshot は、1 回操作すると古くなる。** 同じ snapshot でもう 1 回 `click` や `type` を打つと、
-  `SNAPSHOT_STALE` で断られる。3.9.4 では、同じ snapshot で続けて操作できる。
+  `SNAPSHOT_STALE` で断られる。3.9.4 では、`--snapshot "$ID"` を毎回渡せば、同じ snapshot で続けて操作できる。省くと、
+  3.9.4 でも 2 回目から断られる（`click` は `SNAPSHOT_STALE`、`perform-action` は `INVALID_INPUT`）。
 - **snapshot が見つからないときは `SNAPSHOT_NOT_FOUND`** になる。どちらの code でも、撮り直す。
 - **既定は background での配送**（フォーカスを奪わない）。key window が要るときだけ、`--foreground` を付ける。例外は次の
   2 つ:
   - 4 の `press` は、`--snapshot` も `--foreground` も無いと断られる（`--app` だけでは足りない）。`AXPress` の
     `action` は、`--foreground` が無いと断られる。
   - 3.9.4 の `menu click` は、対象のアプリを前面に出す。4 では出ない。
-- **exit 0 は、UI が変わったことの証拠にならない。** 4 の操作の JSON は `effect` を持ち、`confirmed` は変化を
+- **exit 0 は、UI が変わったことの証拠にならない。** 4 の操作の JSON は最上位に `effect` を持ち、`confirmed` は変化を
   確かめたこと、`unverifiable` は送っただけのことを示す。`click`・`press`・`action`・`menu click` は
   `unverifiable` だった。もう一度見て、結果を確かめる。
 - **4 の `type` が `could not be verified` で失敗しても、文字は入っていることがある。** 打ち直す前に、欄を見る。
@@ -214,12 +214,13 @@ peekaboo menu click --app MyApp --item "New"               # snapshot は要ら�
 | 状態 | 4 の `see` | 4 の `see --tree --no-screenshot` | 3.9.4 の `see` | 3.9.4 の `inspect-ui` |
 |---|---|---|---|---|
 | アプリは動いているが、ウィンドウが無い | `INTERACTION_FAILED` | `INTERACTION_FAILED` | `WINDOW_NOT_FOUND` | `VALIDATION_ERROR` |
-| ウィンドウはあるが、**共有できる**ものが無い（Finder のデスクトップだけ、など） | `INTERACTION_FAILED` | 成功 | `UNKNOWN_ERROR` | 成功 |
-| Screen Recording が付与されていない | `--app` は `WINDOW_NOT_FOUND`、`--mode screen` は `PERMISSION_ERROR_SCREEN_RECORDING` | 成功 | `PERMISSION_ERROR_SCREEN_RECORDING` | 成功 |
-| Accessibility が付与されていない | 未検証 | `WINDOW_NOT_FOUND` | 未検証 | `VALIDATION_ERROR` |
+| ウィンドウはあるが、**共有できる**ものが無い（Finder のデスクトップだけ、など） | `INTERACTION_FAILED` | 成功 | `UNKNOWN_ERROR`（`--no-remote` を付けると `WINDOW_NOT_FOUND`） | 成功 |
+| Screen Recording だけが無い | `--app` は `WINDOW_NOT_FOUND`、`--mode screen` は `PERMISSION_ERROR_SCREEN_RECORDING` | 成功 | `--app` は `PERMISSION_ERROR_SCREEN_RECORDING`、`--mode screen` は `CAPTURE_FAILED` | 成功 |
+| Accessibility だけが無い | `INTERACTION_FAILED` | `ACCESSIBILITY_INCOMPLETE` | `WINDOW_NOT_FOUND` | `VALIDATION_ERROR` |
+| どちらの許可も無い | `WINDOW_NOT_FOUND` | `WINDOW_NOT_FOUND` | `PERMISSION_ERROR_SCREEN_RECORDING` | `VALIDATION_ERROR` |
 
-- **4 では、許可が無いことが `WINDOW_NOT_FOUND` に見える。** ウィンドウを探す前に、
-  `peekaboo permissions status --all-sources` で許可を確かめる。
+- **許可が無いことは、code に出ないことが多い。** どちらの版でも、`WINDOW_NOT_FOUND` などの、ウィンドウやツリーの失敗に
+  見える。ウィンドウを探したり撮り直したりする前に、`peekaboo permissions status --all-sources` で許可を確かめる。
 - message には、**アプリ名がローカライズした名前で来る**（Notes → 「メモ」）ことがあるので、文字列の一致に使わない。
 - **3.9.4 では、`--json` の出力が壊れて、jq が落ちることがある**（`debug_logs` の中に、`\'` という
   不正な JSON のエスケープが混じる）。2026-07-27 に `see` で **3 回遭遇**したが、
