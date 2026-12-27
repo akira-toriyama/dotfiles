@@ -5,6 +5,8 @@
 #
 #   claude-tell-pending --session-start   the hook
 #   claude-tell-pending                   by hand: no check of who asks
+#   claude-tell-pending <epic>            the rows of one epic alone, each in full
+#                                         on one line, for claude-lead-brief
 #
 # WHY: a lead collects what the human has to hear in that section of its epic,
 # and tells it in its last report (projects/CLAUDE.md, section 3). A next lead
@@ -45,7 +47,9 @@
 # output is the number of rows of each epic.
 #
 # Fail-open: no jq / no ps / no board → print nothing, exit 0. An epic whose
-# file jq cannot read is left out.
+# file jq cannot read is left out. With <epic> it does not fail open, because
+# the caller has to tell "no row" from "not read": the error and the exit status
+# are those of jq.
 #
 # Owned by dotfiles (chezmoi → ~/.local/bin/claude-tell-pending). Wired from
 # ~/.claude/settings.json hooks.SessionStart by modify_settings.json
@@ -56,6 +60,33 @@ root=${CLAUDE_TELL_PENDING_ROOT:-/Volumes/workspace/github.com/akira-toriyama}
 board=$root/projects/.furrow
 heading='### 人間に伝えること'
 most=9500
+
+# shellcheck disable=SC2016 # jq's variables
+rows='
+  def rows:
+    split("\n") | index($heading) as $at | if $at == null then [] else .[$at + 1:] end
+    | reduce .[] as $line ({rows: []};
+        if .ended then .
+        elif $line | test("\\A(?:[-*+]|\\d+[.)]) ") then .rows += [$line | sub("\\A[^ ]+"; "-")]
+        elif $line | test("\\A#") then .ended = true
+        elif .rows == [] or ($line | test("\\A\\s*\\z")) then .
+        elif $line | test("\\A\\s") then .rows[-1] += ($line | sub("\\A\\s+"; " "))
+        else .ended = true end)
+    | .rows[];
+  def has_destination:
+    [capture("\\A- *(?:伝え済み)?（(?<mark>[^）]*)）").mark] as $mark
+    | if $mark == [] then contains("→") else $mark[0] | test("→|task なし") end;
+  def pending:
+    (test("\\A- *(?:無し|なし)(?:\\z|[。、（ ])") or has_destination) | not;
+'
+
+case ${1:-} in
+e-*)
+  jq -nr --rawfile body "$board/bodies/$1.md" --arg heading "$heading" \
+    "$rows"' $body | rows | select(pending)'
+  exit
+  ;;
+esac
 
 command -v jq >/dev/null 2>&1 || exit 0
 
@@ -70,22 +101,7 @@ pending=$(
   grep -lxF -- "$heading" "$board"/bodies/e-*.md 2>/dev/null | while IFS= read -r body; do
     id=${body##*/}
     id=${id%.md}
-    jq -c --rawfile body "$body" --arg heading "$heading" '
-      def rows:
-        split("\n") | .[index($heading) + 1:]
-        | reduce .[] as $line ({rows: []};
-            if .ended then .
-            elif $line | test("\\A(?:[-*+]|\\d+[.)]) ") then .rows += [$line | sub("\\A[^ ]+"; "-")]
-            elif $line | test("\\A#") then .ended = true
-            elif .rows == [] or ($line | test("\\A\\s*\\z")) then .
-            elif $line | test("\\A\\s") then .rows[-1] += ($line | sub("\\A\\s+"; " "))
-            else .ended = true end)
-        | .rows[];
-      def has_destination:
-        [capture("\\A- *(?:伝え済み)?（(?<mark>[^）]*)）").mark] as $mark
-        | if $mark == [] then contains("→") else $mark[0] | test("→|task なし") end;
-      def pending:
-        (test("\\A- *(?:無し|なし)(?:\\z|[。、（ ])") or has_destination) | not;
+    jq -c --rawfile body "$body" --arg heading "$heading" "$rows"'
       select(.closed == null)
       | {id, title, rows: [$body | rows | select(pending)]}
       | select(.rows != [])

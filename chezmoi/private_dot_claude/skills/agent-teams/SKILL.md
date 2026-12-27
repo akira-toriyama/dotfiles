@@ -116,14 +116,20 @@ lead からは申請しない。人間に交代を頼まれたときも、手順
 注意がもう一度出たとき。
 
 1. 新しい teammate を起こさずに、動いている teammate が 0 人になるのを待つ。lead が終わると、teammate も止まる。
-   返ってきた teammate は `TaskStop` で止める。review 待ちで返ってきた task も、次の review 役を起こさず、2 の「残り」に
-   書く。
-2. epic の本文の title の直後に、「lead の交代」の節を書く: 済んだこと、決まったこと、残り、次の一手、人間の答えを
-   待っていること。この節は epic に 1 つだけで、名前を変えない。前の lead の節があれば、中身を置き換え、残したい
-   経過は「経過」の節に移す。中の `### 人間に伝えること`（projects の CLAUDE.md の 3 節）は、置き換えるときも、行き先の
-   無い行を残す。行き先を書き足した行は消す。交代を申請するメッセージに、行き先の無い行を全部添える。書き込みは
-   `furrow edit <epic> --body-file <path> --expect-updated <updated>` で行う。`<updated>` は、本文を読んだときの
-   `furrow show <epic> --json` の `updated`。手で編集した本文は、3 の `furrow sync` では送られない。
+   返ってきた teammate は `TaskStop` で止める。review 待ちで返ってきた task も、次の review 役を起こさない。その pull
+   request は、2 の下書きに出る。
+2. epic の本文の title の直後に、「lead の交代」の節を書く。
+   - `furrow sync && claude-lead-brief <epic>` を、サンドボックスの外で実行する。節の下書きが Markdown で出る: 進み、
+     開いている pull request、残った worktree、残りの task、この lead の始まりの後に merge された pull request、
+     `### 人間に伝えること`。exit 1 は、読めなかったものがあることを示す。下書きの「読めなかった」のところは、自分で
+     調べて埋める。
+   - 下書きに、command が出さないことを足す: 決まったこと、pull request の無い済んだこと、次の一手とその理由、人間の
+     答えを待っていること。
+   - この節は epic に 1 つだけで、名前を変えない。前の lead の節があれば、中身を置き換え、残したい経過は「経過」の節に
+     移す。下書きの `### 人間に伝えること`（projects の CLAUDE.md の 3 節）には、行き先の無い行だけがあるので、行き先を
+     書き足した行は、置き換えると消える。交代を申請するメッセージに、行き先の無い行を全部添える。
+   - 書き込みは `furrow edit <epic> --body-file <path> --expect-updated <updated>` で行う。`<updated>` は、本文を
+     読んだときの `furrow show <epic> --json` の `updated`。手で編集した本文は、3 の `furrow sync` では送られない。
 3. `furrow sync` で送り、同じ turn で人間に交代を申請する。質問は、行うことを名指しする: 「新しいタブで次の lead を
    起動し、このタブを閉じてよいですか？」。auto mode は、人間が何を承認したかを会話から読む。
 4. 人間が YES と答えたら、`claude-lead-handover <epic>` を、サンドボックスの外で 1 回実行する。YES に一言が添えて

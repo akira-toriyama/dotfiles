@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+"""claude-lead-brief — the part of a lead's handover that can be computed.
+
+WHY: at a handover a lead writes `## lead の交代` into its epic (the agent-teams
+skill, 「lead: 交代する」). Most of it is on the board and on GitHub. One lead wrote
+it by hand three times in a day, and miscounted the finished tasks once (projects
+t-rxj7).
+
+Where each answer comes from:
+  - the progress and what a task waits for: one `furrow show <epic>`. The bodies of
+    the members are read from the files beside it.
+  - the pull requests of the members: the module furrow_tasks, which
+    claude-task-check also uses. One GraphQL request tells which are open and when
+    the others were merged, because after GitHub has refused the Action of furrow a
+    body can lack the line of a merge. Each open one takes one more `prq`.
+  - the handover before this one: the first time in the transcript of the session
+    that runs this. claude-lead-handover starts each lead in a new session, and a
+    session that is resumed keeps its transcript.
+  - the rows for the human: claude-tell-pending, which decides what has no
+    destination yet.
+
+The output is Markdown in the language of the epic's body. `### 人間に伝えること`
+holds only the rows that the next lead has to keep, so the whole output can take the
+place of the old section. What was decided and what comes next is not in it, because
+only the lead knows that.
+
+It only reads. What cannot be read is printed as 読めなかった, never as 無し.
+
+Python 3.9: where mise's Python is missing, `python3` is the system's (ruff.toml).
+
+Owned by dotfiles (chezmoi → ~/.local/bin/claude-lead-brief).
+Tests: scripts/test_claude_lead_brief.py (unittest, run in CI).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from collections import Counter
+from collections.abc import Iterable
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+sys.path.append(str(Path(__file__).resolve().parent.parent / "lib" / "claude-hooks"))
+
+from furrow_tasks import (  # noqa: E402
+    UNREADABLE,
+    CheckFailed,
+    Owned,
+    Problems,
+    Pull,
+    Tree,
+    ask_github,
+    ask_prq,
+    board_dir,
+    find_pulls,
+    furrow,
+    linked,
+    processes,
+    read_checkout,
+    run,
+)
+
+PROG = "claude-lead-brief"
+
+DESCRIPTION = """\
+Print a draft of `## lead の交代`, the section that a lead writes into its epic
+before the next lead takes over. Run `furrow sync` first, and run both from the
+lead, outside the Bash sandbox. Nothing is written to the board.
+
+sections:
+  進み                       how many members are finished, and the lanes
+  開いている pull request    each open pull request of a member: its state,
+                             whether it waits for a review, what else is red
+  残った worktree            the worktrees of the unfinished members, and each
+                             one whose process is gone
+  残りの task                the unfinished members: in progress, able to start,
+                             blocked by a dep, and in `waiting`
+  … に merge された          the pull requests that were merged after the session
+                             that runs this began
+  人間に伝えること           the rows of that section without a destination
+"""
+EPILOG = """\
+exit status:
+  0  everything was read
+  1  the epic or a part of the answer could not be read; the reason is on stderr
+  2  wrong usage
+"""
+
+FINISHED = ("done", "icebox", "bin")
+UNREAD = "- 読めなかった"
+
+
+def clock(when: datetime) -> str:
+    return when.astimezone().strftime("%m-%d %H:%M")
+
+
+def parse_time(text: str) -> datetime:
+    # Python 3.9 does not know the `Z`.
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def ids(tasks: Iterable[str]) -> str:
+    return "・".join(f"[[{task}]]" for task in tasks)
+
+
+def section(title: str, rows: list[str]) -> None:
+    print(f"\n### {title}\n")
+    print("\n".join(rows or ["- 無し。"]))
+
+
+def session_start() -> datetime:
+    """When the session that runs this began."""
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session:
+        raise CheckFailed("CLAUDE_CODE_SESSION_ID is not set: run this from the lead")
+    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    for path in home.glob(f"projects/*/{session}.jsonl"):
+        with path.open(encoding="utf-8") as lines:
+            for line in lines:
+                if when := json.loads(line).get("timestamp"):
+                    return parse_time(when)
+    raise CheckFailed(f"no transcript of the session {session} in {home}/projects")
+
+
+class Members:
+    """The members of the epic with their bodies, and their pull requests."""
+
+    def __init__(self, tasks: list[dict[str, Any]], bodies: Path) -> None:
+        self.tasks = tasks
+        for task in tasks:
+            task["body"] = (bodies / f"{task['id']}.md").read_text(encoding="utf-8")
+        # In a repo that gets the lines of furrow's `apply`, a URL in the body of a
+        # task without such a line is the pull request of another task.
+        told = {repo for task in tasks for _, repo, _ in linked(task["body"])}
+        self.pulls: dict[str, Pull] = {}
+        self.owners: dict[str, list[str]] = {}
+        for task in tasks:
+            for pull in find_pulls(task, told):
+                self.pulls.setdefault(pull.url, pull)
+                self.owners.setdefault(pull.url, []).append(task["id"])
+
+    def pulls_of(self, task: dict[str, Any]) -> list[Pull]:
+        return [p for p in self.pulls.values() if task["id"] in self.owners[p.url]]
+
+
+def read_pulls(
+    members: Members, problems: Problems
+) -> tuple[list[str], list[tuple[datetime, Pull]]] | None:
+    """The rows of the open pull requests, and the merged ones with their times."""
+    pulls = list(members.pulls.values())
+    if not pulls:
+        return [], []
+    rows = []
+    merged = []
+    try:
+        for pull, (_, got) in zip(pulls, ask_github(pulls, "state mergedAt")):
+            if got["state"] == "MERGED":
+                merged.append((parse_time(got["mergedAt"]), pull))
+            elif got["state"] == "OPEN":
+                rows += read_open(pull, ids(members.owners[pull.url]), problems)
+    except UNREADABLE as err:
+        problems.add("the pull requests", err)
+        return None
+    return rows, sorted(merged, key=lambda pair: pair[0])
+
+
+def read_open(pull: Pull, tasks: str, problems: Problems) -> list[str]:
+    row = f"- {tasks} {pull.url}"
+    try:
+        got = ask_prq(pull)
+    except UNREADABLE as err:
+        problems.add(pull.url, err)
+        return [f"{row}: 読めなかった"]
+    if got is None:
+        return [f"{row}: `MERGED`"]
+    facts = [f"`{got.state}`", *(["draft"] if got.draft else [])]
+    if got.review is not None:
+        facts.append("review 待ち" + (f"（{got.review}）" if got.review else ""))
+    return [
+        f"{row}: {'、'.join(facts)}",
+        *(f"  - {line}" for line in got.red),
+        *(f"  - 実行中: {line}" for line in got.pending),
+        *(f"  - `prq` が読めなかった: {line}" for line in got.unread),
+    ]
+
+
+def describe_tree(tree: Tree, tasks: list[str]) -> str:
+    facts = [f"`{tree.branch}`" if tree.branch else "detached"]
+    if tree.changed is None:
+        facts.append("フォルダが無い")
+    else:
+        facts.append(f"未コミットのファイル {tree.changed} 個")
+    if tree.user:
+        facts.append(f"{tree.user} が使っている")
+    if tree.gone:
+        facts.append("使っていたプロセスは無い")
+    return (
+        f"- {ids(tasks) or 'どの task のものか不明'} `{tree.path}`: {'、'.join(facts)}"
+    )
+
+
+def read_trees(members: Members, root: Path, problems: Problems) -> list[str]:
+    rows = []
+    try:
+        running = processes()
+    except CheckFailed as err:
+        problems.add("the running teammates", err)
+        running = {}
+        rows.append("- どのプロセスが使っているかは読めなかった")
+    trees: dict[Path, Tree] = {}
+    owners: dict[Path, list[str]] = {}
+    unread: dict[str, None] = {}
+    for task in members.tasks:
+        if task["lane"] in FINISHED:
+            continue
+        pulls = members.pulls_of(task)
+        for repo in sorted({*task["repos"], *(p.repo for p in pulls)}):
+            checkout = root / repo.split("/")[1]
+            if not (checkout / ".git").exists():
+                unread[f"- {repo} の checkout が {root} に無い"] = None
+                continue
+            try:
+                found, _ = read_checkout(repo, checkout, Owned(task, pulls), running)
+            except CheckFailed as err:
+                if (row := f"- {repo} の worktree は読めなかった") not in unread:
+                    problems.add(str(checkout), err)
+                unread[row] = None
+                continue
+            for tree in found:
+                trees[tree.path] = tree
+                owners.setdefault(tree.path, [])
+                if tree.signed:
+                    owners[tree.path].append(task["id"])
+    rows += unread
+    return rows + [describe_tree(tree, owners[path]) for path, tree in trees.items()]
+
+
+def describe_tasks(tasks: list[dict[str, Any]]) -> list[str]:
+    groups: dict[str, list[str]] = {
+        "作業中": [],
+        "今起こせる": [],
+        "`dep` を待っている": [],
+        "`waiting`": [],
+    }
+    for task in tasks:
+        text = f"[[{task['id']}]] {task['title']}"
+        if task["lane"] in FINISHED:
+            continue
+        if task["lane"] == "in-progress":
+            groups["作業中"].append(text)
+        elif task["lane"] == "waiting":
+            groups["`waiting`"].append(text)
+        elif task["blocked_by"]:
+            text += f"（待っている task: {ids(task['blocked_by'])}）"
+            groups["`dep` を待っている"].append(text)
+        else:
+            groups["今起こせる"].append(text)
+    rows = []
+    for name, texts in groups.items():
+        rows.append(f"- {name}{'' if texts else ': 無し'}")
+        rows += [f"  - {text}" for text in texts]
+    return rows
+
+
+def read_pending(epic: str, root: Path, problems: Problems) -> list[str]:
+    env = {**os.environ, "CLAUDE_TELL_PENDING_ROOT": str(root)}
+    try:
+        return run(["claude-tell-pending", epic], env).splitlines()
+    except CheckFailed as err:
+        problems.add("人間に伝えること", err)
+        return [UNREAD]
+
+
+def brief(epic_id: str, board: Path) -> int:
+    problems = Problems(PROG)
+    root = board.parent.parent
+    try:
+        epic = furrow(board, "show", epic_id)
+        members = Members(epic["tasks"], board / "bodies")
+        progress = "{finished}/{total}".format(**epic["progress"])
+        lanes = Counter(task["lane"] for task in members.tasks).most_common()
+        tasks = describe_tasks(members.tasks)
+    except (*UNREADABLE, OSError) as err:
+        problems.add(epic_id, err)
+        return problems.show()
+
+    start: datetime | None = None
+    try:
+        start = session_start()
+    except (*UNREADABLE, OSError) as err:
+        problems.add("the start of this lead", err)
+    pulls = read_pulls(members, problems)
+    merged = [UNREAD]
+    if start and pulls:
+        merged = [
+            f"- {clock(when)} {pull.repo.split('/')[1]}#{pull.number}"
+            f" {ids(members.owners[pull.url])}"
+            for when, pull in pulls[1]
+            if when > start
+        ]
+
+    print("## lead の交代\n")
+    print(f"{datetime.now():%Y-%m-%d %H:%M} の時点（`{PROG}` の出力）。")
+    counts = "、".join(f"`{lane}` {count}" for lane, count in lanes)
+    section("進み", [f"{progress} 本が終わった（{counts}）。"])
+    section("開いている pull request", pulls[0] if pulls else [UNREAD])
+    section("残った worktree", read_trees(members, root, problems))
+    section("残りの task", tasks)
+    since = f"（{clock(start)}）" if start else ""
+    section(f"この lead の始まり{since}の後に merge された pull request", merged)
+    section("人間に伝えること", read_pending(epic_id, root, problems))
+    return problems.show()
+
+
+def epic_id(text: str) -> str:
+    if not re.fullmatch(r"e-[0-9a-z]+", text):
+        raise argparse.ArgumentTypeError(f"{text!r} is not an epic id such as e-yp3p")
+    return text
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        prog=PROG,
+        description=DESCRIPTION,
+        epilog=EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
+    )
+    parser.add_argument("epic", type=epic_id, help="the id of the furrow epic")
+    args = parser.parse_args()
+    return brief(args.epic, board_dir())
+
+
+if __name__ == "__main__":
+    sys.exit(main())
