@@ -671,8 +671,8 @@ in
         jscpd's report: every clone, then duplicated lines and tokens per format.
 
         A clone is a run of 100 or more equal tokens over 5 or more lines, or, marked
-        "similar", two functions whose structure scores 0.8 or more. Test files and
-        very small functions are not compared for structure.
+        "similar", two functions whose structure scores 0.8 or more. Test files, very
+        small functions, shell and Nix are not compared for structure.
 
         It measures; it does not judge. There is no threshold, and the exit status
         is always 0: this command cannot fail a script or a hook. When it took no
