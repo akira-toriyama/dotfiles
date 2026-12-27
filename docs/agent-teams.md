@@ -446,6 +446,15 @@ that the same name gives outside it.
   from such a directory, and a copy of a Markdown file from there to a scratchpad. The header of
   [the hook](../chezmoi/dot_local/bin/executable_claude-shared-body-guard) names the three pull requests and the
   task that got another session's text, and what the hook does not catch.
+- `claude-tmpdir-guard` denies a Bash call that writes over, extracts into or removes something in such a
+  directory, when it is there already and the session has not met it: no earlier call of the session names it, and
+  no earlier result prints its path. The header of
+  [the hook](../chezmoi/dot_local/bin/executable_claude-tmpdir-guard) names the two tasks that destroyed another
+  session's files, and what the hook does not catch.
+- Names in the shared directory collide often. In the transcripts of 2026-12-20 to 2026-12-27, 1,674 Bash calls
+  wrote to a name that an earlier call had written. Replayed with the transcript cut at the call,
+  `claude-tmpdir-guard` refused 723 of them, in 358 sessions. The names it refused most were `edit.py`, `pr.md` and
+  `msg`. In 4 of the 723 the file was the session's own, written after a `cd` into the directory.
 - A body in a heredoc on stdin (`--body-file - <<'EOF'`, `furrow note <id> - <<'EOF'`) needs no file.
 - The scratchpad directory that the system prompt names is the session's own, and its path is the same on both
   sides of the sandbox (measured). Two sessions started with `claude -p` said that their system prompt names

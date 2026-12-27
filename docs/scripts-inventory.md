@@ -26,7 +26,8 @@ Applies to: `executable_git-stale-check` / `executable_zmk-log-capture.sh` /
 `executable_claude-board-shard-guard` / `executable_claude-bash-cwd-guard` /
 `executable_claude-epic-guard` / `executable_claude-pipestatus-guard` /
 `executable_claude-pr-state-guard` / `executable_claude-vncdo-guard` /
-`executable_claude-shared-body-guard` / `executable_claude-wo-delete-guard` /
+`executable_claude-shared-body-guard` / `executable_claude-tmpdir-guard` /
+`executable_claude-wo-delete-guard` /
 `executable_claude-context-note` / `executable_claude-model-note` /
 `executable_claude-prose-lint` / `executable_claude-epic-title` /
 `executable_claude-tell-pending` /
@@ -94,6 +95,7 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 | `executable_claude-pipestatus-guard` | `scripts/test_claude_pipestatus_guard.py` |
 | `executable_claude-pr-state-guard` | `scripts/test_claude_pr_state_guard.py` |
 | `executable_claude-shared-body-guard` | `scripts/test_claude_shared_body_guard.py` |
+| `executable_claude-tmpdir-guard` | `scripts/test_claude_tmpdir_guard.py` |
 | `executable_claude-wo-delete-guard` | `scripts/test_claude_wo_delete_guard.py` |
 | `executable_claude-context-note` | `scripts/test_claude_context_note.py` |
 | `executable_claude-model-note` | `scripts/test_claude_model_note.py` |
@@ -113,8 +115,9 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 
 `executable_claude-task-check`, `executable_claude-team-status`, `executable_furrow-epic-table` and
 `scripts/lint` are Python, not shell scripts. They are listed for completeness.
-`chezmoi/dot_local/lib/claude-hooks/mask.awk` has no row: the tests of `executable_claude-pr-state-guard` and
-`executable_claude-shared-body-guard`, the two hooks that read it, cover it.
+`mask.awk` and `resolve.awk` in `chezmoi/dot_local/lib/claude-hooks/` have no row: the tests of the hooks that
+read them cover them. `executable_claude-pr-state-guard`, `executable_claude-shared-body-guard` and
+`executable_claude-tmpdir-guard` read `mask.awk`, and the last two read `resolve.awk`.
 
 The rest have no tests. This is not a defect list but **a list for setting priorities**; the actual
 criterion for adding one follows the global CLAUDE.md rule that a lint, hook, test or rule is added only to

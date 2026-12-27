@@ -43,6 +43,7 @@ PR_STATE_GUARD = "$HOME/.local/bin/claude-pr-state-guard"
 MODEL_NOTE = "$HOME/.local/bin/claude-model-note"
 TELL_PENDING = "$HOME/.local/bin/claude-tell-pending --session-start"
 SHARED_BODY_GUARD = "$HOME/.local/bin/claude-shared-body-guard"
+TMPDIR_GUARD = "$HOME/.local/bin/claude-tmpdir-guard"
 PROSE_LINT = "$HOME/.local/bin/claude-prose-lint"
 WO_DELETE_GUARD = "$HOME/.local/bin/claude-wo-delete-guard"
 EPIC_TITLE = "$HOME/.local/bin/claude-epic-title"
@@ -306,6 +307,28 @@ class Seeds(unittest.TestCase):
                     "matcher": "Bash",
                     "hooks": [
                         {"type": "command", "command": SHARED_BODY_GUARD, "timeout": 10}
+                    ],
+                }
+            ],
+        )
+
+    def test_it_adds_the_tmpdir_guard_on_bash_with_a_short_timeout(self) -> None:
+        """A deny hook whose silent removal nothing else would reveal. It reads
+        the session's transcripts, which took 2.1 s for the largest one of this
+        Mac, 23 MB (2026-12-27), so 10 s is headroom."""
+        got = json.loads(run("{}").stdout)
+        entries = [
+            e
+            for e in got["hooks"]["PreToolUse"]
+            if any(h.get("command") == TMPDIR_GUARD for h in e.get("hooks", []))
+        ]
+        self.assertEqual(
+            entries,
+            [
+                {
+                    "matcher": "Bash",
+                    "hooks": [
+                        {"type": "command", "command": TMPDIR_GUARD, "timeout": 10}
                     ],
                 }
             ],

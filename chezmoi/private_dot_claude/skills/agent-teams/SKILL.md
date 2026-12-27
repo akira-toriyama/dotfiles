@@ -182,6 +182,12 @@ jq -r '.cachedUsageUtilization | "\((now - .fetchedAtMs / 1000) / 60 | floor) mi
 - `min old` が 15 より大きいか、値が出なければ、`claude -p "/usage" --safe-mode --no-session-persistence </dev/null` を
   サンドボックスの外で 1 回打ち、`Current week` の行を読む。
 
+### 一時ファイルは自分の scratchpad に置く
+
+一時ファイルは、system prompt が示す自分の scratchpad の絶対パスに置く。サンドボックスの案内が勧める `$TMPDIR` は、
+全部のセッションが共有する。そこに先にあった、自分のものと分からないファイルを上書き・展開・削除するコマンドは、hook の
+`claude-tmpdir-guard` が止める。
+
 ### pull request と task の本文を渡す
 
 `gh pr create`・`gh pr edit`・`furrow note`・`furrow edit` の本文は、標準入力（`- <<'EOF'`）か、自分の scratchpad に
