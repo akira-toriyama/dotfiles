@@ -209,6 +209,8 @@ jq -r '.cachedUsageUtilization | "\((now - .fetchedAtMs / 1000) / 60 | floor) mi
 
 ### pull request の CI を待つ
 
+`cifail` は、サンドボックスの外で実行する。
+
 - 10 分で終わらない見込みなら、`cifail wait --pr <番号> --max-block 40m --timeout 40m` を `run_in_background` で動かす。
   `--max-block` が無いと、背景でも 9 分で `pending`（exit 124）になって戻る。待っている間の返答は、CLAUDE.md の 3 節の
   とおりにする。
