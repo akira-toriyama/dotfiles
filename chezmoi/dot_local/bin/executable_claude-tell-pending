@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# claude-tell-pending — Claude Code SessionStart hook: show a lead the rows of
+# `### 人間に伝えること` that have no destination yet, in every open epic of the
+# central board. Run by hand without an argument, it prints the same.
+#
+#   claude-tell-pending --session-start   the hook
+#   claude-tell-pending                   by hand: no check of who asks
+#
+# WHY: a lead collects what the human has to hear in that section of its epic,
+# and tells it in its last report (projects/CLAUDE.md, section 3). A next lead
+# that overlooks the rule would leave the rows there, and nobody would tell the
+# human. The hook finds them without the rule being read (decided by the user,
+# 2026-12-26).
+#
+# A row is an item of the first list below the heading, with its indented
+# lines. The section ends at the next heading, or at the first line after the
+# list that is neither an item nor indented: one body goes on with older text
+# there, without a heading.
+#
+# Which rows count (the forms are the ones on the board on 2026-12-27):
+#   - `- （行き先なし）…`, `- （聞いた、… 答え待ち）…`: a row that opens with a mark
+#     in full-width parentheses is judged by the mark alone, because the text
+#     after it can hold an arrow of its own. The mark names a destination when
+#     it holds `→` or `task なし`.
+#   - any other row has a destination once it holds `→`.
+#   - `- 無し。` says that the section is empty, and is no row.
+# A row that is shown although it was settled costs a glance. A pending row
+# that is left out is the failure this hook is for, so a doubtful form counts
+# as pending.
+#
+# Silent as a hook in a pane teammate (`--agent-id` on the command line of
+# Claude Code, which is this hook's parent), in `claude -p`, in a session that
+# starts outside the akira-toriyama checkouts, and when no row is pending.
+#
+# It reads the files of the local checkout, and neither fetches nor calls
+# furrow: `furrow epic ls` took 7 s on 2026-12-26, and the session waits for
+# the hook. The output names the checkout's last commit, so a stale board
+# shows.
+#
+# The output stays under `most` characters. Claude Code hands over at most
+# 10,000 of a SessionStart hook: of 10,108 characters the session got the first
+# 2,000 and the path of a file, and of 9,998 it got all (measured on 2.1.358,
+# 2026-12-27). The rows of that day took 13,824 at 240 characters each, so every
+# row is cut to the largest width at which all of them fit. If none fits, the
+# output is the number of rows of each epic.
+#
+# Fail-open: no jq / no ps / no board → print nothing, exit 0. An epic whose
+# file jq cannot read is left out.
+#
+# Owned by dotfiles (chezmoi → ~/.local/bin/claude-tell-pending). Wired from
+# ~/.claude/settings.json hooks.SessionStart by modify_settings.json
+# (item 36). Tests: scripts/test_claude_tell_pending.py (unittest, CI).
+set -u
+
+root=${CLAUDE_TELL_PENDING_ROOT:-/Volumes/workspace/github.com/akira-toriyama}
+board=$root/projects/.furrow
+heading='### 人間に伝えること'
+most=9500
+
+command -v jq >/dev/null 2>&1 || exit 0
+
+if [ "${1:-}" = --session-start ]; then
+  cwd=$(jq -r 'select((.agent_id // "") == "") | .cwd | strings' 2>/dev/null) || exit 0
+  case $cwd/ in "$root"/*) ;; *) exit 0 ;; esac
+  parent=$(ps -o args= -p "$PPID" 2>/dev/null) || exit 0
+  case " $parent " in *' --agent-id '* | *' -p '* | *' --print '*) exit 0 ;; esac
+fi
+
+pending=$(
+  grep -lxF -- "$heading" "$board"/bodies/e-*.md 2>/dev/null | while IFS= read -r body; do
+    id=${body##*/}
+    id=${id%.md}
+    jq -c --rawfile body "$body" --arg heading "$heading" '
+      def rows:
+        split("\n") | .[index($heading) + 1:]
+        | reduce .[] as $line ({rows: []};
+            if .ended then .
+            elif $line | test("\\A- ") then .rows += [$line]
+            elif $line | test("\\A#") then .ended = true
+            elif .rows == [] or ($line | test("\\A\\s*\\z")) then .
+            elif $line | test("\\A\\s") then .rows[-1] += ($line | sub("\\A\\s+"; " "))
+            else .ended = true end)
+        | .rows[];
+      def has_destination:
+        [capture("\\A- *(?:伝え済み)?（(?<mark>[^）]*)）").mark] as $mark
+        | if $mark == [] then contains("→") else $mark[0] | test("→|task なし") end;
+      def pending:
+        (test("\\A- *(?:無し|なし)(?:\\z|[。、（ ])") or has_destination) | not;
+      select(.closed == null)
+      | {id, title, rows: [$body | rows | select(pending)]}
+      | select(.rows != [])
+    ' "$board/epics/$id.json" 2>/dev/null
+  done
+)
+[ -n "$pending" ] || exit 0
+
+commit=$(git -C "$root/projects" log -1 --format=%cd --date=format:'%Y-%m-%d %H:%M' 2>/dev/null)
+
+printf '%s\n' "$pending" | jq -rs --arg commit "${commit:-不明}" --argjson most "$most" '
+  def cut($width): if length > $width then .[:$width] + "…" else . end;
+  ( "中央の board の開いている epic に、行き先の無い「人間に伝えること」の行があります"
+  + "（手元の checkout を読んだもの。最後の commit は \($commit)）。\n"
+  + "自分が受け持つ epic の行だけを扱います。最後の報告でまとめて人間に伝え、伝えた行には行き先を"
+  + "「→ task の id」か「→ task なし」の形で書き足します（projects の CLAUDE.md の 3 節）。\n" ) as $intro
+  | first(
+      ( (240, 180, 120, 80, 40) as $width
+        | $intro + "「…」で切れた行の全文は `furrow show <epic>` で読めます。\n\n"
+          + (map("\(.id)  \(.title)\n" + (.rows | map(cut($width)) | join("\n"))) | join("\n\n"))
+        | select(length <= $most) ),
+      ( $intro + "行が多いので、数だけを出します。中身は `furrow show <epic>` で読めます。\n\n"
+        + (map("- \(.id)  \(.title): \(.rows | length) 行") | join("\n")) ) )
+'
+exit 0
