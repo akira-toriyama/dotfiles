@@ -197,8 +197,9 @@ in
   # cask / GUI / カスタム tap は nix-darwin の homebrew モジュール側で管理する。
   home.packages = with pkgs; [
     # === secret / GitHub 基盤（フェーズ2）===
-    # 1Password CLI: chezmoi テンプレ + onepasswordRead で apply 時に秘密注入
-    # 新PC では op signin → ssh 鍵生成 → 1Password に保管 のフローの起点
+    # 1Password CLI (`op`). Two scripts run it: run_after_provision-op-sa-token.sh
+    # fetches the Service Account token once, after an `op signin`, and op-sa then
+    # reads secrets with that token, with nobody at the keyboard.
     _1password-cli
 
     # GitHub CLI: 新PC での auth login（PAT は 1Password 経由で取得）/ repo clone 等の常用
@@ -280,6 +281,19 @@ in
     proseLint.textlint # Japanese sentences, with the preset that .github/textlint.yml names
     # ruff / mypy はここに置かない: lint スイートの外で単独に叩く用途が無く、
     # devShells.lint の供給で足りている（brew にも入っていない）。
+
+    # === the checks of the other repos ===
+    # The scripts/check.sh of furrow, quern and other Go repos skips a tool that is not
+    # on PATH, so a run that is green here can go red in CI. CI takes these three not
+    # from this flake but from the reusable workflows of akira-toriyama/.github, so the
+    # versions differ. One verdict is known to differ: `taplo fmt --check` reads hidden
+    # directories such as .furrow/ here and not in CI (0.10.0 against npm's @taplo/cli
+    # 0.7.0, measured 2026-12-27).
+    # govulncheck fails on a module that needs a newer Go than the one that built
+    # govulncheck. The fix is a newer nixpkgs in flake.lock.
+    govulncheck # known vulnerabilities that Go code reaches
+    zizmor      # security of GitHub Actions workflows
+    taplo       # lint and format of TOML
 
     # === 再現テスト基盤（新 PC install.sh 自動検証）===
     # Tart: Apple Silicon ネイティブの macOS/Linux 仮想化。
