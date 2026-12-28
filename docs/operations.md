@@ -342,7 +342,7 @@ into an issue by `notify-red-main`. That a bare `scripts/lint` does not hit the 
 **Do not run `scripts/lint` outside the devShell.** `ruff` and `mypy` are only in `devShells.lint`, so a run outside it
 stops at the first gate with a `FileNotFoundError` (measured 2026-12-28). The groups that need neither, such as `docs`
 and `shell`, do run, but with the tools of `~/.nix-profile`. Those have the versions of the last switch, so after a
-change of `flake.lock` they can differ from CI's until the next switch. On 2026-12-27 the profile held typos 1.48.0 and
+change of `flake.lock` they can differ from CI's until the next switch. On 2026-12-27 the last switch had typos 1.48.0 and
 shfmt 3.13.1, while `flake.lock` pinned typos 1.53.0 and shfmt 3.15.0.
 The single canonical source for tool versions is `flake.lock`, distributed by `devShells.lint` ([flake.nix](../flake.nix)).
 **Do not confuse a tool that merely happens to be on PATH on the dev machine with a devShell declaration** — `chezmoi`
