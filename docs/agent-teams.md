@@ -340,6 +340,11 @@ lead, and a teammate that has not entered a worktree, can write to every repo th
 | one repo | `cd` to a repo outside it | the `cd` is undone, and the worktree is in the first repo (measured) |
 | one repo, with a second one added by `--add-dir` | `cd` to the second repo | the worktree is in the second repo (measured in a session without a team) |
 
+- A `cd` holds for the next call only when the whole Bash command exits 0. After
+  `cd <repo> && git rev-parse --show-toplevel; false`, which printed `<repo>`, the next call ran in the directory
+  that the shell had been in before. With `true` in the place of `false`, it ran in `<repo>` (measured on 2.1.358,
+  2026-12-28). A teammate that checked the move inside the failing command got its worktree in the wrong repo
+  (2026-12-27).
 - After a `cd` alone, the `CLAUDE.md` of the repo it leads to was not loaded, by the account of the two pane
   teammates (measured). Unverified: whether `EnterWorktree` loads it.
 - `EnterWorktree` with a `path` outside the repo's `.claude/worktrees/` asks the human each time, and no
@@ -402,6 +407,12 @@ work.
 - `ExitWorktree` with `action: "remove"` deletes the worktree and the branch `worktree-<topic>`. A branch made
   with `git switch -c` stays. When the worktree has commits, the call needs `discard_changes: true` (measured).
   That flag also drops uncommitted files, according to the tool's own description.
+- `ExitWorktree` with `action: "remove"` refuses a worktree that the session entered with a `path`, even one that
+  the same session had created with a `name` and left with `action: "keep"`:
+  `This session is not the owner of the worktree`. A teammate meets this when its task changes several repos and
+  it goes back to one of them. After `action: "keep"`, the worktree has no lock, and `git worktree remove <path>`
+  and `git branch -D worktree-<topic>`, run outside the sandbox in the main checkout of that repo, delete the
+  worktree and the branch (measured in a teammate on 2.1.358, 2026-12-28).
 - The lock of a worktree names the process that uses it: `git worktree list --porcelain` prints
   `locked claude session <topic> (pid <pid> start <time>)`. The arguments of a pane teammate's process hold
   `--agent-id <name>@session-<id>`, so the lock leads to the teammate's name (measured on 2.1.358, 2026-12-24).

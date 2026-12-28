@@ -153,8 +153,9 @@ task の進め方は、projects の [CLAUDE.md](https://github.com/akira-toriyam
 1. docs の [Before a teammate calls `EnterWorktree`](https://github.com/akira-toriyama/dotfiles/blob/main/docs/agent-teams.md#before-a-teammate-calls-enterworktree)
    のコマンドで、自分が pane の teammate であることを確かめる。**in-process なら `EnterWorktree` を呼ばず**（lead まで
    worktree に移る）、何も書き換えずに、最後の返答で lead に返す。
-2. 起動した場所が対象の repo でなければ、`cd` で移り、移れたことを `git rev-parse --show-toplevel` で確かめる。元の場所に
-   戻されていたら、1 と同じく lead に返す。
+2. 起動した場所が対象の repo でなければ、`cd` で移る。移れたことは、`cd` とは別の、次の応答の
+   `git rev-parse --show-toplevel` で確かめる。`cd` の入ったコマンドが 0 以外で終わると、そのコマンドの中では移れていても、
+   場所は元に戻る。戻っていたら、`cd` だけをもう一度打つ。それでも戻っていたら、1 と同じく lead に返す。
 3. `git fetch origin` を、サンドボックスの外で実行する。
 4. `EnterWorktree` を呼ぶ。実装役は `name: <topic>`。review 役は、`<topic>` の後に自分の名前の末尾を付ける:
    `name: <topic>-review`。`<topic>` は、pull request の branch `wo/<topic>` から取る
@@ -266,14 +267,18 @@ worktree は、作った teammate が消す。branch は残り、次の review �
 1. `git status` で、未コミットのファイルが無いことを確かめる。残っていると 3 で消える。
 2. `git fetch origin` の後、`git rev-parse HEAD` と `git rev-parse origin/wo/<topic>` が同じことを確かめる。違えば push
    する。
-3. `ExitWorktree` を `action: "remove"`、`discard_changes: true` で呼ぶ。
+3. `ExitWorktree` を `action: "remove"`、`discard_changes: true` で呼ぶ。`keep` で出て `path` で入り直した worktree（1 つの
+   task で複数の repo を直すとき）では、`This session is not the owner` と断られる。そのときは `action: "keep"` で出て、
+   その repo の元の checkout で、`git worktree remove <path>` と `git branch -D worktree-<topic>` を、サンドボックスの外で
+   打つ。
 4. task の本文に、pull request の URL と、次の review 役に渡すことを書く（「結果を返す」）。
 
 ### merge の後に片付ける
 
 1. `git fetch origin` の後、自分の変更が `origin/main` に入ったことを、ファイルの中身で確かめる。
 2. `git status` で、未コミットのファイルが無いことを確かめる。残っていると 3 で消える。
-3. `ExitWorktree` を `action: "remove"`、`discard_changes: true` で呼ぶ。
+3. `ExitWorktree` を `action: "remove"`、`discard_changes: true` で呼ぶ。断られたら、「merge の前に lead に返す」の 3 の
+   とおりに消す。
 4. 残った branch を、サンドボックスの外で消す。手元は `git branch -D wo/<topic>`、GitHub に残っていれば
    `git-wo-delete wo/<topic>`。
 
