@@ -110,8 +110,10 @@ def run(args: list[str], env: dict[str, str] | None = None) -> str:
         raise CheckFailed(f"cannot run {args[0]} ({err.strerror})") from None
     except subprocess.TimeoutExpired:
         raise CheckFailed(f"{args[0]} did not end in {SECONDS} seconds") from None
-    # prq says with 1 and 2 that a pull request cannot merge now.
-    if p.returncode != 0 and not (args[0] == "prq" and p.returncode < 3):
+    # The exit status of prq also grades its verdict: 1 and 2 when the pull request
+    # cannot merge now, 3 when a part could not be read. It prints a verdict or, when
+    # it failed, nothing (its docs/design.md, 4.4).
+    if p.returncode != 0 and not (args[0] == "prq" and p.stdout):
         why = p.stderr.strip() or f"exit {p.returncode}"
         code = ""
         # prq and furrow print an error as JSON. Only prq's has a code.
@@ -192,13 +194,17 @@ class Verdict:
     unread: list[str]
 
 
-def ask_prq(pull: Pull) -> Verdict | None:
+def ask_prq(pull: Pull, problems: Problems) -> Verdict | None:
     """One prq. After a merge that the board does not know, it only sets `merged`."""
     got = json.loads(run(["prq", f"{pull.repo}#{pull.number}"]))
     state, pull.head = got["state"], got["head"]
     if state == "MERGED":
         pull.merged = True
         return None
+    unread = got.get("degraded", [])
+    if unread:
+        why = CheckFailed(f"prq could not read: {', '.join(unread)}")
+        problems.add(pull.url, why)
     red = [*got.get("blockers", []), *got.get("non_blocking", [])]
     review = None
     if any(GATE in line and "FAILING" in line for line in red):
@@ -210,7 +216,7 @@ def ask_prq(pull: Pull) -> Verdict | None:
         review,
         [line for line in red if GATE not in line],
         got.get("pending", []),
-        got.get("degraded", []),
+        unread,
     )
 
 

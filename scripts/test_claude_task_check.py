@@ -35,10 +35,12 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "chezmoi" / "dot_local" / "bin" / "executable_claude-task-check"
 
 # Each stub logs its arguments, and fails when its file with the answer is missing.
+# `<name>-status` is the exit status that comes with an answer.
 STUB = """#!/bin/sh
 echo "$*" >>"$STUB/calls-{name}"
 [ -e "$STUB/{file}" ] || {{ cat "$STUB/error" >&2; exit "$(cat "$STUB/status")"; }}
 cat "$STUB/{file}"
+[ ! -e "$STUB/{name}-status" ] || exit "$(cat "$STUB/{name}-status")"
 """
 ERROR = '{"error":{"code":"network","message":"no route to the host"}}'
 
@@ -574,6 +576,25 @@ class Unreadable(Fixture):
         self.assertEqual(rows["body"][1:], ["2-3  結果", "  text"])
         self.assertEqual(rows["next"], ["none"])
         self.assertIn(f"{PULL}: prq failed: no route to the host\n", p.stderr)
+
+    def test_prq_could_not_read_a_part_of_its_verdict(self) -> None:
+        self.task(OPENED)
+        # prq exits with 3 unless something that it did read blocks the merge.
+        for status, state in ((3, "UNSTABLE"), (1, "BLOCKED")):
+            with self.subTest(state=state):
+                self.prq(state=state, degraded=["required", "threads"])
+                self.write("prq-status", str(status))
+                p = self.run_tool()
+                self.assertEqual(
+                    self.rows(p, 1)["pr"],
+                    [
+                        f"{PULL}  {state}  head aaaaaaa",
+                        "  prq could not read: required",
+                        "  prq could not read: threads",
+                    ],
+                )
+                why = "prq could not read: required, threads"
+                self.assertEqual(p.stderr, f"claude-task-check: {PULL}: {why}\n")
 
     def test_the_advice_fits_the_cause(self) -> None:
         login = "gh has no login that GitHub accepts: run `gh auth login`,"

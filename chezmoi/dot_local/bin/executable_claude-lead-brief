@@ -172,7 +172,7 @@ def read_pulls(
 def read_open(pull: Pull, tasks: str, problems: Problems) -> list[str]:
     row = f"- {tasks} {pull.url}"
     try:
-        got = ask_prq(pull)
+        got = ask_prq(pull, problems)
     except UNREADABLE as err:
         problems.add(pull.url, err)
         return [f"{row}: 読めなかった"]
