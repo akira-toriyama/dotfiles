@@ -22,6 +22,8 @@
 #   - The task goes into a repo that an open task of the epic is in already.
 #     furrow v12 derives the repos of an epic from its open tasks, so any other
 #     repo would take a place among that repo's active epics.
+#     A tie goes against projects: the handover would hold its place alone once the
+#     epic's task there is done.
 #   - Closing the lead's pane ends its teammates and their tmux server
 #     (docs/agent-teams.md, "How a team ends"), so none may be left. A tmux error
 #     that does not mean "no server" refuses: it leaves their number unknown.
@@ -183,7 +185,7 @@ fi
 if [ -z "$task" ]; then
   repo=$(jq -r "[$unfinished"' | .repos[]] as $held
     | if $held == [] then .repos else $held end
-    | group_by(.) | max_by(length)[0] // ""' <<<"$members")
+    | group_by(.) | max_by([length, .[0] != "akira-toriyama/projects"])[0] // ""' <<<"$members")
   task=$(furrow add "$epic の lead の引き継ぎ（$(date '+%Y-%m-%d %H:%M')）" -e "$epic" -r "$repo" \
     -l lead-handover --lane ready --body-file "$file" --json | jq -er .id) ||
     die 'furrow did not add the handover task.'

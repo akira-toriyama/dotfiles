@@ -380,6 +380,11 @@ class Handover(Fixture):
         self.assertEqual(self.hand_over("--no-start").returncode, 0)
         self.assertEqual(self.handovers()[0]["repos"], [DOTFILES])
 
+    def test_on_a_tie_the_repo_is_not_projects(self) -> None:
+        self.task("t-aaaa", "ready", DOTFILES, PROJECTS)
+        self.assertEqual(self.hand_over("--no-start").returncode, 0)
+        self.assertEqual(self.handovers()[0]["repos"], [DOTFILES])
+
     def test_without_an_open_task_the_repo_is_the_epics(self) -> None:
         self.task("t-aaaa", "done", DOTFILES)
         self.epic(PROJECTS)
