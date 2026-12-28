@@ -269,16 +269,16 @@ worktree は、作った teammate が消す。branch は残り、次の review �
    する。
 3. `ExitWorktree` を `action: "remove"`、`discard_changes: true` で呼ぶ。`keep` で出て `path` で入り直した worktree（1 つの
    task で複数の repo を直すとき）では、`This session is not the owner` と断られる。そのときは `action: "keep"` で出て、
-   その repo の元の checkout で、`git worktree remove <path>` と `git branch -D worktree-<topic>` を、サンドボックスの外で
-   打つ。
+   その repo の元の checkout で、`git worktree remove <path>` と `git branch -D worktree-<name>` を、サンドボックスの外で
+   打つ。`<name>` は、`EnterWorktree` に渡した `name`。
 4. task の本文に、pull request の URL と、次の review 役に渡すことを書く（「結果を返す」）。
 
 ### merge の後に片付ける
 
 1. `git fetch origin` の後、自分の変更が `origin/main` に入ったことを、ファイルの中身で確かめる。
 2. `git status` で、未コミットのファイルが無いことを確かめる。残っていると 3 で消える。
-3. `ExitWorktree` を `action: "remove"`、`discard_changes: true` で呼ぶ。断られたら、「merge の前に lead に返す」の 3 の
-   とおりに消す。
+3. `ExitWorktree` を `action: "remove"`、`discard_changes: true` で呼ぶ。`This session is not the owner` と断られたら、
+   「merge の前に lead に返す」の 3 のとおりに消す。
 4. 残った branch を、サンドボックスの外で消す。手元は `git branch -D wo/<topic>`、GitHub に残っていれば
    `git-wo-delete wo/<topic>`。
 
