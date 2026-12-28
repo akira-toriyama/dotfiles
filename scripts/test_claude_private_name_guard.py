@@ -257,6 +257,7 @@ class PrivateNameGuardTest(unittest.TestCase):
         self.git("restore", "README.md")
         (self.repo / "new file.md").write_text(f"one\n{NAME}\n")
         self.assertEqual(self.places(push), ["new file.md:2（まだ commit していない）"])
+        self.assertIn("push だけを別の呼び出しに", self.call(push).stderr)
 
     def test_deny_the_text_that_the_call_writes_and_commits(self) -> None:
         # The form of the call that wrote two of the names of .github#381.

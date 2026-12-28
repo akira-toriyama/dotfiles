@@ -62,8 +62,8 @@
 #     after a form that mask.awk misreads. Its header lists them.
 #   - a merge commit, the content of a binary file, and a name that is split over
 #     two lines.
-# Known false positive: the text of a call that commits and pushes, when it
-# names a private repo for another reason (`cd …/<private> && …`). The push
+# Known false positive: in a call that commits and pushes, a name in a file that
+# it does not commit, or in its text for another reason (`cd …/<private>`). The push
 # passes as a call of its own.
 #
 # Owned by dotfiles (chezmoi → ~/.local/bin/claude-private-name-guard); wired
@@ -370,8 +370,8 @@ if [ -n "$report" ]; then
       echo "その commit は、まだ push していないので書き直せます。最後の commit は \`git commit --amend\`、前の commit は \`git commit --fixup=<hash>\` の後に \`git rebase --autosquash <hash>^\` で直します。新しい commit で消しても、前の commit に名前が残ります。"
       ;;
     esac
-    case $report in *このコマンドの*)
-      echo "「このコマンドの … 行目」の名前が公開する中身ではないとき（path など）は、push だけを別の呼び出しにすれば通ります。"
+    case $report in *このコマンドの* | *まだ\ commit*)
+      echo "「このコマンドの … 行目」か「まだ commit していない」の名前が公開する中身ではないとき（path や、commit しないファイルなど）は、push だけを別の呼び出しにすれば通ります。"
       ;;
     esac
     echo "repo の名前ではなく、普通の単語として使っているときだけ、コマンドの文字列に CLAUDE_ALLOW_PRIVATE_NAME=1 を入れて実行し直してください。"
