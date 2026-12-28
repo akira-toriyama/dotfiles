@@ -429,7 +429,7 @@ The pane shows:
         self.assertEqual(self.states(self.run_tool()), ["asks-pane"])
 
     def test_a_question_between_two_rules(self) -> None:
-        for text in ("Which one?\n❯ 1. This one", "❯ 1. This\n  2. That"):
+        for text in ("Which one?\n❯ 1. This one", "❯ 1. This\n  2. That", "❯ "):
             with self.subTest(text):
                 self.one("t-aaaa-impl", f"{TOP}\n{RULE}\n{text}\n{RULE}\n  esc\n")
                 self.assertEqual(self.states(self.run_tool()), ["asks-pane"])
