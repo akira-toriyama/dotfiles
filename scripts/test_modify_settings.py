@@ -51,6 +51,7 @@ PRIVATE_NAME_GUARD = "$HOME/.local/bin/claude-private-name-guard"
 OFF_LIMITS_GUARD = "$HOME/.local/bin/claude-off-limits-guard"
 EPIC_TITLE = "$HOME/.local/bin/claude-epic-title"
 WO_DELETE_ALLOW = "Bash(git-wo-delete:*)"
+PR_MERGE_ALLOW = "Bash(gh pr merge:*)"
 FURROW_STATE_DIR = "~/.local/state/furrow"
 REF_DELETE_ASKS = [
     "Bash(git *push * --delete *)",
@@ -444,6 +445,19 @@ class Seeds(unittest.TestCase):
         allow = json.loads(run("{}").stdout)["permissions"]["allow"]
         self.assertIn(WO_DELETE_ALLOW, allow)
         self.assertEqual([entry for entry in allow if "push" in entry], [])
+
+    def test_a_pull_request_merge_is_allowed_once(self) -> None:
+        """Without the rule, the auto mode classifier stopped a merge. Some live
+        files got it by hand before it was seeded, so the seed must not add a
+        second one there, nor move the first."""
+        seeded = json.loads(run("{}").stdout)["permissions"]["allow"]
+        self.assertEqual(seeded.count(PR_MERGE_ALLOW), 1)
+
+        by_hand = ["Bash(rg:*)", PR_MERGE_ALLOW, "Bash(ls:*)"]
+        given = json.dumps({"permissions": {"allow": by_hand}})
+        got = json.loads(run(given).stdout)["permissions"]["allow"]
+        self.assertEqual(got[: len(by_hand)], by_hand)
+        self.assertEqual(got.count(PR_MERGE_ALLOW), 1)
 
     def test_every_git_push_deletion_spelling_asks(self) -> None:
         """The colon rule ends in `:**`: written `:*` it is read as the old
