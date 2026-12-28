@@ -78,7 +78,36 @@ SSH 経由の合成キーの CGEvent は、VM の中のアプリに**届かな�
 - サーバは、実質的に 1 クライアント専用: hang したクライアントが居座ると、後続がすべて
   詰まる。詰まったら、`pkill -f "vncdo -s"` してから撮り直す。
 - capture は frame buffer から直接撮るので、TCC は要らない。ホイールは、SSH 経由の `peekaboo scroll`
-  でもよい。座標系は、VM の frame buffer の実寸（Retina 2x）。
+  でもよい。
+
+### VNC の座標
+
+2026-12-28 に、tart 2.42.0 と、capsule の base の clone（macOS 27.3 と 26.5）で測った。
+
+- **VNC の座標は、VNC サーバが持つ画面の中の位置。** 決まった倍率は無いので、x と y を別々に計算する:
+
+  `VNC の座標 = guest の point の座標 × サーバの画面の大きさ ÷ guest の画面の大きさ（point）`
+
+- **サーバの画面の大きさは、`capture` が撮った PNG の大きさ。** ふだんは guest の画面の pixel と同じになる。1024x768
+  point の guest では、1x（`tart set --display 1024x768px`）なら point がそのまま VNC の座標で、2x（host が 2x のときの
+  `--display 1024x768`）なら 2 倍する。
+- **macOS 27 の guest では、VM を起動した後の最初の接続で、サーバの画面が 1280x720 になる**（7 回の起動で 7 回。guest の
+  画面が 1024x768 でも 1920x1080 でも同じ）。その接続の move と click は、ずれた場所に届く。起動したら、座標を使う前に
+  `capture` だけの呼び出しをし、PNG が guest の画面の pixel と同じ大きさになるまで繰り返す。2 回目の接続でも
+  1280x720 だったことが 1 回ある。
+- **`capture` で始めた呼び出しに、move と click を続けない。** 27 では、10 回のうち 9 回、どちらも guest に届かなかった。
+  `move` で始めて、途中に `capture` を挟む形は届いた。
+- **27 の `capture` の絵から、押す場所を読まない。** 画面の上半分が 2 倍の大きさで写り、色も違う。正しいのは PNG の大きさ
+  だけ。押す場所は、`capsule-ax-dump` が出す point から計算する。画面を見るときは、guest の中で `screencapture -x` を使う。
+- 狙った場所に届いたかは、move の後に、guest の中で cursor の位置を読んで確かめる。画面の大きさ（point）と倍率も出る:
+
+  ```sh
+  ssh … osascript -l JavaScript - <<'EOF'
+  ObjC.import("AppKit")
+  const s = $.NSScreen.mainScreen, f = s.frame.size, p = $.NSEvent.mouseLocation;
+  `${f.width}x${f.height} pt, scale ${s.backingScaleFactor}, cursor ${Math.round(p.x)} ${Math.round(f.height - p.y)}`
+  EOF
+  ```
 
 ## 前提（TCC）
 
