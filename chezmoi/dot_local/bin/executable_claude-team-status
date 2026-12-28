@@ -20,7 +20,11 @@ docs/agent-teams.md, "What tells that a teammate waits"):
     name; the box about the lead's approval starts in column 0. Text that a
     teammate only shows is indented, so a page that quotes a prompt is no
     prompt. The last column of the border does not count: a stray character can
-    stand there until the pane changes its size.
+    stand there until the pane changes its size. The name can be damaged too: just
+    after a start, `8;38;5;16m`, the end of a colour sequence, once stood as text
+    in front of it and pushed the rest of the name into the row below
+    (2.1.358, 2026-12-28; what causes it is unverified). `has_box` therefore also
+    knows the box by its three rows.
   - the usage: `cachedUsageUtilization` in ~/.claude.json, which Claude Code
     writes for itself and documents nowhere. When it is older than 10 minutes,
     `claude -p /usage` renews it, in 6 seconds (2.1.358, 2026-12-25). --safe-mode
@@ -103,6 +107,7 @@ QUIET = ("working", "idle", "starting")
 CALLS = ("asks-lead", "asks-pane", "dead")
 
 RULE = re.compile(r"─{10,}$")
+DAMAGED_BORDER = re.compile(r"─{10,}")
 LEAD_BOX = re.compile(r"│ \S Waiting for team lead approval")
 # A lower pane can lack the lines that tell the states apart.
 MIN_ROWS = 8
@@ -258,6 +263,21 @@ def screen(socket: str, pane: str) -> list[str]:
     return [line.rstrip() for line in tmux.stdout.splitlines() if line.strip()]
 
 
+def has_box(name: str, lines: list[str]) -> bool:
+    """Whether the input box is there, which a question would have replaced."""
+    # Any character, or none, in the last column.
+    border = re.compile(rf"─+ @{re.escape(name)}(?: .)?$")
+    if any(border.match(line) for line in lines):
+        return True
+    # A damaged upper border, the prompt, and the last rule of the screen. A question
+    # has its text below its last rule, or between its rules.
+    rules = [i for i, line in enumerate(lines) if RULE.match(line)]
+    if not rules or rules[-1] < 2:
+        return False
+    upper, prompt = lines[rules[-1] - 2 : rules[-1]]
+    return bool(DAMAGED_BORDER.match(upper)) and prompt.startswith("❯")
+
+
 def judge(
     name: str, active: bool, rows: int, lines: list[str]
 ) -> tuple[str, tuple[str, ...]]:
@@ -270,9 +290,7 @@ def judge(
         return "starting", ()
     if rows < MIN_ROWS:
         return "too-short", ()
-    # Any character, or none, in the last column.
-    border = re.compile(rf"─+ @{re.escape(name)}(?: .)?$")
-    if any(border.match(line) for line in lines):
+    if has_box(name, lines):
         return ("working" if active else "idle"), ()
     rules = [i for i, line in enumerate(lines) if RULE.match(line)]
     return "asks-pane", tuple(lines[rules[-1] + 1 :] if rules else lines)

@@ -4,7 +4,7 @@ What is pinned:
   1. one line per teammate, in the order of the config: working, idle, a
      question on the lead's screen, a question in the pane, a dead process
   2. a prompt that a teammate only quotes is no prompt, and an input box whose
-     last column is damaged is no question
+     upper border is damaged is no question
   3. the exit status: 0 quiet, 1 unreadable, 2 usage, 3 the human is needed
   4. an unreadable team is never "no teammates": a config that is missing or of
      another shape, a pane that the config does not name, a tmux or ps that
@@ -19,7 +19,8 @@ What is pinned:
      about the team as it is, and ends `--wait` after three times
 
 ps, tmux, furrow and claude are stubs first on PATH. The screens are what Claude Code
-2.1.357 drew on 2026-12-24, with shorter rules.
+2.1.357 drew on 2026-12-24, with shorter rules. The damaged name is from 2.1.358,
+2026-12-28.
 """
 
 from __future__ import annotations
@@ -140,6 +141,18 @@ TRUST = f"""{TOP}
 
  enter to confirm · esc to cancel
 """
+
+
+def wrapped(screen: str, name: str) -> str:
+    """`screen` with the end of a colour sequence as text in the border.
+
+    It pushes as many characters into the row of the prompt, where the prompt
+    hides the first two.
+    """
+    label = f" @{name} ─"
+    border = RULE[: -len(label)] + "8;38;5;16m" + label
+    rest = "❯ " + border[len(RULE) + 2 :]
+    return screen.replace(box(name)[: len(RULE) + 3], f"{border[: len(RULE)]}\n{rest}")
 
 
 def indented(text: str) -> str:
@@ -399,6 +412,27 @@ The pane shows:
                     self.one(name, damaged, active)
                     p = self.run_tool()
                     self.assertEqual((p.returncode, self.states(p)), (0, [state]))
+
+    def test_a_name_that_wraps_into_the_prompt_is_no_question(self) -> None:
+        name = "t-dmc0-review"
+        for active, state in ((True, "working"), (False, "idle")):
+            with self.subTest(state):
+                screen = wrapped(working(name) if active else idle(name), name)
+                self.assertIn("─8;38;5;16m @t-dmc\n❯ review ─\n───", screen)
+                self.one(name, screen, active)
+                p = self.run_tool()
+                self.assertEqual((p.returncode, self.states(p)), (0, [state]))
+
+    def test_a_question_below_what_is_left_of_a_damaged_box(self) -> None:
+        name = "t-dmc0-review"
+        self.one(name, wrapped(working(name), name) + TRUST)
+        self.assertEqual(self.states(self.run_tool()), ["asks-pane"])
+
+    def test_a_question_between_two_rules(self) -> None:
+        for text in ("Which one?\n❯ 1. This one", "❯ 1. This\n  2. That"):
+            with self.subTest(text):
+                self.one("t-aaaa-impl", f"{TOP}\n{RULE}\n{text}\n{RULE}\n  esc\n")
+                self.assertEqual(self.states(self.run_tool()), ["asks-pane"])
 
     def test_an_idle_teammate_can_have_a_question_in_its_pane(self) -> None:
         self.one("t-aaaa-impl", TRUST, active=False)
