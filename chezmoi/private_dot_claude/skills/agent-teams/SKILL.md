@@ -242,7 +242,8 @@ scratchpad に向けている。`/tmp` と `/tmp/claude-501` の直下は全部�
 3. `gh pr diff <番号>` と、変わったファイルを読む。task の本文の done の条件と照らして review する。
 4. `prq` の `annotations` が示すコマンドで、review の印を付ける。直すところがあれば、印を付けた後に commit して push
    する。
-5. 次の節に進み、CI を待つ。
+5. 次の節に進み、CI を待つ。commit を足さずに印だけを付けたときは、`cifail wait` の前に `sleep 15` を挟む。すぐに打つと、
+   印で始まる run がまだ一覧に無く、古い `review-gate` の失敗を読んで exit 1 で終わる。
 
 ### pull request の CI を待つ
 

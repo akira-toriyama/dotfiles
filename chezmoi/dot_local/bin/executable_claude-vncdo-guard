@@ -37,6 +37,7 @@
 #
 # Owned by dotfiles (chezmoi → ~/.local/bin/claude-vncdo-guard); wired from
 # the Claude PreToolUse hook in modify_settings.json.
+set -u
 
 [ "${CLAUDE_ALLOW_RAW_VNCDO:-}" = "1" ] && exit 0
 command -v jq >/dev/null 2>&1 || exit 0

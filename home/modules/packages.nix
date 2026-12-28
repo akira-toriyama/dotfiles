@@ -241,8 +241,9 @@ in
     # ~/.claude/skills/condition-wait/SKILL.md（落とし穴もそこに記載）。
     wait4x
     # timeout: runs one command with a time limit, and exits 124 when the limit
-    # ends it. macOS ships none. Not coreutils as a whole: its ls, date and stat
-    # would come before the BSD ones on PATH, and scripts written for BSD break.
+    # ends it. It is here for a Mac on macOS 26: 26.5 ships none, while 27.3.1 has a
+    # BSD one in /usr/bin (measured 2026-12-28). Not coreutils as a whole: its ls, date
+    # and stat would come before the BSD ones on PATH, and scripts written for BSD break.
     (linkFarm "timeout" { "bin/timeout" = "${coreutils}/bin/timeout"; })
 
     # === screen recordings ===
@@ -262,11 +263,10 @@ in
     typst
 
     # === lint 基盤（scripts/lint が呼ぶツール群）===
-    # scripts/lint の各ゲートが起動する実体。CI は devShells.lint（flake.lock 固定）から
-    # 供給するので、ここは **開発機で素の `scripts/lint` を叩ける** ための供給源。
-    # 同じ flake.lock 由来なので CI とローカルでバージョンが一致する。
-    # 4 本（shfmt / typos / lychee / gitleaks）はいずれも nixpkgs にある汎用 CLI
-    # ＝ 判断フローでは home.packages 側。
+    # For use by name, outside the devShell. `scripts/lint` goes through
+    # `nix develop .#lint`: ruff and mypy are only there, so a bare run stops at the
+    # first gate. These come from the same flake.lock, but at the versions of the last
+    # switch, which can differ from CI's until the next one.
     shellcheck # shell の lint。system/modules/scripts/*.sh 等の自己検証にも使う
     shfmt      # shell の formatter（scripts/lint の shfmt ゲート）
     actionlint # GitHub Actions workflow の静的チェック。push 前にローカルで拾う

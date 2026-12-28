@@ -527,6 +527,14 @@ teammate on 2.1.358, 2026-12-27:
   command ran for 6 more minutes, and its end started the teammate's next turn at once. Unverified: the same with a
   `timeout` of 10 minutes.
 
+A `cifail wait` right after a label reads the `review-gate` run from before the label, because GitHub lists the run
+that the label starts only seconds later (`cifail wait --help`). Measured on 2026-12-28 with a label other than
+`reviewed`, on a pull request whose runs had all finished:
+
+- The new run was listed 5.3 to 7.6 seconds after `gh pr edit` returned, in 8 of 8 tries.
+- A `cifail wait` started at once judged by the old run (one try). With `sleep 15` between the two, it judged by the
+  new run, in 4 of 4 tries.
+
 ## What reaches the lead
 
 When a teammate finishes its turn, the lead gets an idle notification that holds the teammate's whole last
