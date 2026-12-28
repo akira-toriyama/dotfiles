@@ -127,7 +127,10 @@ END {
   while (match(rest, /(^|[ \t\n;&|("\047])([A-Za-z_][A-Za-z0-9_]*[+]?=|for[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]+in[ \t])/)) {
     name = substr(rest, RSTART, RLENGTH)
     rest = substr(rest, RSTART + RLENGTH)
-    if ((w = found(upto(rest, name ~ /=$/ ? " \t\n;&|" : "\n;&|"))) == "") continue
+    value = upto(rest, name ~ /=$/ ? " \t\n;&|" : "\n;&|")
+    # What a shell is handed is not masked, so a blank does not end a quoted value.
+    if (rest ~ /^["\047]/) value = value " " upto(substr(rest, 2), substr(rest, 1, 1))
+    if ((w = found(value)) == "") continue
     sub(/^[^A-Za-z_]/, "", name)
     sub(/^for[ \t]+/, "", name)
     sub(/[^A-Za-z0-9_].*/, "", name)
@@ -138,7 +141,7 @@ END {
   rest = text
   while (match(rest, /(^|[ \t\n;&|(`"\047])([^ \t\n;&|(`=]*\/)?(curl|wget|gh|python[0-9.]*|node|deno|bun|ruby|perl)[ \t]/)) {
     client = substr(rest, RSTART, RLENGTH)
-    piped = substr(rest, 1, RSTART)
+    piped = piped substr(rest, 1, RSTART + RLENGTH - 1)
     sub(/.*[;&(\n]/, "", piped)
     rest = substr(rest, RSTART + RLENGTH)
     sent = piped " " upto(rest, "\n;&|")

