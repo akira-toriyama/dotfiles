@@ -54,6 +54,12 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
 - Agent が次のどちらかで失敗したら、同じ指示で起こし直す。
   - `Lock file is already being held`: 1 つの応答で 10 人以上を起こすと、一部がこれで失敗する。
   - `respawn pane failed: fork failed: Device not configured`: 原因は不明。2 回続けて失敗し、3 回目で起きたことがある。
+    続けて失敗したら、次のコマンドをサンドボックスの外で `run_in_background` で動かし、終わる前（50 秒以内）に起こし直す。
+    このコマンドは、空いている端末を 1 つ開いたままにする。
+
+    ```sh
+    python3 -c 'import os,time; m,s=os.openpty(); print(os.ttyname(s),flush=True); time.sleep(50)'
+    ```
 
 ## lead: 画面に出ない teammate の様子を見る
 
