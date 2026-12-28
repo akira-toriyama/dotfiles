@@ -52,6 +52,7 @@
 #
 # Owned by dotfiles (chezmoi → ~/.local/bin/claude-pr-state-guard); wired from
 # the Claude PreToolUse hook in modify_settings.json.
+set -u
 
 command -v jq >/dev/null 2>&1 || exit 0
 command -v prq >/dev/null 2>&1 || exit 0
