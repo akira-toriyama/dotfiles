@@ -20,13 +20,13 @@
 #                              --wait 600 covers a KVM switch that hides the
 #                              dongle for a while (longer: exit 1, the day is
 #                              skipped, the keys keep yesterday's colours)
-#   4 `canon-dongle effect --daily`  picks the press effect of the day, one
-#                              of canon's eight in turn by the date, in the
-#                              palette's colours (dongle.py's DAILY_EFFECTS:
-#                              a new effect joins the round in canon, nothing
-#                              changes here); the same --wait, though the
-#                              dongle just answered (exit 1: the keys keep
-#                              yesterday's effect with today's colours)
+#   4 `canon-dongle effect --daily`  picks the press effect of the day from
+#                              canon's DAILY_EFFECTS in turn by the date, in
+#                              the palette's colours (a new effect joins the
+#                              round in canon, nothing changes here); the
+#                              same --wait, though the dongle just answered
+#                              (exit 1: the keys keep yesterday's effect with
+#                              today's colours)
 # The exit status is the failed stage's. launchd appends everything to
 # ~/Library/Logs/sprite-sender.log (sprite-sender.nix), where the dongle's
 # `palette ok` and `effect ok` lines are the day's evidence; the colours stay
