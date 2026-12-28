@@ -142,10 +142,10 @@
         modules = [ ./home/modules ];
       };
 
-      # `nix develop .#lint --command scripts/lint` が食う shell。CI の lint job も同じ経路。
-      # ここに宣言したものだけが PATH に載るので、開発機の brew 版（PATH は
-      # /opt/homebrew/bin が nix profile より前）が混ざらない —— 検査ツールを
-      # home.packages に足さずに済むのはこの隔離のおかげ。
+      # The shell for `nix develop .#lint --command scripts/lint`. The lint job of CI
+      # enters it the same way. `nix develop` puts these packages ahead of the caller's
+      # PATH, so a tool declared here runs at the version that flake.lock pins, whatever
+      # version the machine has installed.
       # python313 を明示するのは、mypy の伝播依存で漏れてくる python が 3.14 で、
       # 「既定は Python 3.13」の方針と食い違うため（暗黙 leak に乗らない）。
       devShells = forLintSystems (pkgs: let

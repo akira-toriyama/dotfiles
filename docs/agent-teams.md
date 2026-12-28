@@ -462,9 +462,9 @@ of the hook names the two tasks that destroyed another session's files there.
 - The value holds in a lead, in its pane teammate, which has a scratchpad of its own, and after `/compact`. A
   value set the same way also held after `cd`, after `EnterWorktree`, in a subagent and after `--resume`. All were
   measured inside the sandbox, on 2.1.358 (2026-12-27), with the hook in a file passed with `--settings`.
-- Unverified: a call outside the sandbox. The docs say that
-  [each Bash command](https://code.claude.com/docs/en/hooks#persist-environment-variables) runs the lines that the
-  hook wrote, and name no exception for one outside it.
+- A call outside the sandbox has the same value. In a pane teammate started with the hook in the live settings,
+  `$TMPDIR` was the teammate's own scratchpad on both sides, and `GOCACHE` was set inside and empty outside (measured
+  on 2.1.358, 2026-12-28).
 - Two things still use the shared directory: a call that names it by its path, and a session started with
   `claude -p`. The latter has no scratchpad: its SessionStart input holds no `scratchpad_dir` (measured on 2.1.358).
 - The hook also sets `GOCACHE` inside the sandbox, to `/tmp/claude-501/gocache`, one cache for all sessions. The
