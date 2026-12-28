@@ -317,7 +317,7 @@ From [the section of CLAUDE.md on secret handling](../CLAUDE.md#secret-の扱い
 | `darwin-rebuild build (macOS)` | A real build (cask downloads included; non-destructive) | macos-latest |
 | `darwin-rebuild switch smoke (macOS)` | A real switch + PATH/cask verification + `chezmoi apply` (side effects are fine on an ephemeral runner) | macos-latest |
 | `ci-gate` | Needs all of the above. **The only required check in branch protection** | ubuntu-latest |
-| `notify red main` | Aggregates non-PR reds into a fixed-title issue (does not run on PRs) | ubuntu-latest |
+| `notify red main` | Opens an issue `CI red on main: <job id>` for each job that fails on `main`, and closes it when that job is green there (does not run on PRs or for another branch) | ubuntu-latest |
 
 The separate chord-specific workflows:
 
@@ -336,8 +336,8 @@ nix develop .#lint --command scripts/lint external   # link checking of external
 
 **`external` is opt-in**. A gate that hits the network fails on someone else's 5xx / rate limit,
 so do not mix it into the PR verdict (it is not in `ci-gate`'s needs). What runs it is the
-`docs link check (external URLs)` job, on nightly and `workflow_dispatch`, and reds are aggregated
-into an issue by `notify-red-main`. That a bare `scripts/lint` does not hit the network is pinned by `test_lint.py`.
+`docs link check (external URLs)` job, on nightly and `workflow_dispatch`, and `notify-red-main` opens
+an issue for a red on `main`. That a bare `scripts/lint` does not hit the network is pinned by `test_lint.py`.
 
 **Do not run `scripts/lint` outside the devShell.** `ruff` and `mypy` are only in `devShells.lint`, so a run outside it
 stops at the first gate with a `FileNotFoundError` (measured 2026-12-28). The groups that need neither, such as `docs`

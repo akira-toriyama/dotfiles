@@ -62,7 +62,7 @@ def issue(
     number: int = 7,
     *comments: tuple[str, str],
     body: str | None = None,
-    title: str = "CI red on main",
+    title: str = "CI red on main: lint",
     repo: str = "akira-toriyama/dotfiles",
     age: timedelta = timedelta(hours=3, minutes=30),
 ) -> dict[str, Any]:
@@ -160,7 +160,7 @@ class OpenIssue(Hook):
     def test_it_names_the_issue_its_age_the_run_and_the_next_command(self) -> None:
         self.assertEqual(
             self.items(self.run_hook(answer(issue()))),
-            "- akira-toriyama/dotfiles: CI red on main（開いてから 3 時間）\n"
+            "- akira-toriyama/dotfiles: CI red on main: lint（開いてから 3 時間）\n"
             "  issue: https://github.com/akira-toriyama/dotfiles/issues/7\n"
             f"  最後に落ちた run: {run_url(100)}\n"
             "  次に打つコマンド: `cifail -R akira-toriyama/dotfiles --run 100`",
@@ -176,7 +176,7 @@ class OpenIssue(Hook):
                 )
             )
         )
-        self.assertIn("- akira-toriyama/dotfiles: CI red on main", got)
+        self.assertIn("- akira-toriyama/dotfiles: CI red on main: lint", got)
         self.assertIn(f"\n- {tap}: formula red on main: glance", got)
         self.assertIn(f"`cifail -R {tap} --run 100`", got)
 

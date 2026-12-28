@@ -456,30 +456,33 @@ jobs:
 
   # ── Make a red main visible (t-j09q) ─────────────────────────────────────────
   # No pull request shows the failure of a schedule or push run, and 13 nights of them
-  # went unseen (2026-07-06 to 18). A red run opens an issue with a fixed title, or
-  # comments on the open one. The issue notifies nobody: the owner ignores the
+  # went unseen (2026-07-06 to 18). A red job opens the issue `CI red on main: <job id>`,
+  # or comments on the open one. The issue notifies nobody: the owner ignores the
   # notifications of this repo. Its reader is the SessionStart hook claude-red-main-note
   # (chezmoi/dot_local/bin/), which finds it by its author and by "red on main" in the
   # title, and reads the run from the text `run failed: <URL>`.
   #
-  # A green run closes the issue: #223 had stayed open with 89 comments while main was
-  # green (t-9d6c). A cancelled run is neither red nor green: a later run
-  # of the same event replaced it, and that one decides (run 41370044017 was cancelled
-  # and reported as red, and the run 4 minutes later succeeded).
+  # The same job closes the issue when it is green: #223 had stayed open with 89 comments
+  # while main was green (t-9d6c). One issue per job, because a push skips the jobs that
+  # only the nightly run has: with one issue for the run, the next green push closed the
+  # issue of a broken external link (#437, #449). A skipped or cancelled job is neither
+  # red nor green, and leaves its issue to a later run.
   #
   # Runs of different events overlap and can reach this job together, in any order:
-  #   - Two red runs can each create an issue, so a green run closes every match.
+  #   - Two red runs can each create an issue, so a green job closes every match.
   #   - A green run of an older commit can end after a red run of a newer one, so only
-  #     a run of main's tip closes.
+  #     a run of main's tip closes. When main moves on during a nightly run (1 of 56 from
+  #     2026-11-01 to 12-28), the issues of the jobs that a push skips wait for the next
+  #     nightly run, or for `gh workflow run ci.yml`.
   #   - The issues are listed without --search, whose index can trail a new issue.
   notify-red-main:
     name: notify red main
-    if: always() && github.event_name != 'pull_request'
+    # The ref keeps out a pull request, and a manual run on another branch.
+    if: always() && github.ref == 'refs/heads/main'
     needs:
       - nix-flake-check
       - lint
       # ci-gate には**入れない**（PR を止めない）が、ここには入れる。
-      # PR/push では skipped で、skipped は failure ではないので誤発火しない。
       - docs-link-check-external
       - chord-validate
       - convention-executable-prefix
@@ -492,7 +495,7 @@ jobs:
       contents: read # the commit at main's tip
       issues: write
     steps:
-      - name: Create or comment on the red-main issue, or close it on green
+      - name: Open, comment on or close the red-main issue of each job
         # zizmor template-injection 対策: 参照はすべて env 経由 (#193 と同方針)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -500,31 +503,29 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EVENT: ${{ github.event_name }}
           SHA: ${{ github.sha }}
-          # skipped は failure ではない（push では docs-link-check-external が skipped）。
-          RED: ${{ contains(needs.*.result, 'failure') }}
-          CANCELLED: ${{ contains(needs.*.result, 'cancelled') }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          title="CI red on main"
+          results=$(jq -r 'to_entries[] | "\(.key) \(.value.result)"' <<<"$NEEDS")
           issues=$(gh issue list --repo "$REPO" --state open --limit 1000 --json number,title)
-          nums=$(jq -r --arg title "$title" '.[] | select(.title == $title) | .number' <<<"$issues")
-          if [ "$RED" = "true" ]; then
-            body="\`$EVENT\` run failed: $RUN_URL"
-            if [ -n "$nums" ]; then
-              gh issue comment "${nums%%$'\n'*}" --repo "$REPO" --body "$body"
-            else
-              gh issue create --repo "$REPO" --title "$title" --body "$body"
+          tip=$(gh api "repos/$REPO/commits/main" --jq .sha)
+          while read -r job result; do
+            title="CI red on main: $job"
+            nums=$(jq -r --arg title "$title" '.[] | select(.title == $title) | .number' <<<"$issues")
+            echo "$job: $result, open issues: ${nums:-none}"
+            if [ "$result" = failure ]; then
+              body="\`$EVENT\` run failed: $RUN_URL"
+              if [ -n "$nums" ]; then
+                gh issue comment "${nums%%$'\n'*}" --repo "$REPO" --body "$body"
+              else
+                gh issue create --repo "$REPO" --title "$title" --body "$body"
+              fi
+            elif [ "$result" = success ] && [ -n "$nums" ]; then
+              if [ "$tip" = "$SHA" ]; then
+                for num in $nums; do
+                  gh issue close "$num" --repo "$REPO" --comment "\`$job\` is green again: \`$EVENT\` run $RUN_URL"
+                done
+              else
+                echo "main moved on from $SHA to $tip — the run of the tip decides"
+              fi
             fi
-          elif [ "$CANCELLED" = "true" ]; then
-            echo "cancelled run — neither red nor green; the next run decides"
-          elif [ -z "$nums" ]; then
-            echo "main is green and no red-main issue is open"
-          else
-            tip=$(gh api "repos/$REPO/commits/main" --jq .sha)
-            if [ "$tip" = "$SHA" ]; then
-              for num in $nums; do
-                gh issue close "$num" --repo "$REPO" --comment "main is green again: \`$EVENT\` run $RUN_URL"
-              done
-            else
-              echo "main moved on from $SHA to $tip — the run of the tip decides"
-            fi
-          fi
+          done <<<"$results"
