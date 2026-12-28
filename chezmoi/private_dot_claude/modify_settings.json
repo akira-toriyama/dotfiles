@@ -137,6 +137,9 @@
 #      live file as /bin/sh -c "<a line>", with the name in the line, so it is
 #      recognized by the words of its deny text that hold no name. One output
 #      removes it and seeds item 39, so the live file always has one of them.
+#  41. SessionStart hook: claude-red-main-note tells Claude which repos have an
+#      open issue for a red `main`. The timeout is above the hook's own deadline
+#      for `gh`, after which it says that it could not look.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
@@ -174,6 +177,7 @@ out=$(printf '%s\n' "$input" | jq --arg boards "$boards" '
     , ["SessionStart",     null,                   "claude-model-note",        10]
     , ["SessionStart",     null,                   "claude-tell-pending --session-start", 10]
     , ["SessionStart",     null,                   "claude-session-env",       10]
+    , ["SessionStart",     null,                   "claude-red-main-note",     10]
     , ["PreToolUse",       "Task|Agent|Workflow",  "claude-fanout-cwd-guard",  null]
     , ["PreToolUse",       "Bash",                 "claude-vncdo-guard",       10]
     , ["PreToolUse",       "Edit|Write|MultiEdit", "claude-board-shard-guard", 10]

@@ -31,6 +31,7 @@ Applies to: `executable_git-stale-check` / `executable_zmk-log-capture.sh` /
 `executable_claude-context-note` / `executable_claude-model-note` /
 `executable_claude-prose-lint` / `executable_claude-epic-title` /
 `executable_claude-tell-pending` / `executable_claude-session-env` /
+`executable_claude-red-main-note` /
 `executable_imprint-battery-notify` / `modify_settings.json`. Two of them have no `set` line at all:
 `executable_claude-pr-state-guard` and `executable_claude-vncdo-guard`.
 
@@ -104,6 +105,7 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 | `executable_claude-epic-title` | `scripts/test_claude_epic_title.py` |
 | `executable_claude-tell-pending` | `scripts/test_claude_tell_pending.py` |
 | `executable_claude-session-env` | `scripts/test_claude_session_env.py` |
+| `executable_claude-red-main-note` | `scripts/test_claude_red_main_note.py` |
 | `executable_claude-agent-usage` | `scripts/test_claude_agent_usage.py` |
 | `executable_claude-lead-handover` | `scripts/test_claude_lead_handover.py` |
 | `executable_git-wo-delete` | `scripts/test_git_wo_delete.py` |

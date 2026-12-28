@@ -43,6 +43,7 @@ PR_STATE_GUARD = "$HOME/.local/bin/claude-pr-state-guard"
 MODEL_NOTE = "$HOME/.local/bin/claude-model-note"
 TELL_PENDING = "$HOME/.local/bin/claude-tell-pending --session-start"
 SESSION_ENV = "$HOME/.local/bin/claude-session-env"
+RED_MAIN_NOTE = "$HOME/.local/bin/claude-red-main-note"
 SHARED_BODY_GUARD = "$HOME/.local/bin/claude-shared-body-guard"
 PROSE_LINT = "$HOME/.local/bin/claude-prose-lint"
 WO_DELETE_GUARD = "$HOME/.local/bin/claude-wo-delete-guard"
@@ -179,7 +180,7 @@ class Seeds(unittest.TestCase):
         got = json.loads(run("{}").stdout)
         self.assertEqual(
             commands(got, "SessionStart"),
-            [STALE_CHECK, MODEL_NOTE, TELL_PENDING, SESSION_ENV],
+            [STALE_CHECK, MODEL_NOTE, TELL_PENDING, SESSION_ENV, RED_MAIN_NOTE],
         )
 
     def test_the_model_note_runs_at_session_start_with_a_short_timeout(self) -> None:
@@ -198,6 +199,15 @@ class Seeds(unittest.TestCase):
             got["hooks"]["SessionStart"],
         )
 
+    def test_the_red_main_note_runs_at_session_start_with_a_short_timeout(self) -> None:
+        """If its registration drops, a red main goes unseen again. The hook gives
+        `gh` 5 s, so 10 s lets it say that GitHub did not answer."""
+        got = json.loads(run("{}").stdout)
+        self.assertIn(
+            {"hooks": [{"type": "command", "command": RED_MAIN_NOTE, "timeout": 10}]},
+            got["hooks"]["SessionStart"],
+        )
+
     def test_the_model_note_joins_a_live_file_that_has_the_stale_check(self) -> None:
         live = {
             "hooks": {
@@ -209,7 +219,7 @@ class Seeds(unittest.TestCase):
         got = json.loads(run(json.dumps(live)).stdout)
         self.assertEqual(
             commands(got, "SessionStart"),
-            [STALE_CHECK, MODEL_NOTE, TELL_PENDING, SESSION_ENV],
+            [STALE_CHECK, MODEL_NOTE, TELL_PENDING, SESSION_ENV, RED_MAIN_NOTE],
         )
 
     def test_it_adds_the_fanout_guard_as_a_pretooluse_hook(self) -> None:
