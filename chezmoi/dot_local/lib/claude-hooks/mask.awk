@@ -25,8 +25,8 @@
 #   - a backslash at the end of the line that holds `<<EOF`, a second heredoc on
 #     that line, and `${x/ #/}`.
 #
-# Read by claude-pr-state-guard, claude-shared-body-guard and
-# claude-private-name-guard. Without this file awk prints nothing, and they allow
+# Read by claude-pr-state-guard, claude-shared-body-guard, claude-private-name-guard
+# and claude-off-limits-guard. Without this file awk prints nothing, and they allow
 # the call.
 #
 # `st` is a stack of states, and its last letter is the current one: U code,

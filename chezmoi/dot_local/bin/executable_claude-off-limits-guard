@@ -1,17 +1,43 @@
 #!/usr/bin/env bash
-# claude-off-limits-guard — PreToolUse guard that stops a call that names an
-# organization which the user has put off limits for Claude: no reads and no
-# writes (user directive of 2026-08-16).
+# claude-off-limits-guard — PreToolUse guard that stops a Bash, WebFetch or
+# WebSearch call that holds a name which is off limits. There are two kinds.
 #
-# Denies a Bash, WebFetch or WebSearch call when a pattern of the list matches
-# anywhere in the hook's input, in upper or lower case. All of the input counts,
-# the session's directory too, so a call made from inside a clone of such an
-# organization's repo is denied whatever its text says.
+# No file of this repo holds a name of either kind, because this repo is public:
+# no comment, no test, no commit message (projects t-a0f2, t-cc93).
 #
-# No file of this repo names the organization, because this repo is public: no
-# comment, no test, no commit message (projects t-a0f2). The patterns are in the
-# private dotfiles-private, and the header of the list gives its format. The hook
-# reads the local checkout, on whatever branch that is.
+# 1. The user's name or mail address, in what the call sends to an outside
+# service. On 2026-12-28 a session asked an outside service about four names with
+# `curl -A 'name-check (<surname>)'`. Its instructions forbade that, and it had the
+# surname from the address of the account that Claude Code shows to each session.
+#
+#   - The hook reads that same address from ~/.claude.json. What counts is the
+#     part before the @, and each word of five letters or more that this part
+#     starts or ends with: a surname, a given name. A session without an account
+#     has no address to take a name from, so the hook then says nothing.
+#   - What is sent: the URL of a WebFetch (its prompt stays with Claude), a
+#     WebSearch, and in a Bash command the arguments of curl, wget and gh, and an
+#     inline script that calls an HTTP library. Arguments include a heredoc, a
+#     `$(…)`, what a pipe feeds in, and a variable that the call sets.
+#   - A name elsewhere in the command passes. Of the 26 Bash calls of 2026-10-19 to
+#     12-28 that hold one, 21 look for it in files, mostly before sharing them.
+#   - The names that the user publishes pass: the owner of the repos on GitHub, and
+#     the account name of this Mac, which is in every path under the home directory.
+#   - Escape hatch, for a request that the user asked for: CLAUDE_ALLOW_USER_NAME=1
+#     in the command text, a literal marker because a hook never sees the call's env.
+#
+# Known blind spots: a name that the address does not spell, one in Japanese
+# script, one joined to another word, a file that the call sends (`--body-file x`,
+# `-d @x`) or runs, another client (ssh, `git push`), and a call that mask.awk
+# misreads. Its header lists them.
+#
+# 2. An organization which the user has put off limits for Claude: no reads and no
+# writes (user directive of 2026-08-16). The call is denied when a pattern of the
+# list matches anywhere in the hook's input, in upper or lower case. All of the
+# input counts, the session's directory too, so a call made from inside a clone of
+# such an organization's repo is denied whatever its text says.
+#
+# The patterns are in the private dotfiles-private, and the header of the list
+# gives its format. The hook reads the local checkout, on whatever branch that is.
 #
 # Fail-open, but not silently: with no list, no pattern in it, or a pattern that
 # grep refuses, the call goes through and a systemMessage tells the user which
@@ -19,13 +45,127 @@
 # too, and a new Mac has no list until the repo is cloned.
 #
 # Known blind spots: a name that the text of the call does not hold (a variable
-# from a file, a script), and the tools that the matcher leaves out (Read, Edit,
+# from a file, a script).
+#
+# Neither kind is looked for in the tools that the matcher leaves out (Read, Edit,
 # MCP).
 #
 # Owned by dotfiles (chezmoi → ~/.local/bin/claude-off-limits-guard); wired from
 # the Claude PreToolUse hook in modify_settings.json (item 39).
 # Tests: scripts/test_claude_off_limits_guard.py (unittest, CI).
 set -u
+
+input=$(cat)
+
+# Prints the first of the user's names that the text on stdin sends out. With
+# -v whole=1 all of the text is sent. Without it, the text is a command from
+# mask.awk, so an operator or a blank in it is code.
+# shellcheck disable=SC2016  # an awk program
+find_name='
+function named(t,    n, w, k) {
+  t = tolower(t)
+  gsub(/%[0-9a-f][0-9a-f]/, " ", t)
+  if (index(t, letters)) return letters
+  n = split(t, w, /[^a-z]+/)
+  for (k = 1; k <= n; k++) {
+    if (length(w[k]) < 5) continue
+    if (index(letters, w[k]) == 1 || substr(letters, length(letters) - length(w[k]) + 1) == w[k]) return w[k]
+  }
+  return ""
+}
+# Also finds a variable that holds a name.
+function found(t,    w) {
+  w = named(t)
+  return w == "" && holders != "" && t ~ ("[$][{]?(" holders ")([^A-Za-z0-9_]|$)") ? held : w
+}
+# The start of t, up to a character of `stop` that is not inside parentheses.
+function upto(t, stop,    k, n, c, depth) {
+  n = length(t)
+  for (k = 1; k <= n; k++) {
+    c = substr(t, k, 1)
+    if (c == "(") depth++
+    else if (c == ")") { if (!depth--) break }
+    else if (!depth && c ~ stop) break
+  }
+  return substr(t, 1, k - 1)
+}
+whole { if (first == "") first = named($0); next }
+{ line[NR] = $0 }
+END {
+  if (whole) { print first; exit }
+  # Puts the body of a heredoc in the place of its `<<EOF`.
+  for (i = 1; i <= NR; i++) {
+    t = line[i]
+    while (match(t, /<<-?[ \t]*["\047\\]?[A-Za-z_][A-Za-z0-9_]*["\047]?/)) {
+      delim = substr(t, RSTART, RLENGTH)
+      gsub(/[^A-Za-z0-9_]/, "", delim)
+      before = substr(t, 1, RSTART - 1)
+      after = substr(t, RSTART + RLENGTH)
+      body = " "
+      for (j = i + 1; j <= NR; j++) {
+        t = line[j]
+        sub(/^\t+/, "", t)
+        if (t == delim) { i = j; break }
+        body = body line[j] "\001"
+      }
+      t = before (i == j ? body : " ") after
+    }
+    text = text t "\n"
+  }
+  gsub(/[0-9]*[<>]&[-0-9]|&>/, " ", text)
+  gsub(/[|][|]/, ";", text)
+
+  rest = text
+  while (match(rest, /(^|[ \t\n;&|(])[A-Za-z_][A-Za-z0-9_]*=/)) {
+    name = substr(rest, RSTART, RLENGTH - 1)
+    sub(/^[^A-Za-z_]/, "", name)
+    rest = substr(rest, RSTART + RLENGTH)
+    if ((w = found(upto(rest, "[ \t\n;&|]"))) == "") continue
+    holders = holders (holders == "" ? "" : "|") name
+    held = w
+  }
+
+  rest = text
+  while (match(rest, /(^|[ \t\n;&|(`])([^ \t\n;&|(`=]*\/)?(curl|wget|gh|python[0-9.]*|node|deno|bun|ruby|perl)[ \t]/)) {
+    client = substr(rest, RSTART, RLENGTH)
+    piped = substr(rest, 1, RSTART)
+    sub(/.*[;&(\n]/, "", piped)
+    rest = substr(rest, RSTART + RLENGTH)
+    sent = piped " " upto(rest, "[;&|\n]")
+    if (client !~ /(curl|wget|gh)[ \t]$/ && sent !~ /urllib[.]request|http[.]client|requests[.](delete|get|patch|post|put|request|Session)[(\001]|httpx[.]|aiohttp[.]|fetch[(\001]|Net::HTTP|LWP/) continue
+    if ((w = found(sent)) != "") { print w; exit }
+  }
+}'
+
+letters=$(jq -r '.oauthAccount.emailAddress // empty | ascii_downcase | sub("@.*"; "") | gsub("[^a-z]"; "")' \
+  "${HOME:-}/.claude.json" 2>/dev/null)
+name=
+shopt -s nocasematch
+# Without these five letters there is no name, and most calls end here.
+if [ ${#letters} -ge 5 ] && [[ $input == *"${letters:0:5}"* || $input == *"${letters: -5}"* ]]; then
+  read_input() { printf '%s' "$input" | jq -r "$1" 2>/dev/null; }
+  case $(read_input .tool_name) in
+  Bash)
+    cmd=$(read_input '.tool_input.command // empty')
+    [[ $cmd == *CLAUDE_ALLOW_USER_NAME=1* ]] ||
+      name=$(printf '%s\n' "$cmd" |
+        LC_ALL=C awk -v join=1 -f "${BASH_SOURCE[0]%/*}/../lib/claude-hooks/mask.awk" 2>/dev/null |
+        LC_ALL=C awk -v letters="$letters" "$find_name")
+    ;;
+  WebFetch) name=$(read_input .tool_input.url | LC_ALL=C awk -v letters="$letters" -v whole=1 "$find_name") ;;
+  WebSearch) name=$(read_input '.tool_input | tostring' | LC_ALL=C awk -v letters="$letters" -v whole=1 "$find_name") ;;
+  esac
+fi
+shopt -u nocasematch
+if [ -n "$name" ]; then
+  {
+    echo "外のサービスに送る中身に、ユーザーの名前かメールアドレスの一部（\`$name\`）が入っているので、この呼び出しを止めました。どの部分も実行されていません。"
+    echo "理由: ユーザーの指示（2026-12-29）。外のサービスへの要求に、ユーザーの名前とメールアドレスを入れてはいけません。連絡先を求めるサービスでも同じです。"
+    echo "次にすること: 人を指さない名前に替えて、実行し直してください（例: User-Agent なら \`curl -A 'cli-name-check'\`）。"
+    echo "ユーザーがこの送信を会話で頼んだとき（ユーザーが渡した URL に名前が入っている、など）だけ、コマンドの文字列に CLAUDE_ALLOW_USER_NAME=1 を入れて実行し直してください。WebFetch と WebSearch には入れる場所が無いので、\`curl\` を使ってください。"
+  } >&2
+  exit 2
+fi
 
 repo=${GHQ_ROOT:-/Volumes/workspace}/github.com/akira-toriyama/dotfiles-private
 list=$repo/claude-off-limits-guard/patterns.txt
@@ -35,7 +175,7 @@ patterns=$(grep -vE '^[[:space:]]*(#|$)' "$list" 2>/dev/null)
 if [ -n "$patterns" ]; then
   # LC_ALL=C: in a UTF-8 locale, macOS grep finds nothing on a line that holds a
   # byte that is not valid UTF-8 (measured 2026-12-28).
-  found=$(LC_ALL=C grep -ioE -e "$patterns" 2>/dev/null)
+  found=$(printf '%s\n' "$input" | LC_ALL=C grep -ioE -e "$patterns" 2>/dev/null)
   case $? in
   0)
     {
