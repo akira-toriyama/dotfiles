@@ -196,6 +196,9 @@ class UserNameTest(GuardCase):
             "cd /x && /usr/bin/curl -o out 2>&1 -A yamada https://example.org",
             "wget -U 'check (yamada)' https://example.org",
             "timeout 9 gh issue comment 3 --body 'Asked by Yamada.'",
+            'curl -d \'{"body": "Hello\\nYamada"}\' https://example.org',
+            "bash -c \"curl -A 'check (yamada)' https://example.org\"",
+            "bash <<'EOF'\nset -e\ncurl -A yamada https://example.org\nEOF",
         ):
             self.assert_command_denied(command)
 
@@ -216,6 +219,11 @@ class UserNameTest(GuardCase):
             "echo 'by yamada' | sed 's/a/a/' | curl -d @- https://example.org",
             "UA='check (yamada)'\ncurl -A \"$UA\" https://example.org",
             'ua=\'check (yamada)\'; h="User-Agent: ${ua}"; curl -H "$h" example.org',
+            "b=Hello; b+=' Yamada'; curl -d \"$b\" https://example.org",
+            "for n in quern yamada; do curl -s https://example.org/$n; done",
+            "gh pr create --body-file - <<'PR-BODY'\nBy Yamada.\nPR-BODY",
+            "cat <<'EOF' |\nBy Yamada.\nEOF\n  curl -d @- https://example.org",
+            'curl -d @- https://example.org <<< "yamada"',
         ):
             self.assert_command_denied(command)
 
@@ -246,6 +254,8 @@ class UserNameTest(GuardCase):
             'N=yamada; gh release view v1 | grep -F "$N"; echo "$N"',
             "git -c user.email=hanakoyamada@example.com commit -m x && git push",
             "echo 'curl -A yamada https://example.org'",
+            "for n in yamada; do grep -r $n pack; done; curl https://example.org",
+            "bash <<'EOF'\ncurl https://example.org\ngrep yamada pack\nEOF",
         ):
             self.assert_command_allowed(command)
 

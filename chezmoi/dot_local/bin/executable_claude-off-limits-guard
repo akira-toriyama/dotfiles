@@ -27,8 +27,9 @@
 #
 # Known blind spots: a name that the address does not spell, one in Japanese
 # script, one joined to another word, a file that the call sends (`--body-file x`,
-# `-d @x`) or runs, another client (ssh, `git push`), and a call that mask.awk
-# misreads. Its header lists them.
+# `-d @x`) or runs, even when the call writes that file, what reaches a client from
+# `while read`, `{ …; } |` or the argument of a function, another client (ssh,
+# `git push`), and a call that mask.awk misreads. Its header lists them.
 #
 # 2. An organization which the user has put off limits for Claude: no reads and no
 # writes (user directive of 2026-08-16). The call is denied when a pattern of the
@@ -64,7 +65,7 @@ input=$(cat)
 find_name='
 function named(t,    n, w, k) {
   t = tolower(t)
-  gsub(/%[0-9a-f][0-9a-f]/, " ", t)
+  gsub(/%[0-9a-f][0-9a-f]|\\[nrt]/, " ", t)
   if (index(t, letters)) return letters
   n = split(t, w, /[^a-z]+/)
   for (k = 1; k <= n; k++) {
@@ -78,35 +79,41 @@ function found(t,    w) {
   w = named(t)
   return w == "" && holders != "" && t ~ ("[$][{]?(" holders ")([^A-Za-z0-9_]|$)") ? held : w
 }
-# The start of t, up to a character of `stop` that is not inside parentheses.
-function upto(t, stop,    k, n, c, depth) {
-  n = length(t)
-  for (k = 1; k <= n; k++) {
-    c = substr(t, k, 1)
+# The start of t, up to one of the characters `stop` that is not inside
+# parentheses. It goes from one such character to the next: one step for each
+# character of t took 4 s on a command of 120 KB.
+function upto(t, stop,    c, depth, start) {
+  while (match(t, "[()" stop "]")) {
+    c = substr(t, RSTART, 1)
     if (c == "(") depth++
     else if (c == ")") { if (!depth--) break }
-    else if (!depth && c ~ stop) break
+    else if (!depth) break
+    start = start substr(t, 1, RSTART)
+    t = substr(t, RSTART + 1)
   }
-  return substr(t, 1, k - 1)
+  return start (RSTART ? substr(t, 1, RSTART - 1) : t)
 }
 whole { if (first == "") first = named($0); next }
 { line[NR] = $0 }
 END {
   if (whole) { print first; exit }
-  # Puts the body of a heredoc in the place of its `<<EOF`.
+  # Puts the body of a heredoc in the place of its `<<EOF`. For a shell, the
+  # lines of the body stay lines.
   for (i = 1; i <= NR; i++) {
     t = line[i]
-    while (match(t, /<<-?[ \t]*["\047\\]?[A-Za-z_][A-Za-z0-9_]*["\047]?/)) {
+    gsub(/<<</, " ", t)
+    while (match(t, /<<-?[ \t]*[^ \t\n;&|()<>]+/)) {
       delim = substr(t, RSTART, RLENGTH)
-      gsub(/[^A-Za-z0-9_]/, "", delim)
+      gsub(/^<<-?[ \t]*|["\047\\]/, "", delim)
       before = substr(t, 1, RSTART - 1)
+      eol = before ~ /(^|[^A-Za-z0-9_.-])(bash|dash|zsh|sh)([ \t][^|;&]*)?$/ ? "\n" : "\001"
       after = substr(t, RSTART + RLENGTH)
       body = " "
       for (j = i + 1; j <= NR; j++) {
         t = line[j]
         sub(/^\t+/, "", t)
         if (t == delim) { i = j; break }
-        body = body line[j] "\001"
+        body = body line[j] eol
       }
       t = before (i == j ? body : " ") after
     }
@@ -114,24 +121,27 @@ END {
   }
   gsub(/[0-9]*[<>]&[-0-9]|&>/, " ", text)
   gsub(/[|][|]/, ";", text)
+  gsub(/[|][ \t]*\n/, "|", text)
 
   rest = text
-  while (match(rest, /(^|[ \t\n;&|(])[A-Za-z_][A-Za-z0-9_]*=/)) {
-    name = substr(rest, RSTART, RLENGTH - 1)
-    sub(/^[^A-Za-z_]/, "", name)
+  while (match(rest, /(^|[ \t\n;&|("\047])([A-Za-z_][A-Za-z0-9_]*[+]?=|for[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]+in[ \t])/)) {
+    name = substr(rest, RSTART, RLENGTH)
     rest = substr(rest, RSTART + RLENGTH)
-    if ((w = found(upto(rest, "[ \t\n;&|]"))) == "") continue
+    if ((w = found(upto(rest, name ~ /=$/ ? " \t\n;&|" : "\n;&|"))) == "") continue
+    sub(/^[^A-Za-z_]/, "", name)
+    sub(/^for[ \t]+/, "", name)
+    sub(/[^A-Za-z0-9_].*/, "", name)
     holders = holders (holders == "" ? "" : "|") name
     held = w
   }
 
   rest = text
-  while (match(rest, /(^|[ \t\n;&|(`])([^ \t\n;&|(`=]*\/)?(curl|wget|gh|python[0-9.]*|node|deno|bun|ruby|perl)[ \t]/)) {
+  while (match(rest, /(^|[ \t\n;&|(`"\047])([^ \t\n;&|(`=]*\/)?(curl|wget|gh|python[0-9.]*|node|deno|bun|ruby|perl)[ \t]/)) {
     client = substr(rest, RSTART, RLENGTH)
     piped = substr(rest, 1, RSTART)
     sub(/.*[;&(\n]/, "", piped)
     rest = substr(rest, RSTART + RLENGTH)
-    sent = piped " " upto(rest, "[;&|\n]")
+    sent = piped " " upto(rest, "\n;&|")
     if (client !~ /(curl|wget|gh)[ \t]$/ && sent !~ /urllib[.]request|http[.]client|requests[.](delete|get|patch|post|put|request|Session)[(\001]|httpx[.]|aiohttp[.]|fetch[(\001]|Net::HTTP|LWP/) continue
     if ((w = found(sent)) != "") { print w; exit }
   }
