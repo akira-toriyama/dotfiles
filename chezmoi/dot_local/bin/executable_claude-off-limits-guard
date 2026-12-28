@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# claude-off-limits-guard — PreToolUse guard that stops a call that names an
+# organization which the user has put off limits for Claude: no reads and no
+# writes (user directive of 2026-08-16).
+#
+# Denies a Bash, WebFetch or WebSearch call when a pattern of the list matches
+# anywhere in the hook's input, in upper or lower case. All of the input counts,
+# the session's directory too, so a call made from inside a clone of such an
+# organization's repo is denied whatever its text says.
+#
+# No file of this repo names the organization, because this repo is public: no
+# comment, no test, no commit message (projects t-a0f2). The patterns are in the
+# private dotfiles-private, and the header of the list gives its format. The hook
+# reads the local checkout, on whatever branch that is.
+#
+# Fail-open, but not silently: with no list, no pattern in it, or a pattern that
+# grep refuses, the call goes through and a systemMessage tells the user which
+# file it is and the command that repairs it. A deny would stop that command
+# too, and a new Mac has no list until the repo is cloned.
+#
+# Known blind spots: a name that the text of the call does not hold (a variable
+# from a file, a script), and the tools that the matcher leaves out (Read, Edit,
+# MCP).
+#
+# Owned by dotfiles (chezmoi → ~/.local/bin/claude-off-limits-guard); wired from
+# the Claude PreToolUse hook in modify_settings.json (item 39).
+# Tests: scripts/test_claude_off_limits_guard.py (unittest, CI).
+set -u
+
+repo=${GHQ_ROOT:-/Volumes/workspace}/github.com/akira-toriyama/dotfiles-private
+list=$repo/claude-off-limits-guard/patterns.txt
+
+# grep takes one pattern per line, and an empty one would match every call.
+patterns=$(grep -vE '^[[:space:]]*(#|$)' "$list" 2>/dev/null)
+if [ -n "$patterns" ]; then
+  # LC_ALL=C: in a UTF-8 locale, macOS grep finds nothing on a line that holds a
+  # byte that is not valid UTF-8 (measured 2026-12-28).
+  found=$(LC_ALL=C grep -ioE -e "$patterns" 2>/dev/null)
+  case $? in
+  0)
+    {
+      echo "立ち入り禁止の org の名前（\`${found%%$'\n'*}\`）が入っているので、この呼び出しを止めました。どの部分も実行されていません。"
+      echo "理由: ユーザーの指示（2026-08-16）。この org のものは、読むことも書くことも禁止です。"
+      echo "次にすること: この org に触れずに作業を続けてください。別の書き方や別の道具で触れようとしないでください。この org のものが無いと進められないなら、何が要るかをユーザーに伝えて、答えを待ってください。"
+      echo "この org に触れない呼び出しに名前が入っただけなら（文章の一部など）、名前を含まない形に書き換えて、実行し直してください。"
+    } >&2
+    exit 2
+    ;;
+  1) exit 0 ;;
+  esac
+  why="一覧に、grep が読めない正規表現があります"
+  fix="このファイルの正規表現を直す"
+elif [ -e "$repo/.git" ]; then
+  why="一覧を読めないか、一覧に正規表現がありません"
+  fix="git -C $repo switch main && git -C $repo pull --ff-only"
+else
+  why="一覧の repo が、まだ clone されていません"
+  fix="git clone git@github.com:akira-toriyama/dotfiles-private.git $repo"
+fi
+
+printf '{"systemMessage":"claude-off-limits-guard: %s。立ち入り禁止の org に触れるかどうかを確かめずに、呼び出しを通しました。\\n一覧: %s\\n直し方: %s"}\n' "$why" "$list" "$fix"
+exit 0
