@@ -1,0 +1,542 @@
+#!/usr/bin/env python3
+"""repo-name-check — where a name for a new repository is already in use.
+
+WHY: a repository was made from go-template as `gloss`, after a check of Homebrew,
+nixpkgs, macOS and GitHub. Only then did a search of the other places find 5 Go tools
+that install a command of that name, and the repository was deleted (projects t-306n).
+
+A place that could not be read must never look `free`. So whatever goes wrong becomes
+`unread`, and a field that every answer has is read with `[...]`, not with `.get`: an
+answer in a new form then raises an error.
+
+Python 3.9: where mise's Python is missing, `python3` is the system's (ruff.toml).
+
+Owned by dotfiles (chezmoi → ~/.local/bin/repo-name-check).
+Tests: scripts/test_repo_name_check.py (unittest, run in CI).
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import datetime
+import functools
+import html
+import json
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from collections import Counter
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import quote
+
+PROG = "repo-name-check"
+
+DESCRIPTION = """\
+Look for commands, packages, repositories and Mac apps that already have a name, and
+print a Markdown table. Run it before you create a repository, with every candidate at
+once, and outside the Bash sandbox, because it uses `gh`.
+
+places:
+  this Mac    a command on the PATH or in the folders of macOS, or a word of zsh
+  Homebrew    formulae with their old names and aliases, casks, and the commands that
+              both install
+  nixpkgs     the commands that the packages for Linux install
+  Go          the commands and modules that a search of pkg.go.dev finds, and each
+              cmd/NAME/main.go that GitHub's code search finds
+  GitHub      the repositories of that name among the first 100 that a search finds,
+              and among the first 100 in Go
+  npm         the package, and the commands of the first 250 packages that a search
+              finds
+  crates.io   the crate, and the commands of the first 30 crates with the name in theirs
+  PyPI        the package
+  Debian      the commands of the packages in the stable release
+  AUR         the package, also with -bin or -git after the name
+  Repology    the package in the other Linux and BSD distributions
+  Mac apps    the casks and the App Store of the US and Japan
+
+not looked at: the commands of a PyPI package with another name, the packages of nixpkgs
+that are only for macOS, and what a search finds after its first results.
+"""
+EPILOG = """\
+Upper and lower case count as the same. A cell says `free`, or counts what was found.
+The list under the table names the finds, commands first, with the month of the last
+update if the place tells it. The run takes about half a minute for each name.
+
+exit status:
+  0  every place was read; a name can still be in use
+  1  a place could not be read: its cells say `unread`, and stderr says why
+  2  wrong usage
+"""
+
+# GitHub allows 10 code searches a minute, and each name needs one.
+MOST_NAMES = 8
+MOST_CRATES = 30
+SHOWN = 6
+NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+BREW = "https://formulae.brew.sh/api"
+GO = "https://pkg.go.dev/v1"
+NIX = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.xz"
+
+
+class Unread(Exception):
+    """A place could not be read."""
+
+
+@dataclass(frozen=True)
+class Hit:
+    kind: str
+    what: str
+    note: str = ""
+    updated: str = ""  # an ISO date, or empty where the place has none
+
+    def __str__(self) -> str:
+        notes = [self.note, self.updated and f"updated {self.updated[:7]}"]
+        rest = ", ".join(note for note in notes if note)
+        return f"{self.kind} `{self.what}`" + (f" ({rest})" if rest else "")
+
+
+def same(one: str, other: str) -> bool:
+    return one.casefold() == other.casefold()
+
+
+def run(*command: str) -> str:
+    done = subprocess.run(
+        command, capture_output=True, encoding="utf-8", check=False, timeout=600
+    )
+    if done.returncode != 0:
+        lines = done.stderr.strip().splitlines() or [f"exit {done.returncode}"]
+        raise Unread(f"{lines[-1]}: {command[0]} … {command[-1]}")
+    return done.stdout
+
+
+def curl(*args: str) -> str:
+    # curl and not urllib, because the system's Python 3.9 has no TLS 1.3, which
+    # Repology asks for. crates.io refuses a request without a User-Agent. It names this
+    # tool and nothing else: the user's name or address must not go out in it.
+    # Its own --retry stays off: with it, the curl 8.14.1 of macOS exits 0 after a
+    # request that failed, so a list that was cut off looks whole.
+    options = ("-sSL", "--compressed", "--max-time", "300", "-A", PROG)
+    return run("/usr/bin/curl", *options, *args)
+
+
+def find(url: str, tries: int = 3) -> str | None:
+    """The body of the answer, or None for a 404: the registry has no such package."""
+    try:
+        body, _, status = curl("-w", "\n%{http_code}", url).rpartition("\n")
+        if status == "404":
+            return None
+        if status != "200":
+            raise Unread(f"HTTP {status}: {url}")
+        return body
+    except Unread:
+        if tries == 1:
+            raise
+    time.sleep(2)
+    return find(url, tries - 1)
+
+
+def fetch(url: str) -> str:
+    body = find(url)
+    if body is None:
+        raise Unread(f"HTTP 404: {url}")
+    return body
+
+
+def fetch_json(url: str) -> Any:
+    return json.loads(fetch(url))
+
+
+def github(kind: str, query: str) -> Any:
+    args = ("-X", "GET", f"search/{kind}", "-f", f"q={query}", "-f", "per_page=100")
+    return json.loads(run("gh", "api", *args))["items"]
+
+
+def each(function: Callable[[Any], Hit | None], items: Iterable[Any]) -> list[Hit]:
+    with ThreadPoolExecutor(8) as pool:
+        return [hit for hit in pool.map(function, items) if hit]
+
+
+def newest_first(hits: list[Hit]) -> list[Hit]:
+    return sorted(hits, key=lambda hit: hit.updated, reverse=True)
+
+
+def on_this_mac(name: str) -> list[Hit]:
+    paths = [shutil.which(name), shutil.which(name, path=SYSTEM_PATH)]
+    hits = [Hit("command", path) for path in dict.fromkeys(paths) if path]
+    # `whence` exits 1 for a word that zsh does not know. PATH is empty, so that it
+    # finds only what zsh itself has.
+    script = 'PATH=; whence -w -- "$1" || true'
+    word = run("/bin/zsh", "-fc", script, PROG, name).strip().rpartition(": ")[2]
+    if word != "none":
+        hits.append(Hit("command", f"zsh {word}"))
+    return hits
+
+
+@functools.cache
+def brew_formulae() -> list[dict[str, Any]]:
+    formulae: list[dict[str, Any]] = fetch_json(f"{BREW}/formula.json")
+    return formulae
+
+
+@functools.cache
+def brew_casks() -> list[dict[str, Any]]:
+    casks: list[dict[str, Any]] = fetch_json(f"{BREW}/cask.json")
+    return casks
+
+
+@functools.cache
+def brew_commands() -> list[tuple[str, str]]:
+    """Each command that a formula installs, with the name of the formula."""
+    found = []
+    for line in fetch(f"{BREW}/internal/executables.txt").splitlines():
+        if not (entry := re.fullmatch(r"([\w@+.-]+)(?:\([^)]*\))?:(.*)", line)):
+            raise Unread(f"executables.txt has a line in a new form: {line!r}")
+        found += [(command, entry[1]) for command in entry[2].split()]
+    if not found:
+        raise Unread("executables.txt: no commands")
+    return found
+
+
+def cask_targets(cask: dict[str, Any], kinds: tuple[str, ...]) -> list[str]:
+    """The names of the files that a cask puts in place, for these kinds of artifact."""
+    return [
+        artifact["target"].rpartition("/")[2]
+        for artifact in cask["artifacts"]
+        if any(kind in artifact for kind in kinds) and "target" in artifact
+    ]
+
+
+def in_homebrew(name: str) -> list[Hit]:
+    hits = []
+    for command, formula in brew_commands():
+        if same(command, name):
+            hits.append(Hit("command", formula, "formula"))
+    for cask in brew_casks():
+        commands = cask_targets(cask, ("binary", "command_wrapper"))
+        if any(same(command, name) for command in commands):
+            hits.append(Hit("command", cask["token"], "cask"))
+    for entry in brew_formulae():
+        names = (entry["name"], *entry["aliases"], *entry["oldnames"])
+        if any(same(other, name) for other in names):
+            hits.append(Hit("package", entry["name"], "formula"))
+    for cask in brew_casks():
+        if any(same(other, name) for other in (cask["token"], *cask["old_tokens"])):
+            hits.append(Hit("package", cask["token"], "cask"))
+    return hits
+
+
+@functools.cache
+def nix_commands() -> dict[str, list[str]]:
+    """The packages of each command, from the file behind NixOS's command-not-found."""
+    found: dict[str, list[str]] = {}
+    with tempfile.TemporaryDirectory() as folder:
+        archive = f"{folder}/nixexprs.tar.xz"
+        curl("--fail", "-o", archive, NIX)
+        # Python's tarfile needs 20 seconds for this archive, and this tar needs 3.
+        tar = ("/usr/bin/tar", "-xf", archive, "-C", folder)
+        run(*tar, "--strip-components", "1", "*/programs.sqlite")
+        database = sqlite3.connect(f"{folder}/programs.sqlite")
+        with contextlib.closing(database):
+            for command, package in database.execute(
+                "select distinct lower(name), package from Programs"
+                " where system != 'i686-linux' order by package"
+            ):
+                found.setdefault(command, []).append(package)
+    if not found:
+        raise Unread("programs.sqlite has no commands")
+    return found
+
+
+def in_nixpkgs(name: str) -> list[Hit]:
+    return [Hit("command", package) for package in nix_commands().get(name, [])]
+
+
+def go_date(module: str, version: str) -> str:
+    # The version of a commit without a tag holds its time, and pkg.go.dev has no list
+    # of such versions: v0.0.0-20261018214702-5ade2d92e3ab.
+    if untagged := re.search(r"[-.](\d{4})(\d\d)(\d\d)\d{6}-[0-9a-f]{12}$", version):
+        return "-".join(untagged.groups())
+    versions = fetch_json(f"{GO}/versions/{module}?limit=1")["items"]
+    return str(versions[0]["commitTime"])
+
+
+def in_go(name: str) -> list[Hit]:
+    items: list[dict[str, Any]] = []
+    token = ""
+    while True:
+        page = fetch_json(f"{GO}/search?q={name}&limit=1000&token={token}")
+        items += page["items"] or []
+        token = page.get("nextPageToken")
+        if not token:
+            break
+
+    def look(item: dict[str, Any]) -> Hit | None:
+        path, module = item["packagePath"], item["modulePath"]
+        # The version at the end, as in `foo/v2` and `foo.v2`, is not the name.
+        if not same(re.sub(r"[/.]v\d+$", "", path).rpartition("/")[2], name):
+            return None
+        package = fetch_json(f"{GO}/package/{path}?module={module}")["name"]
+        if package != "main" and path != module:
+            return None  # a package inside a module that has another name
+        kind = "command" if package == "main" else "module"
+        return Hit(kind, path, updated=go_date(module, item["version"]))
+
+    hits = newest_first(each(look, items))
+    listed = {"/".join(hit.what.casefold().split("/")[:3]) for hit in hits}
+
+    def look_in_code(file: dict[str, Any]) -> Hit | None:
+        repo, folder = file["repository"]["full_name"], file["path"].rpartition("/")[0]
+        if not same(f"/{folder}".rpartition("/cmd/")[2], name):
+            return None
+        if f"github.com/{repo}".casefold() in listed:
+            return None
+        pushed = json.loads(run("gh", "api", f"repos/{repo}"))["pushed_at"]
+        return Hit("command", f"github.com/{repo}/{folder}", updated=pushed)
+
+    files = github("code", f"filename:main.go path:cmd/{name}")
+    return newest_first(hits + each(look_in_code, files))
+
+
+def on_github(name: str) -> list[Hit]:
+    repos = {}
+    for query in (f"{name} in:name", f"{name} in:name language:Go"):
+        for repo in github("repositories", query):
+            if same(repo["name"], name):
+                repos[repo["full_name"]] = repo
+    return [
+        Hit(
+            "repo",
+            repo["full_name"],
+            f"{repo['language'] or 'no language'}, stars: {repo['stargazers_count']}",
+            repo["pushed_at"],
+        )
+        for repo in sorted(repos.values(), key=lambda repo: -repo["stargazers_count"])
+    ]
+
+
+def in_npm(name: str) -> list[Hit]:
+    registry = "https://registry.npmjs.org"
+    found = fetch_json(f"{registry}/-/v1/search?text={name}&size=250")["objects"]
+    dates = {entry["package"]["name"]: entry["package"]["date"] for entry in found}
+    dates.setdefault(name, "")
+
+    def look(package: str) -> Hit | None:
+        latest = find(f"{registry}/{quote(package, safe='@')}/latest")
+        if latest is None:  # no package of that name, or one without a release
+            return None
+        commands = json.loads(latest).get("bin") or {}
+        if isinstance(commands, str):  # one command, with the name of the package
+            commands = {package.rpartition("/")[2]: commands}
+        if any(same(command, name) for command in commands):
+            return Hit("command", package, updated=dates[package])
+        if package == name:
+            return Hit("package", package, updated=dates[package])
+        return None
+
+    return newest_first(each(look, dates))
+
+
+def in_crates(name: str) -> list[Hit]:
+    registry = "https://crates.io/api/v1/crates"
+    found = fetch_json(f"{registry}?q={name}&per_page=100")["crates"]
+    close = [crate for crate in found if name in crate["id"].lower().replace("_", "-")]
+    hits = []
+    for crate in close[:MOST_CRATES]:
+        started = time.monotonic()
+        url = f"{registry}/{crate['id']}/{crate['default_version']}"
+        version = fetch_json(url)["version"]
+        # crates.io allows one request a second.
+        time.sleep(max(0, started + 1 - time.monotonic()))
+        note = f"downloads: {crate['downloads']}"
+        if any(same(command, name) for command in version["bin_names"] or []):
+            hits.append(Hit("command", crate["id"], note, crate["updated_at"]))
+        elif same(crate["id"].replace("_", "-"), name):
+            hits.append(Hit("package", crate["id"], note, crate["updated_at"]))
+    return hits
+
+
+def in_pypi(name: str) -> list[Hit]:
+    found = find(f"https://pypi.org/pypi/{name}/json")
+    if found is None:
+        return []
+    package = json.loads(found)
+    files = package["urls"]
+    updated = files[0]["upload_time_iso_8601"] if files else ""
+    return [Hit("package", package["info"]["name"], updated=updated)]
+
+
+def in_debian(name: str) -> list[Hit]:
+    page = fetch(
+        "https://packages.debian.org/search?searchon=contents&mode=exactfilename"
+        f"&suite=stable&arch=any&keywords={name}"
+    )
+    rows = re.findall(r'<td class="file">(.*?)</td>\s*<td>(.*?)</td>', page, re.DOTALL)
+    if not rows and 'id="psearchnoresult"' not in page:
+        raise Unread("packages.debian.org: the page has neither files nor `no results`")
+    hits = []
+    for file, packages in ([strip_tags(cell) for cell in row] for row in rows):
+        if re.match(r"(?:/usr)?/(?:s?bin|games)/[^/]+$", file):
+            # The architectures follow the name of a package: `foo [not mipsel]`.
+            hits.append(Hit("command", re.sub(r" \[[^]]*\]", "", packages)))
+    return hits
+
+
+def strip_tags(cell: str) -> str:
+    return " ".join(html.unescape(re.sub(r"<[^>]*>", "", cell)).split())
+
+
+def in_aur(name: str) -> list[Hit]:
+    url = f"https://aur.archlinux.org/rpc/v5/search/{name}?by=name"
+    return [
+        Hit("package", package["Name"], updated=day(package["LastModified"]))
+        for package in fetch_json(url)["results"]
+        if package["Name"] in (name, f"{name}-bin", f"{name}-git")
+    ]
+
+
+def day(seconds: int) -> str:
+    when = datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc)
+    return when.date().isoformat()
+
+
+def in_repology(name: str) -> list[Hit]:
+    packages = fetch_json(f"https://repology.org/api/v1/project/{name}")
+    repos = {package["repo"].partition("_")[0] for package in packages}
+    # `aur` has a row of its own, and `vaur` is a copy of it.
+    systems = sorted(repos - {"aur", "vaur"})
+    more = f" and {len(systems) - SHOWN} more" if len(systems) > SHOWN else ""
+    note = f"in {', '.join(systems[:SHOWN])}{more}"
+    return [Hit("package", name, note)] if systems else []
+
+
+def mac_apps(name: str) -> list[Hit]:
+    hits = []
+    for cask in brew_casks():
+        files = [re.sub(r"\.app$", "", file) for file in cask_targets(cask, ("app",))]
+        if any(same(title, name) for title in (*cask["name"], *files)):
+            hits.append(Hit("app", cask["token"], "cask"))
+    apps = {}
+    for country in ("us", "jp"):
+        url = f"https://itunes.apple.com/search?term={name}&entity=macSoftware"
+        for app in fetch_json(f"{url}&country={country}&limit=200")["results"]:
+            # A title can go on after the name: `Foo: Notes`, `Foo - Notes`.
+            if same(re.split(r":| [-–—|] ", app["trackName"])[0].strip(), name):
+                apps[app["trackId"]] = app
+    for app in apps.values():
+        updated = app["currentVersionReleaseDate"]
+        hits.append(Hit("app", app["trackName"], "App Store", updated))
+    return hits
+
+
+PLACES: dict[str, Callable[[str], list[Hit]]] = {
+    "this Mac": on_this_mac,
+    "Homebrew": in_homebrew,
+    "nixpkgs": in_nixpkgs,
+    "Go": in_go,
+    "GitHub": on_github,
+    "npm": in_npm,
+    "crates.io": in_crates,
+    "PyPI": in_pypi,
+    "Debian": in_debian,
+    "AUR": in_aur,
+    "Repology": in_repology,
+    "Mac apps": mac_apps,
+}
+
+
+def look_up(place: str, names: list[str]) -> dict[str, list[Hit] | None]:
+    """The finds for each name, or None where the place could not be read."""
+    found: dict[str, list[Hit] | None] = {}
+    for name in names:
+        try:
+            found[name] = PLACES[place](name)
+        except Exception as err:  # whatever went wrong, the name is not `free`
+            found[name] = None
+            why = f"{type(err).__name__}: {err}"
+            print(f"{PROG}: {place}: {name}: {why}", file=sys.stderr)
+    return found
+
+
+def commands_first(hits: list[Hit]) -> list[Hit]:
+    return sorted(hits, key=lambda hit: hit.kind != "command")
+
+
+def cell(hits: list[Hit] | None) -> str:
+    if hits is None:
+        return "unread"
+    counts = Counter(hit.kind for hit in commands_first(hits)).items()
+    texts = [f"{n} {kind}" + ("s" if n > 1 else "") for kind, n in counts]
+    return ", ".join(texts) or "free"
+
+
+def report(names: list[str], found: dict[str, dict[str, list[Hit] | None]]) -> str:
+    today = datetime.date.today().isoformat()
+    lines = [f"Checked with `{PROG}` on {today}.", ""]
+    lines.append(f"| place | {' | '.join(names)} |")
+    lines.append("|---" * (len(names) + 1) + "|")
+    for place, by_name in found.items():
+        cells = [cell(by_name[name]) for name in names]
+        lines.append(f"| {place} | {' | '.join(cells)} |")
+    for name in names:
+        lines += ["", f"`{name}`:", ""]
+        rows = [
+            f"- {place}: {'; '.join(texts)}"
+            for place, by_name in found.items()
+            if (texts := describe(by_name[name] or []))
+        ]
+        unread = [place for place, by_name in found.items() if by_name[name] is None]
+        if unread:
+            rows.append(f"- unread: {', '.join(unread)}")
+        lines += rows or ["- nothing found"]
+    return "\n".join(lines)
+
+
+def describe(hits: list[Hit]) -> list[str]:
+    texts = [str(hit) for hit in commands_first(hits)]
+    rest = len(texts) - SHOWN
+    return [*texts[:SHOWN], f"and {rest} more"] if rest > 0 else texts
+
+
+def parse_name(text: str) -> str:
+    if not NAME.fullmatch(text):
+        raise argparse.ArgumentTypeError(
+            f"{text!r} is not a name for a repository and its command: "
+            "use lower-case letters, digits and hyphens"
+        )
+    return text
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        prog=PROG,
+        description=DESCRIPTION,
+        epilog=EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("names", nargs="+", metavar="NAME", type=parse_name)
+    names = list(dict.fromkeys(parser.parse_args().names))
+    if len(names) > MOST_NAMES:
+        parser.error(
+            f"{len(names)} names are too many: give at most {MOST_NAMES} at once, and "
+            "wait a minute between two runs, because GitHub limits code searches"
+        )
+    with ThreadPoolExecutor(len(PLACES)) as pool:
+        # Each place has one thread, so that a site gets one name at a time.
+        answers = pool.map(lambda place: look_up(place, names), PLACES)
+        found = dict(zip(PLACES, answers))
+    print(report(names, found))
+    unread = any(None in by_name.values() for by_name in found.values())
+    return 1 if unread else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
