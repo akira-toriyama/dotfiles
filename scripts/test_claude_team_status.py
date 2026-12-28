@@ -4,11 +4,11 @@ What is pinned:
   1. one line per teammate, in the order of the config: working, idle, a
      question on the lead's screen, a question in the pane, a dead process
   2. a prompt that a teammate only quotes is no prompt, and an input box whose
-     last column is damaged is no question
+     upper border is damaged is no question
   3. the exit status: 0 quiet, 1 unreadable, 2 usage, 3 the human is needed
   4. an unreadable team is never "no teammates": a config that is missing or of
      another shape, a pane that the config does not name, a tmux or ps that
-     refuses
+     refuses or is missing. The Bash sandbox is named only inside it
   5. the second read counts, and `--wait` ends on a question, on the last
      teammate's end and on its deadline
   6. a teammate that Claude Code is still starting ends neither, and one that
@@ -19,7 +19,8 @@ What is pinned:
      about the team as it is, and ends `--wait` after three times
 
 ps, tmux, furrow and claude are stubs first on PATH. The screens are what Claude Code
-2.1.357 drew on 2026-12-24, with shorter rules.
+2.1.357 drew on 2026-12-24, with shorter rules. The damaged name is from 2.1.358,
+2026-12-28.
 """
 
 from __future__ import annotations
@@ -78,6 +79,8 @@ echo "$*" >>"$STUB/claude.log"
 [ -z "${STUB_CLAUDE_FAILS:-}" ] || { echo 'Connection error.' >&2; exit 1; }
 [ ! -e "$STUB/renewed" ] || cp "$STUB/renewed" "$CLAUDE_CONFIG_DIR/.claude.json"
 """
+
+IN_SANDBOX = {"SANDBOX_RUNTIME": "1"}
 
 NOBODY = "no teammates\n\nusage  week 50.5%  Fable 10%  resets 12-27 07:00\n"
 
@@ -138,6 +141,18 @@ TRUST = f"""{TOP}
 
  enter to confirm · esc to cancel
 """
+
+
+def wrapped(screen: str, name: str) -> str:
+    """`screen` with the end of a colour sequence as text in the border.
+
+    It pushes as many characters into the row of the prompt, where the prompt
+    hides the first two.
+    """
+    label = f" @{name} ─"
+    border = RULE[: -len(label)] + "8;38;5;16m" + label
+    rest = "❯ " + border[len(RULE) + 2 :]
+    return screen.replace(box(name)[: len(RULE) + 3], f"{border[: len(RULE)]}\n{rest}")
 
 
 def indented(text: str) -> str:
@@ -231,8 +246,10 @@ class Fixture(unittest.TestCase):
         self.write("screen0", screen)
 
     def env(self, extra: dict[str, str]) -> dict[str, str]:
+        # Claude Code can run the tests in its sandbox.
+        mine = {k: v for k, v in os.environ.items() if k not in IN_SANDBOX}
         return {
-            **os.environ,
+            **mine,
             "PATH": f"{self.bindir}:/usr/bin:/bin",
             "STUB": str(self.root),
             "CLAUDE_CONFIG_DIR": str(self.root / "claude"),
@@ -396,6 +413,27 @@ The pane shows:
                     p = self.run_tool()
                     self.assertEqual((p.returncode, self.states(p)), (0, [state]))
 
+    def test_a_name_that_wraps_into_the_prompt_is_no_question(self) -> None:
+        name = "t-dmc0-review"
+        for active, state in ((True, "working"), (False, "idle")):
+            with self.subTest(state):
+                screen = wrapped(working(name) if active else idle(name), name)
+                self.assertIn("─8;38;5;16m @t-dmc\n❯ review ─\n───", screen)
+                self.one(name, screen, active)
+                p = self.run_tool()
+                self.assertEqual((p.returncode, self.states(p)), (0, [state]))
+
+    def test_a_question_below_what_is_left_of_a_damaged_box(self) -> None:
+        name = "t-dmc0-review"
+        self.one(name, wrapped(working(name), name) + TRUST)
+        self.assertEqual(self.states(self.run_tool()), ["asks-pane"])
+
+    def test_a_question_between_two_rules(self) -> None:
+        for text in ("Which one?\n❯ 1. This one", "❯ 1. This\n  2. That", "❯ "):
+            with self.subTest(text):
+                self.one("t-aaaa-impl", f"{TOP}\n{RULE}\n{text}\n{RULE}\n  esc\n")
+                self.assertEqual(self.states(self.run_tool()), ["asks-pane"])
+
     def test_an_idle_teammate_can_have_a_question_in_its_pane(self) -> None:
         self.one("t-aaaa-impl", TRUST, active=False)
         self.assertEqual(self.states(self.run_tool()), ["asks-pane"])
@@ -482,15 +520,52 @@ class Unreadable(Fixture):
         self.panes("%7 0 98")
         self.assert_unreadable(self.run_tool(), "names no teammate for %7")
 
-    def test_tmux_refuses(self) -> None:
+    def test_ps_or_tmux_fails(self) -> None:
+        """Its own words are the reason. The advice comes in the sandbox only."""
         self.one("t-aaaa-impl", working("t-aaaa-impl"))
-        self.panes("refused")
-        p = self.run_tool()
-        self.assert_unreadable(p, "Operation not permitted", "outside the sandbox")
+        # The system has a ps, so only the stubs may be on PATH.
+        self.stub("ps", PS_STUB.replace("cat", "/bin/cat"))
+        alone = {"PATH": str(self.bindir)}
+        gone = "No such file or directory"
+        refused = "Operation not permitted"
 
-    def test_ps_refuses(self) -> None:
-        p = self.run_tool(STUB_PS_FAILS="1")
-        self.assert_unreadable(p, "Operation not permitted", "outside the sandbox")
+        def no_tmux() -> None:
+            (self.bindir / "tmux").unlink()
+
+        def no_ps() -> None:
+            (self.bindir / "ps").unlink()
+
+        cases: list[tuple[Callable[[], None], dict[str, str], str]] = [
+            (
+                lambda: self.panes("refused"),
+                {},
+                f"read the tmux server {SOCKET} (error connecting to x ({refused})).",
+            ),
+            (
+                lambda: None,
+                {"STUB_PS_FAILS": "1"},
+                f"read the processes (ps: {refused}).",
+            ),
+            (no_tmux, alone, f"run tmux ({gone})."),
+            (no_ps, alone, f"run ps ({gone})."),
+        ]
+        advice = (
+            "claude-team-status: the Bash sandbox blocks ps and tmux: run this"
+            " outside the sandbox.\n"
+        )
+        for fail, env, why in cases:
+            fail()
+            reason = f"claude-team-status: cannot {why}\n"
+            for sandbox, words in (({}, reason), (IN_SANDBOX, reason + advice)):
+                with self.subTest(why, sandbox=sandbox):
+                    p = self.run_tool(**env, **sandbox)
+                    self.assertEqual((p.returncode, p.stdout), (1, ""))
+                    self.assertEqual(p.stderr, words)
+
+    def test_in_the_sandbox_another_reason_stands_alone(self) -> None:
+        p = self.run_tool(**IN_SANDBOX)
+        self.assert_unreadable(p, "0 files")
+        self.assertNotIn("sandbox", p.stderr)
 
 
 class SecondRead(Fixture):
