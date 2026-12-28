@@ -322,6 +322,19 @@ class Unreadable(Brief):
         )
         self.assertEqual(found[MERGED], ["- 無し。"])
 
+    def test_a_part_of_one_open_pull_request(self) -> None:
+        self.prq(degraded=["threads"])
+        self.write("prq-status", "3")
+        p = self.brief()
+        self.assertEqual(
+            self.sections(p, 1)["開いている pull request"],
+            [
+                f"- [[t-aaaa]] {PULLS}/5: `CLEAN`",
+                "  - `prq` が読めなかった: threads",
+            ],
+        )
+        self.assertIn(f"{PULLS}/5: prq could not read: threads\n", p.stderr)
+
     def test_the_start_of_the_lead(self) -> None:
         self.member("t-bbbb", "done", "- ✅ `dotfiles#4` merged → `done`\n")
         self.answers(p5=OPEN, p4=merged_at("2026-12-27T10:00:00Z"))

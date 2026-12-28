@@ -128,7 +128,7 @@ def short(sha: str) -> str:
 
 def read_open(pull: Pull, report: Report) -> None:
     try:
-        got = ask_prq(pull)
+        got = ask_prq(pull, report)
     except UNREADABLE as err:
         report.unreadable("pr", pull.url, err)
         return
