@@ -3,7 +3,8 @@
 What is pinned:
   1. one line per teammate, in the order of the config: working, idle, a
      question on the lead's screen, a question in the pane, a dead process
-  2. a prompt that a teammate only quotes is no prompt
+  2. a prompt that a teammate only quotes is no prompt, and an input box whose
+     last column is damaged is no question
   3. the exit status: 0 quiet, 1 unreadable, 2 usage, 3 the human is needed
   4. an unreadable team is never "no teammates": a config that is missing or of
      another shape, a pane that the config does not name, a tmux or ps that
@@ -382,6 +383,18 @@ The pane shows:
         name = "t-aaaa-impl"
         self.one(name, TOP + indented(box(name)) + TRUST)
         self.assertEqual(self.states(self.run_tool()), ["asks-pane"])
+
+    def test_a_damaged_last_column_of_the_input_box_is_no_question(self) -> None:
+        name = "t-aaaa-impl"
+        for last in ("4", ""):
+            for active, state in ((True, "working"), (False, "idle")):
+                with self.subTest(last=last, state=state):
+                    screen = working(name) if active else idle(name)
+                    damaged = screen.replace(f"@{name} ─", f"@{name} {last}")
+                    self.assertNotEqual(damaged, screen)
+                    self.one(name, damaged, active)
+                    p = self.run_tool()
+                    self.assertEqual((p.returncode, self.states(p)), (0, [state]))
 
     def test_an_idle_teammate_can_have_a_question_in_its_pane(self) -> None:
         self.one("t-aaaa-impl", TRUST, active=False)

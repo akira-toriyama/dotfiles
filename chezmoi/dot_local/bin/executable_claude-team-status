@@ -19,7 +19,8 @@ docs/agent-teams.md, "What tells that a teammate waits"):
     takes the place of the input box, whose upper border ends in the teammate's
     name; the box about the lead's approval starts in column 0. Text that a
     teammate only shows is indented, so a page that quotes a prompt is no
-    prompt.
+    prompt. The last column of the border does not count: a stray character can
+    stand there until the pane changes its size.
   - the usage: `cachedUsageUtilization` in ~/.claude.json, which Claude Code
     writes for itself and documents nowhere. When it is older than 10 minutes,
     `claude -p /usage` renews it, in 6 seconds (2.1.358, 2026-12-25). --safe-mode
@@ -273,7 +274,8 @@ def judge(
         return "starting", ()
     if rows < MIN_ROWS:
         return "too-short", ()
-    border = re.compile(rf"─+ @{re.escape(name)} ─+$")
+    # Any character, or none, in the last column.
+    border = re.compile(rf"─+ @{re.escape(name)}(?: .)?$")
     if any(border.match(line) for line in lines):
         return ("working" if active else "idle"), ()
     rules = [i for i, line in enumerate(lines) if RULE.match(line)]

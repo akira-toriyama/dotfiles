@@ -247,6 +247,11 @@ No single source holds all of them. Measured with two test leads in Rex 1.0.1 an
   `TaskStop` then removed the teammate and its pane.
 - A question starts in the first column of the pane, and so do both borders of the input box. Text that a teammate
   prints or quotes is indented. The words of a prompt alone therefore do not show that a teammate waits.
+- `claude-team-status` ignores the last column of the input box's upper border, because a stray character can stay
+  there. On 2026-12-27 the border of a working teammate ended in `@t-6dw8-impl 4`, just after two teammates had been
+  started. A `4` written into that cell by hand stayed for 20 seconds and through a `SIGWINCH`, and was gone once the
+  pane was one row lower. Splits and resizes of a working session left none behind (444 checks). A question that opened
+  over such a border replaced the whole border (3 of 3; all on 2.1.358, 2026-12-28).
 - In a low pane, Claude Code cuts the box `Waiting for team lead approval` from its lower end. Its first line and the
   upper border of the input box were both there in panes of 7 to 30 rows. A pane of 3 rows had no border.
 - `tmux -L <server> attach -t <pane> \; resize-pane -Z` showed that one pane alone, and the whole question whether to
