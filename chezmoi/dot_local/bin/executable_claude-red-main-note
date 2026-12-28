@@ -9,9 +9,9 @@
 # of dotfiles, and the next 6 issues were opened and closed by CI without a reaction
 # (projects t-j09q). The user chose this hook over the notifications (2026-12-27).
 #
-# Which issues. Two workflows open one, comment on it at each further red run, and
-# close it when `main` is green:
-#   - ci.yml of dotfiles: `CI red on main`
+# Which issues. Two workflows open one for each check that fails on `main`, comment on
+# it at each further red run, and close it when that check is green:
+#   - ci.yml of dotfiles: `CI red on main: <job id>`
 #   - formula.yml of homebrew-tap: `formula CI red on main` and
 #     `formula red on main: <formula>`
 # So the hook takes "red on main" in the title. It takes the issues of
@@ -104,7 +104,7 @@ case $? in
       | .nameWithOwner as $repo
       | .issues.nodes[] | select(.title | contains("red on main")) | {repo: $repo} + . ]
     | if . == [] then empty else
-        "main の CI が赤い repo があります。CI が開いた次の issue が、まだ閉じていません。人間は気づいていないものとして、落ちた原因を見て、最初の返答で伝えてください。issue は、main が緑に戻ると CI が閉じます。\n\n"
+        "main の CI が赤い repo があります。CI が開いた次の issue が、まだ閉じていません。人間は気づいていないものとして、落ちた原因を見て、最初の返答で伝えてください。issue は、落ちた検査が main で緑になると CI が閉じます。\n\n"
         + (.[:20] | map(item) | join("\n"))
         + if length > 20 then "\n- ほか \(length - 20) 件: `\($list)`" else "" end
       end
