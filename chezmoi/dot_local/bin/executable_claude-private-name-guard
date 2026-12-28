@@ -36,13 +36,20 @@
 #
 # The board (projects) is private, and its name is no secret: the public repos
 # link to it. The names are cached for an hour in ~/.cache/claude-private-name-guard.
-# When `gh` fails, an older cache serves. Without one the push goes through,
-# with one line that says so: a guard that needs GitHub would otherwise stop
-# every lead while GitHub refuses the calls.
+# When `gh` fails or does not answer, an older cache serves. Without one the push
+# goes through, with one line that says so: a guard that needs GitHub would
+# otherwise stop every lead while GitHub refuses the calls.
 #
-# Fail-open: no jq, git, perl or mask.awk, unparseable stdin, another tool →
-# allow. Escape hatch for an ordinary word: CLAUDE_ALLOW_PRIVATE_NAME=1 in the
-# command text, a literal marker because a hook never sees the call's env.
+# The deadlines for one push add up to 34 s, below the 40 s that settings.json
+# gives the hook: 8 for `gh`, 12, 5 and 5 for the reads, and 1 more for each of
+# the four when SIGTERM does not end it. With every command hung, the hook took
+# 34.8 s (2026-12-28).
+#
+# Fail-open: no jq, git or mask.awk, unparseable stdin, another tool → allow. No
+# `timeout` → the commits and files are not read, and the push goes through with
+# one line that says so. Escape hatch for an ordinary word:
+# CLAUDE_ALLOW_PRIVATE_NAME=1 in the command text, a literal marker because a hook
+# never sees the call's env.
 #
 # Known blind spots (miss a name, never block a good push):
 #   - the body or title of a pull request, a comment, a release, a branch name,
@@ -62,6 +69,8 @@
 #     after a form that mask.awk misreads. Its header lists them.
 #   - a merge commit, the content of a binary file, and a name that is split over
 #     two lines.
+#   - a call with two or more pushes whose reads reach their deadlines: together
+#     they can take longer than the 40 s of the hook.
 # Known false positive: in a call that commits and pushes, a name in a file that
 # it does not commit, or in its text for another reason (`cd …/<private>`). The push
 # passes as a call of its own.
@@ -76,7 +85,7 @@ board=projects
 
 input=$(cat 2>/dev/null) || exit 0
 case $input in *push*) ;; *) exit 0 ;; esac
-for tool in jq git perl; do command -v "$tool" >/dev/null 2>&1 || exit 0; done
+for tool in jq git; do command -v "$tool" >/dev/null 2>&1 || exit 0; done
 cmd=$(printf '%s' "$input" |
   jq -r 'select(.tool_name == "Bash") | .tool_input.command // empty' 2>/dev/null) || exit 0
 case $cmd in
@@ -196,8 +205,10 @@ pushes=$(printf '%s\n' "$cmd" | LC_ALL=C awk -v join=1 -f "$mask" 2>/dev/null |
   LC_ALL=C awk -v cwd="$cwd" "$find_pushes" 2>/dev/null | sort -u)
 [ -n "$pushes" ] || exit 0
 
-# Runs a command with a deadline in seconds. macOS has no `timeout` of its own.
-within() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@" 2>/dev/null; }
+# Runs a command with a deadline in seconds, which ends its children too. Not
+# `perl -e 'alarm N; exec @ARGV'`: `gh` is a Go program and ignores SIGALRM, and the
+# `grep` that `xargs` started would run on and keep the pipe open.
+within() { timeout -k 1 "$@" 2>/dev/null; }
 
 # Prints the name of the repo of $owner that a URL points to, in lower case.
 repo_of() {
@@ -300,8 +311,8 @@ added() {
     # shellcheck disable=SC2086
     (cd "$top" && git ls-files -oz --exclude-standard | within 5 xargs -0 grep -nHIiF -e "$(printf '%s\n' $names)" --) |
       names_in grep
-    # xargs exits 1 or 123 when no line matches, and 142 at the deadline.
-    [ "${PIPESTATUS[0]}" -ne 142 ] || failed=1
+    # xargs exits 1 or 123 when no line matches.
+    case ${PIPESTATUS[0]} in 0 | 1 | 123) ;; *) failed=1 ;; esac
     git -C "$top" -c core.quotePath=false ls-files -o --exclude-standard | names_in path
   fi
   return "$failed"
@@ -346,7 +357,7 @@ while IFS=$'\037' read -r dir remote does refs; do
     break
   done
 
-  found=$(added "$does" "$refs") || unread="$repo への push の中身を、時間内に最後まで読めませんでした"
+  found=$(added "$does" "$refs") || unread="$repo への push の中身を、最後まで読めませんでした"
   [ -z "$does" ] || found=$found$'\n'$(printf '%s\n' "$cmd" | names_in text)
   found=$(printf '%s\n' "$found" | grep . | awk '!seen[$0]++')
   for name in $(printf '%s\n' "$found" | cut -f 1 | sort -u); do
