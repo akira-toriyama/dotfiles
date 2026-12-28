@@ -124,6 +124,10 @@ class StatusFailed(Exception):
     pass
 
 
+class CommandFailed(StatusFailed):
+    """ps or tmux did not start, or refused to answer."""
+
+
 class UsageFailed(Exception):
     pass
 
@@ -161,20 +165,14 @@ def output(args: list[str]) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(args, capture_output=True, encoding="utf-8", check=False)
     except OSError as err:
-        raise StatusFailed(
-            f"cannot run {args[0]} ({err.strerror}). The Bash sandbox blocks ps"
-            " and tmux: run this outside the sandbox."
-        ) from None
+        raise CommandFailed(f"cannot run {args[0]} ({err.strerror}).") from None
 
 
 def ancestors() -> list[int]:
     """The processes above this one, the nearest first."""
     ps = output(["ps", "-axo", "pid=,ppid="])
     if ps.returncode != 0:
-        raise StatusFailed(
-            f"cannot read the processes ({ps.stderr.strip()}). The Bash sandbox"
-            " blocks ps: run this outside the sandbox."
-        )
+        raise CommandFailed(f"cannot read the processes ({ps.stderr.strip()}).")
     parent = {}
     for line in ps.stdout.splitlines():
         pid, ppid = line.split()
@@ -247,10 +245,8 @@ def panes(socket: str) -> dict[str, tuple[bool, int]]:
         # The server ends with its last pane.
         if re.search(r"no server running|No such file or directory", tmux.stderr):
             return {}
-        raise StatusFailed(
-            f"cannot read the tmux server {socket} ({tmux.stderr.strip()}). The Bash"
-            " sandbox blocks tmux: run this outside the sandbox."
-        )
+        why = tmux.stderr.strip()
+        raise CommandFailed(f"cannot read the tmux server {socket} ({why}).")
     rows = (line.split() for line in tmux.stdout.splitlines())
     return {pane: (dead == "1", int(height)) for pane, dead, height in rows}
 
@@ -258,7 +254,7 @@ def panes(socket: str) -> dict[str, tuple[bool, int]]:
 def screen(socket: str, pane: str) -> list[str]:
     tmux = output(["tmux", "-L", socket, "capture-pane", "-p", "-t", pane])
     if tmux.returncode != 0:
-        raise StatusFailed(f"cannot read the pane {pane} ({tmux.stderr.strip()}).")
+        raise CommandFailed(f"cannot read the pane {pane} ({tmux.stderr.strip()}).")
     return [line.rstrip() for line in tmux.stdout.splitlines() if line.strip()]
 
 
@@ -525,6 +521,13 @@ def main() -> int:
             time.sleep(min(poll, left))
     except StatusFailed as err:
         print(f"{PROG}: {err}", file=sys.stderr)
+        # Claude Code sets this variable in the sandbox only (2.1.358).
+        if isinstance(err, CommandFailed) and "SANDBOX_RUNTIME" in os.environ:
+            print(
+                f"{PROG}: the Bash sandbox blocks ps and tmux: run this outside the"
+                " sandbox.",
+                file=sys.stderr,
+            )
         return 1
 
 

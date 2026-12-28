@@ -8,7 +8,7 @@ What is pinned:
   3. the exit status: 0 quiet, 1 unreadable, 2 usage, 3 the human is needed
   4. an unreadable team is never "no teammates": a config that is missing or of
      another shape, a pane that the config does not name, a tmux or ps that
-     refuses
+     refuses or is missing. The Bash sandbox is named only inside it
   5. the second read counts, and `--wait` ends on a question, on the last
      teammate's end and on its deadline
   6. a teammate that Claude Code is still starting ends neither, and one that
@@ -78,6 +78,8 @@ echo "$*" >>"$STUB/claude.log"
 [ -z "${STUB_CLAUDE_FAILS:-}" ] || { echo 'Connection error.' >&2; exit 1; }
 [ ! -e "$STUB/renewed" ] || cp "$STUB/renewed" "$CLAUDE_CONFIG_DIR/.claude.json"
 """
+
+IN_SANDBOX = {"SANDBOX_RUNTIME": "1"}
 
 NOBODY = "no teammates\n\nusage  week 50.5%  Fable 10%  resets 12-27 07:00\n"
 
@@ -231,8 +233,10 @@ class Fixture(unittest.TestCase):
         self.write("screen0", screen)
 
     def env(self, extra: dict[str, str]) -> dict[str, str]:
+        # Claude Code can run the tests in its sandbox.
+        mine = {k: v for k, v in os.environ.items() if k not in IN_SANDBOX}
         return {
-            **os.environ,
+            **mine,
             "PATH": f"{self.bindir}:/usr/bin:/bin",
             "STUB": str(self.root),
             "CLAUDE_CONFIG_DIR": str(self.root / "claude"),
@@ -482,15 +486,52 @@ class Unreadable(Fixture):
         self.panes("%7 0 98")
         self.assert_unreadable(self.run_tool(), "names no teammate for %7")
 
-    def test_tmux_refuses(self) -> None:
+    def test_ps_or_tmux_fails(self) -> None:
+        """Its own words are the reason. The advice comes in the sandbox only."""
         self.one("t-aaaa-impl", working("t-aaaa-impl"))
-        self.panes("refused")
-        p = self.run_tool()
-        self.assert_unreadable(p, "Operation not permitted", "outside the sandbox")
+        # The system has a ps, so only the stubs may be on PATH.
+        self.stub("ps", PS_STUB.replace("cat", "/bin/cat"))
+        alone = {"PATH": str(self.bindir)}
+        gone = "No such file or directory"
+        refused = "Operation not permitted"
 
-    def test_ps_refuses(self) -> None:
-        p = self.run_tool(STUB_PS_FAILS="1")
-        self.assert_unreadable(p, "Operation not permitted", "outside the sandbox")
+        def no_tmux() -> None:
+            (self.bindir / "tmux").unlink()
+
+        def no_ps() -> None:
+            (self.bindir / "ps").unlink()
+
+        cases: list[tuple[Callable[[], None], dict[str, str], str]] = [
+            (
+                lambda: self.panes("refused"),
+                {},
+                f"read the tmux server {SOCKET} (error connecting to x ({refused})).",
+            ),
+            (
+                lambda: None,
+                {"STUB_PS_FAILS": "1"},
+                f"read the processes (ps: {refused}).",
+            ),
+            (no_tmux, alone, f"run tmux ({gone})."),
+            (no_ps, alone, f"run ps ({gone})."),
+        ]
+        advice = (
+            "claude-team-status: the Bash sandbox blocks ps and tmux: run this"
+            " outside the sandbox.\n"
+        )
+        for fail, env, why in cases:
+            fail()
+            reason = f"claude-team-status: cannot {why}\n"
+            for sandbox, words in (({}, reason), (IN_SANDBOX, reason + advice)):
+                with self.subTest(why, sandbox=sandbox):
+                    p = self.run_tool(**env, **sandbox)
+                    self.assertEqual((p.returncode, p.stdout), (1, ""))
+                    self.assertEqual(p.stderr, words)
+
+    def test_in_the_sandbox_another_reason_stands_alone(self) -> None:
+        p = self.run_tool(**IN_SANDBOX)
+        self.assert_unreadable(p, "0 files")
+        self.assertNotIn("sandbox", p.stderr)
 
 
 class SecondRead(Fixture):
