@@ -77,7 +77,7 @@ flowchart TD
 - **CI の job（[.github/workflows/ci.yml](.github/workflows/ci.yml)、push と PR で起動）**:
   - `nix flake check --no-build` — Nix の型 / eval の検査（Linux runner）
   - `lint` — `scripts/lint` を 1 回で（ruff / mypy --strict / shfmt / shellcheck / actionlint / typos / lychee --offline / gitleaks / `.tmpl` は render した後に shellcheck / code span の中のパスの存在）。**同じコマンドが手元でも動く**: `nix develop .#lint --command scripts/lint`
-  - `script test` — `scripts/` の unittest
+  - `script test` — `scripts/` の unittest。**同じコマンドが手元でも動く**: `nix develop .#lint --command python3 scripts/run_tests.py`
   - 規約の検査 — `chezmoi/` の下の shebang 付きスクリプトに、`executable_` prefix を強制する（例外: `run_*` / `modify_*` / `.chezmoiscripts/`）
   - `chezmoi templates render` — すべての `.tmpl` を `execute-template` で検証する
 - **merge の前に CI の緑を確かめる。** 失敗したら、**新しい commit** で直す（`--amend` / `--force` push / 履歴の書き換えが許されるかの正本は、「作業の絶対ルール」の 4）。
