@@ -51,6 +51,7 @@ repo 名は、アプリ名と同じにする。CLI なら、打つ command の�
    - Mac アプリを作るなら、`Mac apps` に同じ名前のアプリがある。
 
    command を入れない library や repo と、1 年より前に更新が止まった別の種類の command だけなら、残してよい。
+   `commands unknown` の付いた package は、command を入れるものとして扱う。
 4. 残った候補を web でも検索し、同じ分野の製品やサービスの名前なら外す。`repo-name-check` は web を見ない。
 5. `repo-name-check` の出力と、候補ごとの残した理由か外した理由を、task か epic の本文に残す。
 6. 残った候補から名前を選ぶ。人間が名前を任せていなければ、候補と理由を見せて選んでもらう。repo を作るのは、その後。

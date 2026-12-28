@@ -18,6 +18,7 @@ Tests: scripts/test_repo_name_check.py (unittest, run in CI).
 from __future__ import annotations
 
 import argparse
+import configparser
 import contextlib
 import datetime
 import functools
@@ -30,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from collections import Counter
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
@@ -56,7 +58,7 @@ places:
   npm         the package, and the commands of the first 250 packages that a search
               finds
   crates.io   the crate, and the commands of the first 30 crates with the name in theirs
-  PyPI        the package
+  PyPI        the package, and the commands in the smallest wheel of its release
   Debian      the commands of the packages in the stable release
   AUR         the package, also with -bin or -git after the name
   Repology    the package in the other Linux and BSD distributions
@@ -68,7 +70,9 @@ that are only for macOS, and what a search finds after its first results.
 EPILOG = """\
 Upper and lower case count as the same. A cell says `free`, or counts what was found.
 The list under the table names the finds, commands first, with the month of the last
-update if the place tells it. The run takes about half a minute for each name.
+update if the place tells it. `commands unknown` marks a package that may install a
+command of that name: the place does not say. The run takes about half a minute for each
+name.
 
 exit status:
   0  every place was read; a name can still be in use
@@ -79,12 +83,14 @@ exit status:
 # GitHub allows 10 code searches a minute, and each name needs one.
 MOST_NAMES = 8
 MOST_CRATES = 30
+MOST_WHEEL = 50_000_000  # bytes
 SHOWN = 6
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 BREW = "https://formulae.brew.sh/api"
 GO = "https://pkg.go.dev/v1"
 NIX = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.xz"
+UNKNOWN = "commands unknown"
 
 
 class Unread(Exception):
@@ -157,7 +163,10 @@ def fetch_json(url: str) -> Any:
 
 def github(kind: str, query: str) -> Any:
     args = ("-X", "GET", f"search/{kind}", "-f", f"q={query}", "-f", "per_page=100")
-    return json.loads(run("gh", "api", *args))["items"]
+    answer = json.loads(run("gh", "api", *args))
+    if answer["incomplete_results"]:
+        raise Unread(f"GitHub ran out of time in its search: {query}")
+    return answer["items"]
 
 
 def each(function: Callable[[Any], Hit | None], items: Iterable[Any]) -> list[Hit]:
@@ -265,7 +274,12 @@ def go_date(module: str, version: str) -> str:
     # of such versions: v0.0.0-20261018214702-5ade2d92e3ab.
     if untagged := re.search(r"[-.](\d{4})(\d\d)(\d\d)\d{6}-[0-9a-f]{12}$", version):
         return "-".join(untagged.groups())
-    versions = fetch_json(f"{GO}/versions/{module}?limit=1")["items"]
+    try:
+        versions = fetch_json(f"{GO}/versions/{module}?limit=1")["items"]
+    except Unread:
+        # A search can give a package as its own module, and the versions of that are
+        # an HTTP 400 each time. The find counts without its date.
+        return ""
     return str(versions[0]["commitTime"])
 
 
@@ -369,24 +383,57 @@ def in_pypi(name: str) -> list[Hit]:
     if found is None:
         return []
     package = json.loads(found)
-    files = package["urls"]
+    title, files = package["info"]["name"], package["urls"]
     updated = files[0]["upload_time_iso_8601"] if files else ""
-    return [Hit("package", package["info"]["name"], updated=updated)]
+    commands = wheel_commands(files)
+    if commands is None:
+        return [Hit("package", title, UNKNOWN, updated)]
+    is_command = any(same(command, name) for command in commands)
+    return [Hit("command" if is_command else "package", title, updated=updated)]
+
+
+def wheel_commands(files: list[dict[str, Any]]) -> list[str] | None:
+    """The commands that a release on PyPI installs, or None if no wheel tells them."""
+    wheels = [file for file in files if file["packagetype"] == "bdist_wheel"]
+    wheel = min(wheels, key=lambda file: int(file["size"]), default=None)
+    if wheel is None or wheel["size"] > MOST_WHEEL:
+        return None
+    commands = []
+    with tempfile.TemporaryDirectory() as folder:
+        curl("--fail", "-o", f"{folder}/wheel", wheel["url"])
+        with zipfile.ZipFile(f"{folder}/wheel") as archive:
+            for path in archive.namelist():
+                parent, _, file = path.rpartition("/")
+                if parent.endswith(".data/scripts"):
+                    commands.append(re.sub(r"\.exe$", "", file))
+                elif parent.endswith(".dist-info") and file == "entry_points.txt":
+                    points = configparser.RawConfigParser(delimiters="=", strict=False)
+                    points.read_string(archive.read(path).decode())
+                    for kind in ("console_scripts", "gui_scripts"):
+                        if points.has_section(kind):
+                            commands += points.options(kind)
+    return commands
 
 
 def in_debian(name: str) -> list[Hit]:
-    page = fetch(
-        "https://packages.debian.org/search?searchon=contents&mode=exactfilename"
-        f"&suite=stable&arch=any&keywords={name}"
-    )
-    rows = re.findall(r'<td class="file">(.*?)</td>\s*<td>(.*?)</td>', page, re.DOTALL)
-    if not rows and 'id="psearchnoresult"' not in page:
-        raise Unread("packages.debian.org: the page has neither files nor `no results`")
     hits = []
-    for file, packages in ([strip_tags(cell) for cell in row] for row in rows):
-        if re.match(r"(?:/usr)?/(?:s?bin|games)/[^/]+$", file):
-            # The architectures follow the name of a package: `foo [not mipsel]`.
-            hits.append(Hit("command", re.sub(r" \[[^]]*\]", "", packages)))
+    # Not a search for the bare file name: the page stops after about 100 files, and for
+    # `test` none of them is /usr/bin/test.
+    for ending in (f"bin/{name}", f"games/{name}"):
+        page = fetch(
+            "https://packages.debian.org/search?searchon=contents&mode=path"
+            f"&suite=stable&arch=any&keywords={ending}"
+        )
+        row = r'<td class="file">(.*?)</td>\s*<td>(.*?)</td>'
+        rows = re.findall(row, page, re.DOTALL)
+        if not rows and 'id="psearchnoresult"' not in page:
+            raise Unread("packages.debian.org: neither files nor `no results`")
+        if "search was too wide" in page:
+            raise Unread(f"packages.debian.org: too many files end in {ending}")
+        for file, packages in ([strip_tags(cell) for cell in row] for row in rows):
+            if re.match(r"(?:/usr)?/(?:s?bin|games)/[^/]+$", file):
+                # The architectures follow the name of a package: `foo [not mipsel]`.
+                hits.append(Hit("command", re.sub(r" \[[^]]*\]", "", packages)))
     return hits
 
 
@@ -395,11 +442,14 @@ def strip_tags(cell: str) -> str:
 
 
 def in_aur(name: str) -> list[Hit]:
-    url = f"https://aur.archlinux.org/rpc/v5/search/{name}?by=name"
+    # Not a search: for `git` that is an error, `Too many package results`.
+    names = "&".join(f"arg%5B%5D={name}{end}" for end in ("", "-bin", "-git"))
+    answer = fetch_json(f"https://aur.archlinux.org/rpc/v5/info?{names}")
+    if answer["type"] == "error":  # with HTTP 200 and an empty list of results
+        raise Unread(f"aur.archlinux.org: {answer['error']}")
     return [
-        Hit("package", package["Name"], updated=day(package["LastModified"]))
-        for package in fetch_json(url)["results"]
-        if package["Name"] in (name, f"{name}-bin", f"{name}-git")
+        Hit("package", package["Name"], UNKNOWN, day(package["LastModified"]))
+        for package in answer["results"]
     ]
 
 
@@ -409,27 +459,41 @@ def day(seconds: int) -> str:
 
 
 def in_repology(name: str) -> list[Hit]:
-    packages = fetch_json(f"https://repology.org/api/v1/project/{name}")
-    repos = {package["repo"].partition("_")[0] for package in packages}
-    # `aur` has a row of its own, and `vaur` is a copy of it.
-    systems = sorted(repos - {"aur", "vaur"})
-    more = f" and {len(systems) - SHOWN} more" if len(systems) > SHOWN else ""
-    note = f"in {', '.join(systems[:SHOWN])}{more}"
-    return [Hit("package", name, note)] if systems else []
+    # Repology splits a name that several projects share, and then no project has it:
+    # the packages `ruff` are in `ruff-python-linter` and `ruff-unclassified`. The
+    # search starts at the name, because it gives 200 projects at most.
+    url = f"https://repology.org/api/v1/projects/{name}/?search={name}"
+    hits = []
+    for project, packages in fetch_json(url).items():
+        repos = {
+            package["repo"].partition("_")[0]
+            for package in packages
+            if same(package["visiblename"].rpartition("/")[2], name) or project == name
+        }
+        # `aur` has a row of its own, and `vaur` is a copy of it.
+        systems = sorted(repos - {"aur", "vaur"})
+        if systems and f"{project}-".startswith(f"{name}-"):
+            more = f" and {len(systems) - SHOWN} more" if len(systems) > SHOWN else ""
+            note = f"in {', '.join(systems[:SHOWN])}{more}"
+            hits.append(Hit("package", project, note))
+    return hits
 
 
 def mac_apps(name: str) -> list[Hit]:
+    def is_name(title: str) -> bool:  # `Foo Bar` is the app of `foobar` and `foo-bar`
+        return same(re.sub(r"[ -]", "", title), name.replace("-", ""))
+
     hits = []
     for cask in brew_casks():
         files = [re.sub(r"\.app$", "", file) for file in cask_targets(cask, ("app",))]
-        if any(same(title, name) for title in (*cask["name"], *files)):
+        if any(is_name(title) for title in (*cask["name"], *files)):
             hits.append(Hit("app", cask["token"], "cask"))
     apps = {}
     for country in ("us", "jp"):
         url = f"https://itunes.apple.com/search?term={name}&entity=macSoftware"
         for app in fetch_json(f"{url}&country={country}&limit=200")["results"]:
             # A title can go on after the name: `Foo: Notes`, `Foo - Notes`.
-            if same(re.split(r":| [-–—|] ", app["trackName"])[0].strip(), name):
+            if is_name(re.split(r":| [-–—|] ", app["trackName"])[0]):
                 apps[app["trackId"]] = app
     for app in apps.values():
         updated = app["currentVersionReleaseDate"]

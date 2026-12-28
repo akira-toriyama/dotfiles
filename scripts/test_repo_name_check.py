@@ -24,6 +24,7 @@ import re
 import sqlite3
 import sys
 import unittest
+import zipfile
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -58,6 +59,20 @@ FILES = """
 """
 
 
+TOO_WIDE = f"{FILES}<p>Note: Your search was too wide so we will only display …</p>"
+POINTS = "[console_scripts]\nfoo = foo:main [cli]\n\n[other]\nbar = foo:bar\n"
+
+
+def wheel(name: str, size: int = 9, kind: str = "bdist_wheel") -> dict[str, Any]:
+    url = f"https://files.pythonhosted.org/{name}"
+    return {
+        "packagetype": kind,
+        "size": size,
+        "url": url,
+        "upload_time_iso_8601": DAY,
+    }
+
+
 def go_item(path: str, module: str, version: str = "v1.0.0") -> dict[str, str]:
     return {"packagePath": path, "modulePath": module, "version": version}
 
@@ -84,9 +99,10 @@ FREE: dict[str, Any] = {
     "pkg.go.dev/v1/search": {"items": None, "total": 0},
     "registry.npmjs.org/-/v1/search": {"objects": []},
     "crates.io/api/v1/crates?q=": {"crates": []},
-    "packages.debian.org": NO_FILES,
-    "aur.archlinux.org": {"results": []},
-    "repology.org": [],
+    "keywords=bin/": NO_FILES,
+    "keywords=games/": NO_FILES,
+    "aur.archlinux.org": {"type": "multiinfo", "results": []},
+    "repology.org": {},
     "itunes.apple.com": {"results": []},
 }
 # The answers about `foo`, which every place has.
@@ -119,16 +135,26 @@ TAKEN: dict[str, Any] = {
     "crates/foo-cli/0.1.0": {"version": {"bin_names": ["foo"]}},
     "pypi.org/pypi/foo/json": {
         "info": {"name": "foo"},
-        "urls": [{"upload_time_iso_8601": DAY}],
+        "urls": [wheel("points"), wheel("none", size=10)],
     },
-    "packages.debian.org": FILES,
+    "keywords=bin/": FILES,
     "aur.archlinux.org": {
-        "results": [
-            {"Name": "foo-bin", "LastModified": 1791317938},
-            {"Name": "foobar", "LastModified": 1791317938},
-        ]
+        "type": "multiinfo",
+        "results": [{"Name": "foo-bin", "LastModified": 1791317938}],
     },
-    "repology.org": [{"repo": "alpine_3_24"}, {"repo": "alpine_edge"}, {"repo": "aur"}],
+    "repology.org": {
+        "foo": [
+            {"repo": "alpine_3_24", "visiblename": "foo"},
+            {"repo": "alpine_edge", "visiblename": "foo-doc"},
+            {"repo": "aur", "visiblename": "foo"},
+        ],
+        "foo-linter": [
+            {"repo": "gentoo", "visiblename": "dev-util/foo"},
+            {"repo": "debian_13", "visiblename": "python3-foo"},
+        ],
+        "foo-lsp": [{"repo": "debian_13", "visiblename": "foo-lsp"}],
+        "python:foo": [{"repo": "debian_13", "visiblename": "foo"}],
+    },
     "itunes.apple.com": {
         "results": [
             {
@@ -156,6 +182,12 @@ class World:
         self.web = web
         self.taken = taken
         self.gh_fails = False
+        self.gh_is_cut_off = False
+        self.wheels: dict[str, dict[str, str]] = {
+            "points": {"foo-1.dist-info/entry_points.txt": POINTS},
+            "script": {"foo-1.data/scripts/foo.exe": ""},
+            "none": {"foo/__init__.py": "", "foo-1.dist-info/METADATA": ""},
+        }
         self.curls: list[tuple[str, ...]] = []
 
     def run(self, *command: str) -> str:
@@ -166,6 +198,11 @@ class World:
     def curl(self, command: tuple[str, ...]) -> str:
         self.curls.append(command)
         if "-o" in command:
+            if files := self.wheels.get(command[-1].rpartition("/")[2]):
+                target = command[command.index("-o") + 1]
+                with zipfile.ZipFile(target, "w") as archive:
+                    for path, text in files.items():
+                        archive.writestr(path, text)
             return ""
         for part, body in self.web.items():
             if part in command[-1]:
@@ -192,11 +229,15 @@ class World:
                 {"repository": {"full_name": "me/x"}, "path": "cmd/foo/main.go"},
                 {"repository": {"full_name": "me/y"}, "path": "cmd/foo/bar/main.go"},
             ]
-            return json.dumps({"items": files if self.taken else []})
+            return self.found(files)
         if "search/repositories" in command:
             other = {**REPO, "name": "foobar"}
-            return json.dumps({"items": [REPO, other] if self.taken else []})
+            return self.found([REPO, other])
         return json.dumps(REPO)
+
+    def found(self, items: list[dict[str, Any]]) -> str:
+        some = items if self.taken else []
+        return json.dumps({"incomplete_results": self.gh_is_cut_off, "items": some})
 
     def zsh(self, command: tuple[str, ...]) -> str:
         return f"{command[-1]}: {'builtin' if self.taken else 'none'}\n"
@@ -240,10 +281,10 @@ class TestRepoNameCheck(unittest.TestCase):
                 "GitHub": "1 repo",
                 "npm": "2 commands, 1 package",
                 "crates.io": "1 command, 1 package",
-                "PyPI": "1 package",
+                "PyPI": "1 command",
                 "Debian": "1 command",
                 "AUR": "1 package",
-                "Repology": "1 package",
+                "Repology": "2 packages",
                 "Mac apps": "2 apps",
             },
         )
@@ -253,8 +294,10 @@ class TestRepoNameCheck(unittest.TestCase):
             "command `github.com/me/x/cmd/foo` (updated 2026-10); "
             "module `example.com/foo` (updated 2026-10)",
             "- GitHub: repo `me/Foo` (Go, stars: 3, updated 2026-10)",
+            "- PyPI: command `foo` (updated 2026-10)",
             "- Debian: command `foo-utils`",
-            "- Repology: package `foo` (in alpine)",
+            "- AUR: package `foo-bin` (commands unknown, updated 2026-10)",
+            "- Repology: package `foo` (in alpine); package `foo-linter` (in gentoo)",
         ):
             self.assertIn(line, out.splitlines())
 
@@ -272,7 +315,8 @@ class TestRepoNameCheck(unittest.TestCase):
             "pkg.go.dev/v1/search": ("Go",),
             "registry.npmjs.org/-/v1/search": ("npm",),
             "crates.io/api/v1/crates?q=": ("crates.io",),
-            "packages.debian.org": ("Debian",),
+            "keywords=bin/": ("Debian",),
+            "keywords=games/": ("Debian",),
             "aur.archlinux.org": ("AUR",),
             "repology.org": ("Repology",),
             "itunes.apple.com": ("Mac apps",),
@@ -302,6 +346,59 @@ class TestRepoNameCheck(unittest.TestCase):
         with mock.patch.object(World, "tar", return_value=""):
             code, out, _ = self.check(World(FREE, taken=False), "foo")
         self.assertEqual((code, self.cells(out)["nixpkgs"]), (1, "unread"))
+
+    def test_unread_answers_with_status_200(self) -> None:
+        answers = {
+            "AUR": (
+                "aur.archlinux.org",
+                {"type": "error", "error": "Too many package results.", "results": []},
+            ),
+            "Debian": ("keywords=bin/", TOO_WIDE),
+        }
+        for place, (part, body) in answers.items():
+            with self.subTest(place=place):
+                world = World({**FREE, part: body}, taken=False)
+                code, out, _ = self.check(world, "foo")
+                self.assertEqual((code, self.cells(out)[place]), (1, "unread"))
+        world = World(FREE, taken=False)
+        world.gh_is_cut_off = True
+        code, out, _ = self.check(world, "foo")
+        cells = self.cells(out)
+        self.assertEqual((code, cells["Go"], cells["GitHub"]), (1, "unread", "unread"))
+
+    def test_pypi_commands(self) -> None:
+        too_big = wheel("points", check.MOST_WHEEL + 1)
+        cases = (
+            ("command `foo` (updated 2026-10)", [wheel("script")]),
+            ("package `foo` (updated 2026-10)", [wheel("none"), wheel("points", 10)]),
+            ("package `foo` (commands unknown, updated 2026-10)", [too_big]),
+            (
+                "package `foo` (commands unknown, updated 2026-10)",
+                [wheel("sdist", kind="sdist")],
+            ),
+        )
+        for expected, files in cases:
+            with self.subTest(files=files):
+                body = {"info": {"name": "foo"}, "urls": files}
+                world = World({**FREE, "pypi.org/pypi/foo/json": body}, taken=False)
+                with mock.patch.object(check, "run", world.run):
+                    hits = check.in_pypi("foo")
+                self.assertEqual([str(hit) for hit in hits], [expected])
+
+    def test_go_find_without_a_date(self) -> None:
+        world = World({**TAKEN, "pkg.go.dev/v1/versions": 400}, taken=True)
+        code, out, err = self.check(world, "foo")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.cells(out)["Go"], "2 commands, 1 module")
+        self.assertIn("command `example.com/tool/cmd/foo`;", out)
+
+    def test_mac_app_with_a_space(self) -> None:
+        cask = {**CASK, "name": ["Foo Bar"], "artifacts": []}
+        for name in ("foobar", "foo-bar"):
+            with self.subTest(name=name):
+                world = World({**FREE, "cask.json": [cask]}, taken=False)
+                _, out, _ = self.check(world, name)
+                self.assertEqual(self.cells(out)["Mac apps"], "1 app")
 
     def test_user_agent(self) -> None:
         world = World(TAKEN, taken=True)
