@@ -13,8 +13,9 @@
     # home-manager's default is screen, an entry with 8 colours and no italics.
     # macOS ships tmux-256color in /usr/share/terminfo.
     terminal = "tmux-256color";
-    # The only way to pick a pane for a person who attaches to answer a teammate.
-    # The pane keys need tmux's prefix, Ctrl-b, and chord
+    # claude-team-status prints a command that opens the pane of one teammate. A
+    # person who attaches without it picks a pane with a click. The pane keys need
+    # tmux's prefix, Ctrl-b, and chord
     # (chezmoi/dot_config/chord/private_config.toml) turns Ctrl-b into the left
     # arrow in every app before tmux reads it (measured 2026-12-18).
     mouse = true;
