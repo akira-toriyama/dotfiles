@@ -140,6 +140,10 @@
 #  41. SessionStart hook: claude-red-main-note tells Claude which repos have an
 #      open issue for a red `main`. The timeout is above the hook's own deadline
 #      for `gh`, after which it says that it could not look.
+#  42. allow `gh pr merge` (user decision 2026-12-27). The auto mode classifier
+#      stopped a merge on 2026-12-14, and has stopped none since the live file
+#      got this rule. The prefix covers every flag, `--admin` among them, and
+#      every repo.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
@@ -243,6 +247,7 @@ out=$(printf '%s\n' "$input" | jq --arg boards "$boards" '
                             , "Bash(git worktree list:*)"
                             , "Bash(git-wo-delete:*)"
                             , "Bash(prq:*)"
+                            , "Bash(gh pr merge:*)"
                             ] - .permissions.allow )
   | (.permissions.ask //= [])
   | .permissions.ask += ( [ "Bash(git *push * --delete *)"
