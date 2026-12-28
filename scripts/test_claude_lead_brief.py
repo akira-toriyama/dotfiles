@@ -7,13 +7,13 @@ What is pinned:
      share one, and a URL in a body names the task's own only in a repo that never
      gets the lines of furrow's `apply`
   3. a worktree whose process is gone is printed, whoever it belongs to
-  4. the output can take the place of the section: claude-tell-pending finds the
-     same rows in it
+  4. the handover tasks: they are neither work nor progress, and what the human had
+     not answered comes from the newest one
   5. what cannot be read is 読めなかった with exit 1, never 無し, and the rest is
      still printed
 
 The stubs of furrow, prq, gh and ps, and the repository, are those of the tests of
-claude-task-check. claude-tell-pending is the real one.
+claude-task-check.
 """
 
 from __future__ import annotations
@@ -44,19 +44,11 @@ OPEN = {"state": "OPEN", "mergedAt": None}
 
 
 class Brief(Fixture):
-    @classmethod
-    def setUpClass(cls) -> None:
-        super().setUpClass()
-        (cls.bindir / "claude-tell-pending").symlink_to(
-            BIN / "executable_claude-tell-pending"
-        )
-
     def setUp(self) -> None:
         super().setUp()
         self.board = self.root / "projects" / ".furrow"
         (self.board / "bodies").mkdir(parents=True)
         self.members: list[dict[str, Any]] = []
-        self.body()
         transcript = self.root / ".claude" / "projects" / "-x" / f"{SESSION}.jsonl"
         transcript.parent.mkdir(parents=True)
         # Claude Code writes records without a time first (2.1.358, 2026-12-27).
@@ -69,10 +61,6 @@ class Brief(Fixture):
         ours = {"CLAUDE_CODE_SESSION_ID": SESSION, "TZ": "Asia/Tokyo"}
         return {**super().env(), **ours}
 
-    def body(self, *pending: str) -> None:
-        text = "\n".join(("# epic", "", "### 人間に伝えること", "", *pending, ""))
-        (self.board / "bodies" / "e-aaaa.md").write_text(text, encoding="utf-8")
-
     def member(self, id: str, lane: str, body: str = "", *blocked_by: str) -> None:
         (self.board / "bodies" / f"{id}.md").write_text(body, encoding="utf-8")
         self.members.append(
@@ -83,8 +71,16 @@ class Brief(Fixture):
                 "repos": ["akira-toriyama/dotfiles"],
                 "refs": [],
                 "blocked_by": list(blocked_by),
+                "labels": ["bug"],
             }
         )
+
+    def handover(self, id: str, day: int, *answers: str, lane: str = "done") -> None:
+        """A handover of that day in December, with the rows below its heading."""
+        text = "\n".join(("# x", "", *answers, ""))
+        self.member(id, lane, f"- 🚧 `dotfiles#9` opened\n{text}")
+        created = f"2026-12-{day}T00:00:00Z"
+        self.members[-1].update(labels=["lead-handover"], created=created)
 
     def answers(self, **pulls: dict[str, Any]) -> None:
         self.write("gh", json.dumps({"data": {"r0": pulls}}))
@@ -110,13 +106,15 @@ class Brief(Fixture):
         self.assertNotIn("Traceback", p.stderr)
         self.assertEqual(p.stderr == "", status == 0, p.stderr)
         found = {}
-        for part in p.stdout.split("\n### ")[1:]:
+        for part in p.stdout.split("\n## ")[1:]:
             title, _, rows = part.partition("\n\n")
             found[title.partition("（")[0]] = rows.rstrip("\n").split("\n")
         return found
 
 
 MERGED = "この lead の始まり"
+WAITING = "## 人間の答え待ち"
+LAST = "前の引き継ぎ"
 
 
 class Whole(Brief):
@@ -145,31 +143,31 @@ class Whole(Brief):
         self.write("ps", "70 claude --agent-id t-aaaa-impl@session-1 --key k\n")
         tree = self.worktree("one", "wo/one", 70)
         (tree / "new").write_text("x", encoding="utf-8")
-        self.body("- one → [[t-aaaa]]", "- two")
+        self.handover("t-hhhh", 27, "## 次の一手", "- a", WAITING, "", "- one", "- two")
         p = self.brief()
         self.assertEqual((p.returncode, p.stderr), (0, ""))
         self.assertEqual(
             NOW.sub("NOW", p.stdout),
             f"""\
-## lead の交代
+# e-aaaa の lead の引き継ぎ
 
 NOW の時点（`claude-lead-brief` の出力）。
 
-### 進み
+## 進み
 
 2/7 本が終わった（`in-progress` 2、`done` 2、`ready` 1、`backlog` 1、`waiting` 1）。
 
-### 開いている pull request
+## 開いている pull request
 
 - [[t-aaaa]] {PULLS}/5: `BLOCKED`、draft、{waits}
   - {lint}
   - 実行中: build
 
-### 残った worktree
+## 残った worktree
 
 - [[t-aaaa]] `{tree}`: `wo/one`、未コミットのファイル 1 個、t-aaaa-impl が使っている
 
-### 残りの task
+## 残りの task
 
 - 作業中
   - [[t-aaaa]] the title of t-aaaa
@@ -181,12 +179,15 @@ NOW の時点（`claude-lead-brief` の出力）。
 - `waiting`
   - [[t-eeee]] the title of t-eeee
 
-### この lead の始まり（12-27 18:58）の後に merge された pull request
+## この lead の始まり（12-27 18:58）の後に merge された pull request
 
 - 12-27 19:09 dotfiles#4 [[t-ffff]]
 
-### 人間に伝えること
+## 前の引き継ぎ
 
+[[t-hhhh]]（`done`）の「人間の答え待ち」:
+
+- one
 - two
 """,
         )
@@ -283,16 +284,26 @@ class Worktrees(Brief):
         )
 
 
-class InPlaceOfTheSection(Brief):
-    def test_claude_tell_pending_finds_the_same_rows(self) -> None:
+class Handovers(Brief):
+    def test_the_newest_one_counts_and_none_is_work(self) -> None:
+        self.handover("t-old2", 27, WAITING, "- two", "", "### more", "- three", "## z")
+        self.handover("t-old1", 26, WAITING, "- one")
         self.member("t-aaaa", "ready")
-        for rows in (["- （行き先なし）a → b", "- two"], []):
-            with self.subTest(rows=rows):
-                self.body(*rows, "- three → task なし")
-                out = self.brief().stdout
-                (self.board / "bodies" / "e-aaaa.md").write_text(out, encoding="utf-8")
-                again = self.sections(self.brief())["人間に伝えること"]
-                self.assertEqual(again, rows or ["- 無し。"])
+        self.handover("t-old3", 25, WAITING, "- zero", lane="bin")
+        found = self.sections(self.brief())
+        head = "[[t-old2]]（`done`）の「人間の答え待ち」:"
+        self.assertEqual(found[LAST], [head, "", "- two", "", "### more", "- three"])
+        self.assertEqual(found["進み"], ["0/1 本が終わった（`ready` 1）。"])
+        self.assertNotIn("t-old", "\n".join(found["残りの task"]))
+        self.assertEqual(self.calls("gh"), [])
+
+    def test_the_note_that_closed_it_is_no_answer_to_wait_for(self) -> None:
+        self.handover("t-old1", 26, WAITING, "", "- one", "", "理解した。")
+        self.assertEqual(self.sections(self.brief())[LAST][1:], ["", "- one"])
+
+    def test_nothing_below_the_heading(self) -> None:
+        self.handover("t-old1", 26, WAITING, "", "## z")
+        self.assertEqual(self.sections(self.brief())[LAST][-1], "- 無し。")
 
 
 class Unreadable(Brief):
@@ -309,7 +320,7 @@ class Unreadable(Brief):
         found = self.sections(p, 1)
         self.assertEqual(found["開いている pull request"], ["- 読めなかった"])
         self.assertEqual(found[MERGED], ["- 読めなかった"])
-        self.assertEqual(found["人間に伝えること"], ["- 無し。"])
+        self.assertEqual(found[LAST], ["- 無し。"])
         self.assertIn("claude-lead-brief: the pull requests: gh failed: ", p.stderr)
         self.assertIn("claude-lead-brief: GitHub could not be reached", p.stderr)
 
@@ -366,10 +377,15 @@ class Unreadable(Brief):
         )
         self.assertEqual(p.stderr.count("git failed"), 1)
 
-    def test_the_rows_for_the_human(self) -> None:
-        (self.board / "bodies" / "e-aaaa.md").unlink()
-        found = self.sections(self.brief(), 1)
-        self.assertEqual(found["人間に伝えること"], ["- 読めなかった"])
+    def test_the_last_handover(self) -> None:
+        self.handover("t-old1", 26, "## z")
+        p = self.brief()
+        self.assertEqual(self.sections(p, 1)[LAST][-1], "- 読めなかった")
+        self.assertIn(
+            f"claude-lead-brief: t-old1: its body has no `{WAITING}`", p.stderr
+        )
+        (self.board / "bodies" / "t-old1.md").unlink()
+        self.assertEqual(self.sections(self.brief(), 1)[LAST][-1], "- 読めなかった")
 
     def test_the_epic(self) -> None:
         (self.board / "bodies" / "t-aaaa.md").unlink()

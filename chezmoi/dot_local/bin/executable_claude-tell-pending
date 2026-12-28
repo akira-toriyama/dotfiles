@@ -1,55 +1,36 @@
 #!/usr/bin/env bash
-# claude-tell-pending — Claude Code SessionStart hook: show a lead the rows of
-# `### 人間に伝えること` that have no destination yet, in every open epic of the
-# central board. Run by hand without an argument, it prints the same.
+# claude-tell-pending — Claude Code SessionStart hook: name the handover tasks on
+# the central board that no lead has closed yet. Run by hand, it prints the same.
 #
 #   claude-tell-pending --session-start   the hook
 #   claude-tell-pending                   by hand: no check of who asks
-#   claude-tell-pending <epic>            the rows of one epic alone, each in full
-#                                         on one line, for claude-lead-brief
 #
-# WHY: a lead collects what the human has to hear in that section of its epic,
-# and tells it in its last report (projects/CLAUDE.md, section 3). A next lead
-# that overlooks the rule would leave the rows there, and nobody would tell the
-# human. The hook finds them without the rule being read (decided by the user,
-# 2026-12-26).
+# WHY: claude-lead-handover puts the handover of a lead on the board as a task
+# with the label `lead-handover`, and tells the next lead to read it and to close
+# it. A lead that a person started by hand was told nothing, and a next lead can
+# forget to close it, which then stops the handover after it. The hook names the
+# task to both (the user's decision, 2026-12-28).
 #
-# A row is an item of the first list below the heading, with its indented
-# lines. The section ends at the next heading, or at the first line after the
-# list that is neither an item nor indented: one body goes on with older text
-# there, without a heading.
+# It names a task and prints none of its text: Claude Code hands over at most
+# 10,000 characters of a SessionStart hook (measured on 2.1.358, 2026-12-27), and
+# the longest handover on the board had 16,740 (2026-12-28).
 #
-# Which rows count (the forms are the ones on the board on 2026-12-27):
-#   - `- （行き先なし）…`, `- （聞いた、… 答え待ち）…`: a row that opens with a mark
-#     in full-width parentheses is judged by the mark alone, because the text
-#     after it can hold an arrow of its own. The mark names a destination when
-#     it holds `→` or `task なし`.
-#   - any other row has a destination once it holds `→`.
-#   - `- 無し。` says that the section is empty, and is no row.
-# A row that is shown although it was settled costs a glance. A pending row
-# that is left out is the failure this hook is for, so a doubtful form counts
-# as pending.
+# The name is older than what the hook does. Another one would leave the old
+# handler in the live settings.json, where it would call a missing file at every
+# start of a session.
 #
 # Silent as a hook in a pane teammate (`--agent-id` on the command line of
-# Claude Code, which is this hook's parent), in `claude -p`, in a session that
-# starts outside the akira-toriyama checkouts, and when no row is pending.
+# Claude Code, which is this hook's parent), in `claude -p`, in a subagent, in a
+# session that starts outside the akira-toriyama checkouts, and when no handover is
+# open.
 #
 # It reads the files of the local checkout, and neither fetches nor calls
 # furrow: `furrow epic ls` took 7 s on 2026-12-26, and the session waits for
 # the hook. The output names the checkout's last commit, so a stale board
 # shows.
 #
-# The output stays under `most` characters. Claude Code hands over at most
-# 10,000 of a SessionStart hook: of 10,108 characters the session got the first
-# 2,000 and the path of a file, and of 9,998 it got all (measured on 2.1.358,
-# 2026-12-27). The rows of that day took 13,824 at 240 characters each, so every
-# row is cut to the largest width at which all of them fit. If none fits, the
-# output is the number of rows of each epic.
-#
-# Fail-open: no jq / no ps / no board → print nothing, exit 0. An epic whose
-# file jq cannot read is left out. With <epic> it does not fail open, because
-# the caller has to tell "no row" from "not read": the error and the exit status
-# are those of jq.
+# Fail-open: no jq / no ps / no board → print nothing, exit 0. A task whose file jq
+# cannot read is left out, and an epic whose file it cannot read has no title.
 #
 # Owned by dotfiles (chezmoi → ~/.local/bin/claude-tell-pending). Wired from
 # ~/.claude/settings.json hooks.SessionStart by modify_settings.json
@@ -58,35 +39,6 @@ set -u
 
 root=${CLAUDE_TELL_PENDING_ROOT:-/Volumes/workspace/github.com/akira-toriyama}
 board=$root/projects/.furrow
-heading='### 人間に伝えること'
-most=9500
-
-# shellcheck disable=SC2016 # jq's variables
-rows='
-  def rows:
-    split("\n") | index($heading) as $at | if $at == null then [] else .[$at + 1:] end
-    | reduce .[] as $line ({rows: []};
-        if .ended then .
-        elif $line | test("\\A(?:[-*+]|\\d+[.)]) ") then .rows += [$line | sub("\\A[^ ]+"; "-")]
-        elif $line | test("\\A#") then .ended = true
-        elif .rows == [] or ($line | test("\\A\\s*\\z")) then .
-        elif $line | test("\\A\\s") then .rows[-1] += ($line | sub("\\A\\s+"; " "))
-        else .ended = true end)
-    | .rows[];
-  def has_destination:
-    [capture("\\A- *(?:伝え済み)?（(?<mark>[^）]*)）").mark] as $mark
-    | if $mark == [] then contains("→") else $mark[0] | test("→|task なし") end;
-  def pending:
-    (test("\\A- *(?:無し|なし)(?:\\z|[。、（ ])") or has_destination) | not;
-'
-
-case ${1:-} in
-e-*)
-  jq -nr --rawfile body "$board/bodies/$1.md" --arg heading "$heading" \
-    "$rows"' $body | rows | select(pending)'
-  exit
-  ;;
-esac
 
 command -v jq >/dev/null 2>&1 || exit 0
 
@@ -97,33 +49,28 @@ if [ "${1:-}" = --session-start ]; then
   case " $parent " in *' --agent-id '* | *' -p '* | *' --print '*) exit 0 ;; esac
 fi
 
-pending=$(
-  grep -lxF -- "$heading" "$board"/bodies/e-*.md 2>/dev/null | while IFS= read -r body; do
-    id=${body##*/}
-    id=${id%.md}
-    jq -c --rawfile body "$body" --arg heading "$heading" "$rows"'
-      select(.closed == null)
-      | {id, title, rows: [$body | rows | select(pending)]}
-      | select(.rows != [])
-    ' "$board/epics/$id.json" 2>/dev/null
+# One jq for each file: it stops at the first one that is not JSON, as a shard is
+# while a sync is in conflict.
+open=$(
+  grep -lF -- '"lead-handover"' "$board"/tasks/t-*.json 2>/dev/null | while IFS= read -r file; do
+    found=$(jq -r '
+      select((.labels | index("lead-handover")) and (.lane | IN("done", "icebox", "bin") | not))
+      | "\(.epic) \(.id)"
+    ' "$file" 2>/dev/null)
+    [ -n "$found" ] || continue
+    read -r epic task <<<"$found"
+    title=$(jq -r '.title' "$board/epics/$epic.json" 2>/dev/null)
+    # shellcheck disable=SC2016 # the backticks are Markdown
+    printf '%s\n' "- $epic${title:+ $title}: "'`furrow show '"$task"'` → `furrow done '"$task"" --note '理解した。'\`"
   done
 )
-[ -n "$pending" ] || exit 0
+[ -n "$open" ] || exit 0
 
 commit=$(git -C "$root/projects" log -1 --format=%cd --date=format:'%Y-%m-%d %H:%M' 2>/dev/null)
+cat <<NOTE
+中央の board に、閉じられていない lead の引き継ぎ task があります（手元の checkout を読んだもの。最後の commit は ${commit:-不明}）。
+この session が下の epic の lead を引き継いだのなら、左のコマンドで読み、読んだら右のコマンドで閉じます。自分が書いた引き継ぎと、受け持たない epic のものは、閉じません。
 
-printf '%s\n' "$pending" | jq -rs --arg commit "${commit:-不明}" --argjson most "$most" '
-  def cut($width): if length > $width then .[:$width] + "…" else . end;
-  ( "中央の board の開いている epic に、行き先の無い「人間に伝えること」の行があります"
-  + "（手元の checkout を読んだもの。最後の commit は \($commit)）。\n"
-  + "自分が受け持つ epic の行だけを扱います。最後の報告でまとめて人間に伝え、伝えた行には行き先を"
-  + "「→ task の id」か「→ task なし」の形で書き足します（projects の CLAUDE.md の 3 節）。行頭に（…）の印がある行は、印の中に書きます。\n" ) as $intro
-  | first(
-      ( (240, 180, 120, 80, 40) as $width
-        | $intro + "「…」で切れた行の全文は `furrow show <epic>` で読めます。\n\n"
-          + (map("\(.id)  \(.title)\n" + (.rows | map(cut($width)) | join("\n"))) | join("\n\n"))
-        | select(length <= $most) ),
-      ( $intro + "行が多いので、数だけを出します。中身は `furrow show <epic>` で読めます。\n\n"
-        + (map("- \(.id)  \(.title): \(.rows | length) 行") | join("\n")) ) )
-'
+$open
+NOTE
 exit 0

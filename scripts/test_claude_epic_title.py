@@ -210,10 +210,12 @@ class Name(Hook):
 
 class Asked(Hook):
     def test_a_request_to_work_on_an_epic_counts(self) -> None:
-        """All but the last two are what the human wrote to a lead, with the ids
-        changed."""
+        """The first is the line of claude-lead-handover. The others, all but the
+        last two, are what the human wrote to a lead, with the ids changed."""
         for prompt in (
-            "e-aaaa の lead を引き継いで続けて。epic の本文の「lead の交代」から読む",
+            "e-aaaa の lead を引き継いで続けて。引き継ぎ task は t-cccc。"
+            "`furrow show t-cccc` で読み、"
+            "読んだら `furrow done t-cccc --note '理解した。'` で閉じる",
             "e-aaaa GO",
             "quern:e-aaaa GO\n\n---\n\n要望があればどうぞ",
             "なければ、e-aaaa GO",

@@ -2,9 +2,10 @@
 # claude-context-note — Claude Code PostToolUse hook: when the context of this
 # conversation crosses a line, add a note that says what to do. At `lead_at` a
 # lead, or a session without a team, is asked to write what only the
-# conversation holds into the body of its epic or task. At `lead_replace_at` it
-# is told to ask the human for its replacement. A pane teammate has one line,
-# `teammate_at`, with the request to write.
+# conversation holds into the body of the task that it changes, or of the epic
+# when it concerns the whole epic. At `lead_replace_at` it is told to ask the
+# human for its replacement. A pane teammate has one line, `teammate_at`, with
+# the request to write.
 #
 # Why the lines are where they are, and what a compaction does to each role:
 # docs/agent-teams.md, "Context window and compaction". The lines are token
@@ -131,7 +132,8 @@ jq -cn --arg note "$note" --argjson t "$tokens" --argjson lead_at "$lead_at" \
   | "（自動要約が始まる約 \($limit)の \($t * 10 / $compact_at | floor) 割）" as $share
   | { "lead":
         ( "この会話の context が \($context)です\($share)。\($lead_at | man) 万を超えた会話は、1 時間ほど発言が無いと自動で要約されます。"
-        + "会話だけにある決定と残りを、epic か task の本文に書き、そのまま作業を続けてください。" ),
+        + "会話だけにある決定と残りを、それが変える task の本文に書き、そのまま作業を続けてください。"
+        + "epic 全体の決定だけは、`furrow note <epic>` で epic の本文に書きます。" ),
       "lead-replace":
         ( "この会話の context が \($context)です\($share)。\($lead_replace_at | man) 万を超えたので、lead の交代を人間に申請してください。\n"
         + "新しい teammate は起こしません。動いている teammate がいなければこの turn で、いれば全員が返ってきた turn で、"
