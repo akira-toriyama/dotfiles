@@ -21,8 +21,7 @@ The caller looks at the script's exit code and changes its behavior accordingly.
 appeared yet) aborts the script partway, dirtying the prompt, making session start noisy, or killing the
 resident. `nounset` only catches typos in variable names, so keep it.
 
-Applies to: `executable_git-stale-check` / `executable_zmk-log-capture.sh` /
-`executable_claude-fanout-cwd-guard` /
+Applies to: `executable_git-stale-check` / `executable_claude-fanout-cwd-guard` /
 `executable_claude-board-shard-guard` / `executable_claude-bash-cwd-guard` /
 `executable_claude-epic-guard` / `executable_claude-pipestatus-guard` /
 `executable_claude-pr-state-guard` / `executable_claude-vncdo-guard` /
@@ -110,25 +109,30 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 | `executable_claude-lead-handover` | `scripts/test_claude_lead_handover.py` |
 | `executable_git-wo-delete` | `scripts/test_git_wo_delete.py` |
 | `executable_claude-task-check` | `scripts/test_claude_task_check.py` |
+| `executable_claude-lead-brief` | `scripts/test_claude_lead_brief.py` |
 | `executable_claude-team-status` | `scripts/test_claude_team_status.py` |
 | `executable_furrow-epic-table` | `scripts/test_furrow_epic_table.py` |
+| `executable_dotfiles-live` | `scripts/test_dotfiles_live.py` |
 | `run_after_provision-op-sa-token.sh` | `scripts/test_provision_op_sa_token.py` |
 | `modify_settings.json` | `scripts/test_modify_settings.py` |
 | `brew-bundle-nonfatal.sh` | `scripts/test_brew_bundle_nonfatal.py` |
 | `scripts/lint` itself | `scripts/test_lint.py` |
+| `scripts/run_tests.py` | `scripts/test_run_tests.py` |
 
-`executable_claude-task-check`, `executable_claude-team-status`, `executable_furrow-epic-table` and
-`scripts/lint` are Python, not shell scripts. They are listed for completeness.
+`executable_claude-task-check`, `executable_claude-lead-brief`, `executable_claude-team-status`,
+`executable_furrow-epic-table`, `executable_dotfiles-live`, `scripts/lint` and `scripts/run_tests.py` are
+Python, not shell scripts. They are listed for completeness.
 `chezmoi/dot_local/lib/claude-hooks/mask.awk` has no row: the tests of `executable_claude-pr-state-guard`,
 `executable_claude-shared-body-guard` and `executable_claude-private-name-guard`, the hooks that read it, cover it.
+`chezmoi/dot_local/lib/claude-hooks/furrow_tasks.py` has no row either: the tests of
+`executable_claude-task-check` and `executable_claude-lead-brief`, the commands that import it, cover it.
 
 The rest have no tests. This is not a defect list but **a list for setting priorities**; the actual
 criterion for adding one follows the global CLAUDE.md rule that a lint, hook, test or rule is added only to
 prevent a failure that has already happened. The ones above were all added because they met that criterion
 (a hook dying silently goes unnoticed, the permission allowlist gets lost, etc.).
 
-No tests: `.githooks/pre-push` / `executable_op-sa` / `executable_zmk-log` /
-`executable_zmk-log-capture.sh` / `executable_imprint-battery-notify` /
+No tests: `.githooks/pre-push` / `executable_op-sa` / `executable_imprint-battery-notify` /
 `run_onchange_after_configure-azookey.sh` /
 `run_onchange_after_enable-git-hooks.sh` / `run_onchange_after_install-claude-code.sh` /
 `run_onchange_after_install-xcode.sh` /
