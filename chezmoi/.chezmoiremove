@@ -12,3 +12,4 @@
 .local/bin/claude-pr-body-guard
 .local/bin/zmk-log
 .local/bin/zmk-log-capture.sh
+Library/Application Support/com.mitchellh.ghostty
