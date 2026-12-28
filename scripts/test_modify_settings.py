@@ -46,6 +46,7 @@ SESSION_ENV = "$HOME/.local/bin/claude-session-env"
 SHARED_BODY_GUARD = "$HOME/.local/bin/claude-shared-body-guard"
 PROSE_LINT = "$HOME/.local/bin/claude-prose-lint"
 WO_DELETE_GUARD = "$HOME/.local/bin/claude-wo-delete-guard"
+PRIVATE_NAME_GUARD = "$HOME/.local/bin/claude-private-name-guard"
 EPIC_TITLE = "$HOME/.local/bin/claude-epic-title"
 WO_DELETE_ALLOW = "Bash(git-wo-delete:*)"
 FURROW_STATE_DIR = "~/.local/state/furrow"
@@ -322,6 +323,18 @@ class Seeds(unittest.TestCase):
                 }
             ],
         )
+
+    def test_it_adds_the_private_name_guard_on_bash_with_a_long_timeout(self) -> None:
+        """Its silent removal shows only once a name is public. It waits for `gh`
+        and for git, up to 30 s together, and a stopped hook lets the push through."""
+        got = json.loads(run("{}").stdout)
+        entries = [
+            e
+            for e in got["hooks"]["PreToolUse"]
+            if any(h.get("command") == PRIVATE_NAME_GUARD for h in e.get("hooks", []))
+        ]
+        hook = {"type": "command", "command": PRIVATE_NAME_GUARD, "timeout": 40}
+        self.assertEqual(entries, [{"matcher": "Bash", "hooks": [hook]}])
 
     def test_it_adds_the_wo_delete_guard_on_bash_with_a_short_timeout(self) -> None:
         """A deny hook whose silent removal nothing else would reveal: the ask
@@ -685,6 +698,7 @@ class Idempotent(unittest.TestCase):
         self.assertEqual(commands(got, "PreToolUse").count(EPIC_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(PIPESTATUS_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(WO_DELETE_GUARD), 1)
+        self.assertEqual(commands(got, "PreToolUse").count(PRIVATE_NAME_GUARD), 1)
         self.assertEqual(commands(got, "PostToolUse").count(CONTEXT_NOTE), 1)
         self.assertEqual(commands(got, "PostToolUse").count(PROSE_LINT), 1)
         self.assertEqual(commands(got, "UserPromptSubmit"), [EPIC_TITLE])

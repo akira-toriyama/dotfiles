@@ -1,0 +1,389 @@
+#!/usr/bin/env bash
+# claude-private-name-guard — PreToolUse guard that stops a `git push` that
+# would publish the name of a private repo of akira-toriyama.
+#
+# Denies a Bash call that pushes to a public repo of akira-toriyama, when what
+# the push adds holds such a name and no file of the repo's published default
+# branch does. The reason names each file and line, on this machine only.
+#
+# Why this exists. On 2026-12-24, 12 files of the public .github repo held the
+# names of 8 private repos (.github#381 took them out; the history keeps them).
+# A check in CI turns red after the push has published the name. A list in a
+# public repo, of the names or of the exceptions, publishes them too. So the
+# names come from `gh repo list` while the hook runs, and nothing in this repo
+# may hold one: no test, comment or commit message (projects t-4z15).
+#
+# What is read, for each push:
+#   - the lines, the new paths and the messages of the commits that the remote
+#     does not have yet. A name that a later commit removes counts: the push
+#     publishes both.
+#   - when the call commits before it pushes: also the files that are not
+#     committed yet, and the text of the call. 36% of the calls that push in the
+#     transcripts of 2026-10-19 to 12-27 commit first, and one of them wrote two
+#     private names into .github from its own heredoc. At this point the commit
+#     does not exist, so the text is all there is to read.
+#   - when the call rewrites commits (--amend, reset, a rebase that can drop or
+#     edit one): the difference between the default branch and the files, in
+#     place of the commits, because the rewrite may be the one that removes the
+#     name. A plain rebase, a merge and a pull keep the commits, so they are read.
+#
+# A name that the default branch already holds passes, since the push publishes
+# nothing new. That needs no list of exceptions for the names that are ordinary
+# words. The price: in a repo that still holds a name, more lines with it pass.
+# The default branch is origin/HEAD, or origin/main, as last fetched. Replayed
+# over the 2,619 commits that the public repos took from 2026-10-15 to 12-27,
+# the rule stops 8: 3 name a private repo, and 5 use an ordinary word.
+#
+# The board (projects) is private, and its name is no secret: the public repos
+# link to it. The names are cached for an hour in ~/.cache/claude-private-name-guard.
+# When `gh` fails, an older cache serves. Without one the push goes through,
+# with one line that says so: a guard that needs GitHub would otherwise stop
+# every lead while GitHub refuses the calls.
+#
+# Fail-open: no jq, git, perl or mask.awk, unparseable stdin, another tool →
+# allow. Escape hatch for an ordinary word: CLAUDE_ALLOW_PRIVATE_NAME=1 in the
+# command text, a literal marker because a hook never sees the call's env.
+#
+# Known blind spots (miss a name, never block a good push):
+#   - the body or title of a pull request, a comment, a release, a branch name,
+#     the message of a tag.
+#   - a repo of another owner.
+#   - a directory that only the shell knows: a variable that the call does not
+#     set, `cd -`, `cd "$(…)"`, a clone that the call itself makes. Of the 2,759
+#     calls in those transcripts that push a commit, the parser misses 63, nearly
+#     all of them on scratch repos.
+#   - in a call that commits and pushes, a file that a program in it writes from
+#     another file, and what `merge`, `pull` or `cherry-pick` brings in; in one
+#     that rewrites, a name that only a message (`--amend --no-edit` keeps it) or
+#     a commit before the last one holds.
+#   - a push without a branch after a `switch` in the same call, and a commit and
+#     a push that spell their directory in two ways.
+#   - git behind a variable, a function, a script, `xargs` or `sh -c`, and a call
+#     after a form that mask.awk misreads. Its header lists them.
+#   - a merge commit, the content of a binary file, and a name that is split over
+#     two lines.
+# Known false positive: in a call that commits and pushes, a name in a file that
+# it does not commit, or in its text for another reason (`cd …/<private>`). The push
+# passes as a call of its own.
+#
+# Owned by dotfiles (chezmoi → ~/.local/bin/claude-private-name-guard); wired
+# from the Claude PreToolUse hook in modify_settings.json (item 38).
+# Tests: scripts/test_claude_private_name_guard.py (unittest, CI).
+set -uf
+
+owner=akira-toriyama
+board=projects
+
+input=$(cat 2>/dev/null) || exit 0
+case $input in *push*) ;; *) exit 0 ;; esac
+for tool in jq git perl; do command -v "$tool" >/dev/null 2>&1 || exit 0; done
+cmd=$(printf '%s' "$input" |
+  jq -r 'select(.tool_name == "Bash") | .tool_input.command // empty' 2>/dev/null) || exit 0
+case $cmd in
+*CLAUDE_ALLOW_PRIVATE_NAME=1*) exit 0 ;;
+*push*) ;;
+*) exit 0 ;;
+esac
+cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
+
+# Prints one line per `git push` that publishes commits: the directory, the
+# remote, what the call does to the commits there before it (commit, rewrite or
+# nothing), and the refs that are pushed, with \037 between them. The text comes
+# from mask.awk, so an operator or a blank in it is code. \002 stands for what
+# only the shell knows.
+# shellcheck disable=SC2016  # an awk program
+find_pushes='
+function expand(w,    out, name) {
+  if (w ~ /^~(\/|$)/) w = ENVIRON["HOME"] substr(w, 2)
+  while (match(w, /[$]([A-Za-z_][A-Za-z0-9_]*|[{][A-Za-z_][A-Za-z0-9_]*[}])/)) {
+    name = substr(w, RSTART, RLENGTH)
+    gsub(/[^A-Za-z0-9_]/, "", name)
+    out = out substr(w, 1, RSTART - 1) (name in val ? val[name] : name == "HOME" ? ENVIRON["HOME"] : "\002")
+    w = substr(w, RSTART + RLENGTH)
+  }
+  out = out w
+  if (out ~ /[$`]/) return "\002"
+  gsub(/["\047\\]/, "", out)
+  gsub(/\001/, " ", out)
+  return out
+}
+function go(from, to) {
+  if (to ~ /\002/ || to == "-") return "\002"
+  if (to == "") return ENVIRON["HOME"]
+  if (to ~ /^\//) return to
+  return from ~ /\002/ ? "\002" : from "/" to
+}
+function push(dir, a, k, m,    remote, refs, some, r) {
+  for (; k <= m; k++) {
+    if (a[k] ~ /^(-[a-z]*[dn][a-z]*|--delete|--dry-run)$/) return
+    if (a[k] ~ /^(-o|--push-option|--repo|--exec|--receive-pack)$/) { k++; continue }
+    if (a[k] ~ /^-/) continue
+    r = expand(a[k])
+    if (remote == "") { remote = r; continue }
+    some = 1
+    if (r ~ /^[+]?:./) continue
+    sub(/^[+]/, "", r)
+    sub(/:.*/, "", r)
+    refs = refs " " (r == "" || r ~ /[\002 ]/ ? "HEAD" : r)
+  }
+  if (some && refs == "") return
+  if (remote ~ /\002/) remote = ""
+  print dir "\037" remote "\037" does[dir] "\037" (refs == "" ? "HEAD" : substr(refs, 2))
+}
+function simple(t,    a, m, k, i, to) {
+  m = split(t, a, " ")
+  for (k = 1; k <= m; k++) {
+    if (a[k] ~ /^(!|[{]|do|then|else|elif|if|while|until|time|command|builtin|env|nohup|export|local|typeset|declare|readonly)$/) continue
+    if (a[k] == "timeout") { while (a[k + 1] ~ /^[-0-9]/) k++; continue }
+    if (!match(a[k], /^[A-Za-z_][A-Za-z0-9_]*=/)) break
+    i = RLENGTH
+    val[substr(a[k], 1, i - 1)] = expand(substr(a[k], i + 1))
+  }
+  if (a[k] == "for") {
+    i = m - k - 2
+    if (i > passes) passes = i
+    val[a[k + 1]] = i > 0 ? expand(a[k + 2 + (pass < i ? pass : i)]) : "\002"
+    return
+  }
+  if (a[k] == "read") { while (++k <= m) val[a[k]] = "\002"; return }
+  if (a[k] == "popd") { at = "\002"; return }
+  if (a[k] == "cd" || a[k] == "pushd") {
+    while (a[++k] ~ /^-./) continue
+    at = go(at, k > m ? "" : expand(a[k]))
+    return
+  }
+  if (a[k] !~ /^([^=]*\/)?git$/) return
+  to = at
+  for (k++; k <= m && a[k] ~ /^-/; k++) {
+    if (a[k] == "-C") to = go(to, expand(a[++k]))
+    else if (a[k] == "-c") k++
+    else if (a[k] !~ /^(-P|--no-pager)$/) to = "\002"
+  }
+  if (to ~ /\002/) return
+  if (a[k] == "push") push(to, a, k + 1, m)
+  if (a[k] == "reset") does[to] = "rewrite"
+  if (a[k] !~ /^(am|cherry-pick|commit|merge|pull|rebase|revert)$/) return
+  if (does[to] == "") does[to] = "commit"
+  for (i = k; i <= m; i++) {
+    if (a[k] == "commit" && a[i] == "--amend") does[to] = "rewrite"
+    if (a[k] == "rebase" && a[i] ~ /^(-[a-z]*[ix]|--(autosquash|continue|exec|interactive|onto|skip)(=.*)?)$/) does[to] = "rewrite"
+  }
+}
+{ text = text $0 "\n" }
+END {
+  gsub(/[ \t][0-9]+[<>]+[&|]?[ \t]*[^ \t\n;|&()<>]+/, " ", text)
+  gsub(/&?[<>]+[&|]?[ \t]*[^ \t\n;|&()<>]+/, " ", text)
+  gsub(/[$][(]/, "\002(", text)
+  gsub(/[(]/, "\n(\n", text)
+  gsub(/[)]/, "\n)\n", text)
+  gsub(/[|;&]/, "\n", text)
+  n = split(text, line, "\n")
+  # A loop is read once for each of its words, and the rest of the call with it.
+  for (pass = passes = 1; pass <= passes && pass <= 60; pass++) {
+    at = cwd == "" ? "\002" : cwd
+    depth = 0
+    split("", does)
+    for (i = 1; i <= n; i++) {
+      if (line[i] == "(") outer[++depth] = at
+      else if (line[i] == ")") { if (depth) at = outer[depth--] }
+      else simple(line[i])
+    }
+  }
+}'
+
+mask=${BASH_SOURCE[0]%/*}/../lib/claude-hooks/mask.awk
+pushes=$(printf '%s\n' "$cmd" | LC_ALL=C awk -v join=1 -f "$mask" 2>/dev/null |
+  LC_ALL=C awk -v cwd="$cwd" "$find_pushes" 2>/dev/null | sort -u)
+[ -n "$pushes" ] || exit 0
+
+# Runs a command with a deadline in seconds. macOS has no `timeout` of its own.
+within() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@" 2>/dev/null; }
+
+# Prints the name of the repo of $owner that a URL points to, in lower case.
+repo_of() {
+  printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]' |
+    sed -nE "s#^([a-z]+://)?([^@/]*@)?github\\.com[:/]+$owner/([^/]+)/*\$#\\3#p" | sed 's/\.git$//'
+}
+
+cache=${XDG_CACHE_HOME:-${HOME:-}/.cache}/claude-private-name-guard/repos
+refreshed=
+# Writes one `VISIBILITY<tab>name` line per repo. A list without a private repo
+# comes from a token that cannot see them, and must not replace the cache.
+refresh() {
+  local tmp
+  [ -z "$refreshed" ] || return 0
+  refreshed=1
+  (umask 077 && mkdir -p "${cache%/*}") 2>/dev/null || return 0
+  tmp=$(mktemp "$cache.XXXXXX" 2>/dev/null) || return 0
+  if within 8 gh repo list "$owner" --limit 1000 --json name,visibility \
+    --jq '.[] | "\(.visibility)\t\(.name)"' >"$tmp" && grep -q '^PRIVATE' "$tmp"; then
+    mv -f "$tmp" "$cache"
+  else
+    rm -f "$tmp"
+  fi
+}
+visibility_of() { awk -F '\t' -v name="$1" 'tolower($2) == name { print $1; exit }' "$cache" 2>/dev/null; }
+
+# Prints `name<tab>place` for each name in the text on stdin. That is the output
+# of `git log -p` and `git diff` (form=diff), of `grep -Hn` (form=grep), or the
+# command (form=text).
+# shellcheck disable=SC2016  # an awk program
+find_names='
+function scan(text, place,    k) {
+  text = tolower(text)
+  if (text !~ any) return
+  for (k = 1; k <= n; k++) if (text ~ (before word[k] after)) print name[k] "\t" place
+}
+BEGIN {
+  before = "(^|[^a-z0-9_-])"
+  after = "($|[^a-z0-9_-])"
+  n = split(names, name, " ")
+  for (k = 1; k <= n; k++) {
+    word[k] = tolower(name[k])
+    gsub(/[.]/, "[.]", word[k])
+    any = any (k > 1 ? "|" : "") word[k]
+  }
+  any = before "(" any ")" after
+  uncommitted = "（まだ commit していない）"
+  from = uncommitted
+}
+form == "text" { scan($0, "このコマンドの " NR " 行目"); next }
+form == "path" { scan($0, $0 " のパス" uncommitted); next }
+form == "grep" {
+  if (!match($0, /:[0-9]+:/)) next
+  scan(substr($0, RSTART + RLENGTH), substr($0, 1, RSTART + RLENGTH - 2) uncommitted)
+  next
+}
+# A commit: \001 and its hash, its message, \002 alone on a line, its diff.
+/^\001/ { sha = substr($0, 2); from = "（commit " sha "）"; message = 1; next }
+message && /^\002$/ { message = 0; next }
+message { scan($0, "commit " sha " のメッセージ"); next }
+# The hunk header counts the added lines, which tells `+++ b/x` from an added `++ b/x`.
+/^@@ / {
+  split($3, at, ",")
+  at_line = substr(at[1], 2) + 0
+  left = at[2] == "" ? 1 : at[2] + 0
+  next
+}
+left > 0 && /^[+]/ { scan(substr($0, 2), file ":" at_line++ from); left--; next }
+# `diff --git a/x b/x`, the only line that names an empty or a binary file. Its
+# two paths are the same, because of --no-renames.
+/^diff --git / { file = substr($0, length($0) - (length($0) - 16) / 2 + 1); next }
+/^new file mode / { scan(file, file " のパス" from) }'
+
+names_in() { LC_ALL=C awk -v names="$names" -v form="$1" "$find_names"; }
+diff_opts='-U0 --no-color --no-ext-diff --no-textconv --no-renames --src-prefix=a/ --dst-prefix=b/'
+
+# Prints `name<tab>place` for all that a push from $top would add. Fails when a
+# part could not be read to its end.
+added() {
+  local does=$1 refs=$2 new='' ref base failed=0
+  set -o pipefail
+  if [ "$does" != rewrite ]; then
+    for ref in $refs; do
+      git -C "$top" rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1 || ref=HEAD
+      new="$new $ref"
+    done
+    if git -C "$top" rev-parse -q --verify HEAD >/dev/null 2>&1; then
+      # shellcheck disable=SC2086  # lists of words
+      within 12 git -C "$top" -c core.quotePath=false log -p $diff_opts \
+        --format='%x01%h%n%B%n%x02' $new ${remote:+--not "--remotes=$remote"} -- | names_in diff || failed=1
+    fi
+  fi
+  if [ -n "$does" ]; then
+    base=HEAD
+    [ "$does" = commit ] || base=$(git -C "$top" merge-base "$published" HEAD 2>/dev/null)
+    git -C "$top" rev-parse -q --verify "${base:-none}^{tree}" >/dev/null 2>&1 ||
+      base=$(git -C "$top" hash-object -t tree /dev/null)
+    # shellcheck disable=SC2086
+    within 5 git -C "$top" -c core.quotePath=false diff $diff_opts "$base" -- | names_in diff || failed=1
+    # shellcheck disable=SC2086
+    (cd "$top" && git ls-files -oz --exclude-standard | within 5 xargs -0 grep -nHIiF -e "$(printf '%s\n' $names)" --) |
+      names_in grep
+    # xargs exits 1 or 123 when no line matches, and 142 at the deadline.
+    [ "${PIPESTATUS[0]}" -ne 142 ] || failed=1
+    git -C "$top" -c core.quotePath=false ls-files -o --exclude-standard | names_in path
+  fi
+  return "$failed"
+}
+
+report='' unread=''
+while IFS=$'\037' read -r dir remote does refs; do
+  top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || continue
+  branch=$(git -C "$top" symbolic-ref -q --short HEAD)
+  [ -n "$remote" ] || remote=$(git -C "$top" config "branch.$branch.pushRemote" ||
+    git -C "$top" config remote.pushDefault ||
+    git -C "$top" config "branch.$branch.remote" || echo origin)
+  if url=$(git -C "$top" remote get-url --push "$remote" 2>/dev/null); then
+    repo=$(repo_of "$url")
+  else
+    # A URL in place of a remote: the refs of a remote for the same repo, if any.
+    repo=$(repo_of "$remote")
+    remote=
+    for other in $(git -C "$top" remote); do
+      [ "$(repo_of "$(git -C "$top" remote get-url --push "$other")")" != "$repo" ] || remote=$other
+    done
+  fi
+  [ -n "$repo" ] || continue
+
+  [ -n "$(find "$cache" -mmin -60 2>/dev/null)" ] || refresh
+  visibility=$(visibility_of "$repo")
+  if [ -z "$visibility" ]; then
+    refresh
+    visibility=$(visibility_of "$repo")
+  fi
+  case $visibility in '' | PUBLIC) ;; *) continue ;; esac
+  names=$(awk -F '\t' -v board="$board" '$1 != "PUBLIC" && $2 != board { printf "%s%s", sep, $2; sep = " " }' "$cache" 2>/dev/null)
+  if [ -z "$names" ]; then
+    unread="private の repo の名前の一覧を読めません（\`gh repo list\` が失敗し、cache も無い）"
+    break
+  fi
+
+  published=
+  for ref in ${remote:+"refs/remotes/$remote/HEAD" "refs/remotes/$remote/main"}; do
+    git -C "$top" rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1 || continue
+    published=$ref
+    break
+  done
+
+  found=$(added "$does" "$refs") || unread="$repo への push の中身を、時間内に最後まで読めませんでした"
+  [ -z "$does" ] || found=$found$'\n'$(printf '%s\n' "$cmd" | names_in text)
+  found=$(printf '%s\n' "$found" | grep . | awk '!seen[$0]++')
+  for name in $(printf '%s\n' "$found" | cut -f 1 | sort -u); do
+    if [ -n "$published" ] && git -C "$top" grep -qiIE \
+      -e "(^|[^A-Za-z0-9_-])${name//./[.]}(\$|[^A-Za-z0-9_-])" "$published" -- 2>/dev/null; then
+      continue
+    fi
+    places=$(printf '%s\n' "$found" | awk -F '\t' -v name="$name" '
+      $1 == name && ++n <= 8 { print "  - " $2 }
+      END { if (n > 8) print "  - ほか " n - 8 " か所" }')
+    report=$report"\`$name\` を、public の repo \`$repo\` に出そうとしています:"$'\n'$places$'\n'
+  done
+done <<<"$pushes"
+
+if [ -n "$report" ]; then
+  {
+    echo "public の repo への push に、private の repo の名前が入っています。このコマンドは、どの部分も実行されていません。"
+    printf '%s' "$report"
+    echo "名前を、その repo の性質で言い換えてください（例: 「文書の検査を持つ private の repo」）。"
+    case $report in *commit\ [0-9a-f]*)
+      echo "その commit は、まだ push していないので書き直せます。最後の commit は \`git commit --amend\`、前の commit は \`git commit --fixup=<hash>\` の後に \`git rebase --autosquash <hash>^\` で直します。新しい commit で消しても、前の commit に名前が残ります。"
+      ;;
+    esac
+    case $report in *このコマンドの* | *まだ\ commit*)
+      echo "「このコマンドの … 行目」か「まだ commit していない」の名前が公開する中身ではないとき（path や、commit しないファイルなど）は、push だけを別の呼び出しにすれば通ります。"
+      ;;
+    esac
+    echo "repo の名前ではなく、普通の単語として使っているときだけ、コマンドの文字列に CLAUDE_ALLOW_PRIVATE_NAME=1 を入れて実行し直してください。"
+    echo "上の名前は、pull request や commit メッセージにも書かないでください。"
+  } >&2
+  exit 2
+fi
+
+[ -z "$unread" ] || jq -n --arg why "$unread" '{
+  hookSpecificOutput: {
+    hookEventName: "PreToolUse",
+    additionalContext: "claude-private-name-guard: \($why)。push は止めていません。private の repo の名前が入っていないことを、自分で確かめてください。"
+  }
+}'
+exit 0
