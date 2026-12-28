@@ -339,8 +339,11 @@ so do not mix it into the PR verdict (it is not in `ci-gate`'s needs). What runs
 `docs link check (external URLs)` job, on nightly and `workflow_dispatch`, and reds are aggregated
 into an issue by `notify-red-main`. That a bare `scripts/lint` does not hit the network is pinned by `test_lint.py`.
 
-**Do not run `scripts/lint` bare** — on PATH, `/opt/homebrew/bin` comes before the nix profile,
-so the brew builds of shfmt / typos / lychee / gitleaks get mixed in and the results diverge from CI.
+**Do not run `scripts/lint` outside the devShell.** `ruff` and `mypy` are only in `devShells.lint`, so a run outside it
+stops at the first gate with a `FileNotFoundError` (measured 2026-12-28). The groups that need neither, such as `docs`
+and `shell`, do run, but with the tools of `~/.nix-profile`. Those have the versions of the last switch, so after a
+change of `flake.lock` they can differ from CI's until the next switch. On 2026-12-27 the last switch had typos 1.48.0 and
+shfmt 3.13.1, while `flake.lock` pinned typos 1.53.0 and shfmt 3.15.0.
 The single canonical source for tool versions is `flake.lock`, distributed by `devShells.lint` ([flake.nix](../flake.nix)).
 **Do not confuse a tool that merely happens to be on PATH on the dev machine with a devShell declaration** — `chezmoi`
 also comes from `home.packages`, so forgetting to add it to the devShell still goes green here and only CI fails.

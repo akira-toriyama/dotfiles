@@ -8,8 +8,10 @@ drift する」形が構造的に作れない。ツールは flake.lock 固定�
     nix develop .#lint --command scripts/lint --ci
     nix develop .#lint --command scripts/lint shell python   # 一部だけ
 
-素で叩くと開発機の brew 版が混ざる（PATH は /opt/homebrew/bin が nix profile
-より前）ので、必ず `nix develop .#lint --command` を通すこと。
+Always go through `nix develop .#lint --command`. ruff and mypy are only in that
+devShell, so a run outside it stops at the first gate. The groups that need neither do
+run outside it, but with the tools of ~/.nix-profile: their versions are those of the
+last switch, which can differ from the ones that flake.lock pins in this checkout.
 
 **ツール不在は skip でなく failure。** command -v で黙って skip して緑を出すのが
 いちばん危ない失敗の仕方なので、宣言したゲートが 1 つでも走らなければ非ゼロで終わる。
