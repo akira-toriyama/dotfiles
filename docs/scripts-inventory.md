@@ -31,8 +31,7 @@ Applies to: `executable_git-stale-check` / `executable_claude-fanout-cwd-guard` 
 `executable_claude-prose-lint` / `executable_claude-epic-title` /
 `executable_claude-tell-pending` / `executable_claude-session-env` /
 `executable_claude-red-main-note` /
-`executable_imprint-battery-notify` / `modify_settings.json`. Two of them have no `set` line at all:
-`executable_claude-pr-state-guard` and `executable_claude-vncdo-guard`.
+`executable_imprint-battery-notify` / `modify_settings.json`.
 
 `modify_settings.json` is the extreme case of this category: on failure it **passes stdin through and exits 0**
 (doing nothing is cheaper than writing a broken settings.json).
@@ -116,12 +115,16 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 | `run_after_provision-op-sa-token.sh` | `scripts/test_provision_op_sa_token.py` |
 | `modify_settings.json` | `scripts/test_modify_settings.py` |
 | `brew-bundle-nonfatal.sh` | `scripts/test_brew_bundle_nonfatal.py` |
+| `canon-firmware-check.py` | `scripts/test_canon_firmware_check.py` |
+| `scripts/doc_paths.py` | `scripts/test_doc_paths.py` |
+| `scripts/gen-chord-doc.py` | `scripts/test_gen_chord_doc.py` |
 | `scripts/lint` itself | `scripts/test_lint.py` |
 | `scripts/run_tests.py` | `scripts/test_run_tests.py` |
 
 `executable_claude-task-check`, `executable_claude-lead-brief`, `executable_claude-team-status`,
-`executable_furrow-epic-table`, `executable_dotfiles-live`, `scripts/lint` and `scripts/run_tests.py` are
-Python, not shell scripts. They are listed for completeness.
+`executable_furrow-epic-table`, `executable_dotfiles-live`, `canon-firmware-check.py`, `scripts/doc_paths.py`,
+`scripts/gen-chord-doc.py`, `scripts/lint` and `scripts/run_tests.py` are Python, not shell scripts. They are
+listed for completeness.
 `chezmoi/dot_local/lib/claude-hooks/mask.awk` has no row: the tests of `executable_claude-pr-state-guard`,
 `executable_claude-shared-body-guard` and `executable_claude-private-name-guard`, the hooks that read it, cover it.
 `chezmoi/dot_local/lib/claude-hooks/furrow_tasks.py` has no row either: the tests of
@@ -133,9 +136,9 @@ prevent a failure that has already happened. The ones above were all added becau
 (a hook dying silently goes unnoticed, the permission allowlist gets lost, etc.).
 
 No tests: `.githooks/pre-push` / `executable_op-sa` / `executable_imprint-battery-notify` /
-`run_onchange_after_configure-azookey.sh` /
+`run_onchange_after_chord-validate.sh.tmpl` / `run_onchange_after_configure-azookey.sh` /
 `run_onchange_after_enable-git-hooks.sh` / `run_onchange_after_install-claude-code.sh` /
-`run_onchange_after_install-xcode.sh` /
+`run_onchange_after_install-xcode.sh` / `run_onchange_after_mise-install.sh.tmpl` /
 `run_onchange_after_register-claude-mcp.sh` / `run_onchange_after_setup-rex-for-claude.sh.tmpl` /
 `run_onchange_install-vscode-extensions.sh` /
 `install.sh` / `add-homebrew.sh` / `check-dotfiles-drift.sh` / `sprite-daily.sh`.
