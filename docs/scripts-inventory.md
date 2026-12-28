@@ -21,8 +21,7 @@ The caller looks at the script's exit code and changes its behavior accordingly.
 appeared yet) aborts the script partway, dirtying the prompt, making session start noisy, or killing the
 resident. `nounset` only catches typos in variable names, so keep it.
 
-Applies to: `executable_git-stale-check` / `executable_zmk-log-capture.sh` /
-`executable_claude-fanout-cwd-guard` /
+Applies to: `executable_git-stale-check` / `executable_claude-fanout-cwd-guard` /
 `executable_claude-board-shard-guard` / `executable_claude-bash-cwd-guard` /
 `executable_claude-epic-guard` / `executable_claude-pipestatus-guard` /
 `executable_claude-pr-state-guard` / `executable_claude-vncdo-guard` /
@@ -127,8 +126,7 @@ criterion for adding one follows the global CLAUDE.md rule that a lint, hook, te
 prevent a failure that has already happened. The ones above were all added because they met that criterion
 (a hook dying silently goes unnoticed, the permission allowlist gets lost, etc.).
 
-No tests: `.githooks/pre-push` / `executable_op-sa` / `executable_zmk-log` /
-`executable_zmk-log-capture.sh` / `executable_imprint-battery-notify` /
+No tests: `.githooks/pre-push` / `executable_op-sa` / `executable_imprint-battery-notify` /
 `run_onchange_after_configure-azookey.sh` /
 `run_onchange_after_enable-git-hooks.sh` / `run_onchange_after_install-claude-code.sh` /
 `run_onchange_after_install-xcode.sh` /

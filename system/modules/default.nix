@@ -8,7 +8,6 @@
     ./defaults.nix
     ./power.nix
     ./launchd-drift.nix
-    ./zmk-log.nix
     ./sprite-sender.nix
     ./canon-firmware-check.nix
   ];
