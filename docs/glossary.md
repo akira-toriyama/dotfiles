@@ -430,6 +430,11 @@ blockers from one call, with an exit code that says merge, act or wait. A replac
 `gh pr checks` and for polling `gh pr view --json mergeStateStatus`.
 - **Don't call it:** pr status, gh pr view のラッパ
 
+### `quern`
+**Answers one SQL query over the JSON on standard input**, in the dialect of DuckDB. It only reads:
+it opens no file and no network connection. SQL that it cannot run stops with an error.
+- **Don't call it:** jq replacement, DuckDB wrapper, JSON database
+
 ### `projects`
 **The convention CLI for the board** (`lint` / `burndown` / `epic provision`). furrow owns the
 board's structure; this owns the conventions layered on top of it. Source-run from the
