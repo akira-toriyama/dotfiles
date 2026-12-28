@@ -73,7 +73,8 @@ query='query($owner: String!) {
                  orderBy: {field: PUSHED_AT, direction: DESC}) {
       nodes {
         nameWithOwner
-        issues(first: 20, states: OPEN, filterBy: {createdBy: "github-actions[bot]"}) {
+        issues(first: 20, states: OPEN, filterBy: {createdBy: "github-actions[bot]"},
+               orderBy: {field: CREATED_AT, direction: DESC}) {
           nodes { title url createdAt body comments(last: 20) { nodes { author { login } body } } }
         }
       }

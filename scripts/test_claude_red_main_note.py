@@ -257,6 +257,8 @@ class ForeignText(Hook):
             "isArchived: false",
             "states: OPEN",
             'createdBy: "github-actions[bot]"',
+            "orderBy: {field: CREATED_AT, direction: DESC}",  # the newest 20 issues
+            "comments(last: 20)",  # the last failed run is in the last comments
         ):
             self.assertIn(term, call)
 
