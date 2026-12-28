@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """claude-lead-brief — the part of a lead's handover that can be computed.
 
-WHY: at a handover a lead writes `## lead の交代` into its epic (the agent-teams
-skill, 「lead: 交代する」). Most of it is on the board and on GitHub. One lead wrote
-it by hand three times in a day, and miscounted the finished tasks once (projects
-t-rxj7).
+WHY: at a handover a lead writes the body of a handover task, which
+claude-lead-handover puts on the board (the agent-teams skill, 「lead: 交代する」).
+Most of it is on the board and on GitHub. One lead wrote it by hand three times in a
+day, and miscounted the finished tasks once (projects t-rxj7).
 
 Where each answer comes from:
   - the progress and what a task waits for: one `furrow show <epic>`. The bodies of
@@ -16,13 +16,13 @@ Where each answer comes from:
   - the handover before this one: the first time in the transcript of the session
     that runs this. claude-lead-handover starts each lead in a new session, and a
     session that is resumed keeps its transcript.
-  - the rows for the human: claude-tell-pending, which decides what has no
-    destination yet.
+  - what the human has not answered yet: `## 人間の答え待ち` in the newest handover
+    task of the epic. The label that claude-lead-handover sets tells it from the
+    work, which alone counts in the progress and in the lists.
 
-The output is Markdown in the language of the epic's body. `### 人間に伝えること`
-holds only the rows that the next lead has to keep, so the whole output can take the
-place of the old section. What was decided and what comes next is not in it, because
-only the lead knows that.
+The output is Markdown in the language of the board. `## 次の一手` and `## 人間の答え
+待ち` are not in it, because only the lead knows them, and claude-lead-handover
+refuses a file without them.
 
 It only reads. What cannot be read is printed as 読めなかった, never as 無し.
 
@@ -62,15 +62,15 @@ from furrow_tasks import (  # noqa: E402
     linked,
     processes,
     read_checkout,
-    run,
 )
 
 PROG = "claude-lead-brief"
 
 DESCRIPTION = """\
-Print a draft of `## lead の交代`, the section that a lead writes into its epic
-before the next lead takes over. Run `furrow sync` first, and run both from the
-lead, outside the Bash sandbox. Nothing is written to the board.
+Print a draft of the handover that a lead gives to the next one. Add `## 次の一手`
+and `## 人間の答え待ち`, and pass the file to claude-lead-handover. Run `furrow sync`
+first, and run both from the lead, outside the Bash sandbox. Nothing is written to
+the board.
 
 sections:
   進み                       how many members are finished, and the lanes
@@ -82,7 +82,8 @@ sections:
                              blocked by a dep, and in `waiting`
   … に merge された          the pull requests that were merged after the session
                              that runs this began
-  人間に伝えること           the rows of that section without a destination
+  前の引き継ぎ               the handover before this one, and what the human
+                             had not answered then
 """
 EPILOG = """\
 exit status:
@@ -92,6 +93,9 @@ exit status:
 """
 
 FINISHED = ("done", "icebox", "bin")
+HANDOVER = "lead-handover"
+WAITING = "## 人間の答え待ち"
+READ = "理解した。"  # the next lead closes a handover with this note, at its end
 UNREAD = "- 読めなかった"
 
 
@@ -109,7 +113,7 @@ def ids(tasks: Iterable[str]) -> str:
 
 
 def section(title: str, rows: list[str]) -> None:
-    print(f"\n### {title}\n")
+    print(f"\n## {title}\n")
     print("\n".join(rows or ["- 無し。"]))
 
 
@@ -268,13 +272,23 @@ def describe_tasks(tasks: list[dict[str, Any]]) -> list[str]:
     return rows
 
 
-def read_pending(epic: str, root: Path, problems: Problems) -> list[str]:
-    env = {**os.environ, "CLAUDE_TELL_PENDING_ROOT": str(root)}
+def read_last(
+    handovers: list[dict[str, Any]], board: Path, problems: Problems
+) -> list[str]:
+    if not handovers:
+        return []
+    last = max(handovers, key=lambda task: task["created"])
+    rows = [f"[[{last['id']}]]（`{last['lane']}`）の「人間の答え待ち」:", ""]
     try:
-        return run(["claude-tell-pending", epic], env).splitlines()
-    except CheckFailed as err:
-        problems.add("人間に伝えること", err)
-        return [UNREAD]
+        body = (board / "bodies" / f"{last['id']}.md").read_text(encoding="utf-8")
+        parts = re.split(r"^(?=## )", body, flags=re.MULTILINE)
+        texts = [p.partition("\n")[2].strip() for p in parts if p.startswith(WAITING)]
+        if not texts:
+            raise CheckFailed(f"its body has no `{WAITING}`")
+    except (CheckFailed, OSError, ValueError) as err:
+        problems.add(last["id"], err)
+        return [*rows, UNREAD]
+    return [*rows, texts[0].removesuffix(READ).strip() or "- 無し。"]
 
 
 def brief(epic_id: str, board: Path) -> int:
@@ -282,10 +296,14 @@ def brief(epic_id: str, board: Path) -> int:
     root = board.parent.parent
     try:
         epic = furrow(board, "show", epic_id)
-        members = Members(epic["tasks"], board / "bodies")
-        progress = "{finished}/{total}".format(**epic["progress"])
+        handovers = [task for task in epic["tasks"] if HANDOVER in task["labels"]]
+        tasks = [task for task in epic["tasks"] if HANDOVER not in task["labels"]]
+        members = Members(tasks, board / "bodies")
+        closed = sum(task["lane"] == "done" for task in handovers)
+        finished = epic["progress"]["finished"] - closed
+        total = epic["progress"]["total"] - len(handovers)
         lanes = Counter(task["lane"] for task in members.tasks).most_common()
-        tasks = describe_tasks(members.tasks)
+        left = describe_tasks(members.tasks)
     except (*UNREADABLE, OSError) as err:
         problems.add(epic_id, err)
         return problems.show()
@@ -305,16 +323,16 @@ def brief(epic_id: str, board: Path) -> int:
             if when > start
         ]
 
-    print("## lead の交代\n")
+    print(f"# {epic_id} の lead の引き継ぎ\n")
     print(f"{datetime.now():%Y-%m-%d %H:%M} の時点（`{PROG}` の出力）。")
     counts = "、".join(f"`{lane}` {count}" for lane, count in lanes)
-    section("進み", [f"{progress} 本が終わった（{counts}）。"])
+    section("進み", [f"{finished}/{total} 本が終わった（{counts}）。"])
     section("開いている pull request", pulls[0] if pulls else [UNREAD])
     section("残った worktree", read_trees(members, root, problems))
-    section("残りの task", tasks)
+    section("残りの task", left)
     since = f"（{clock(start)}）" if start else ""
     section(f"この lead の始まり{since}の後に merge された pull request", merged)
-    section("人間に伝えること", read_pending(epic_id, root, problems))
+    section("前の引き継ぎ", read_last(handovers, board, problems))
     return problems.show()
 
 

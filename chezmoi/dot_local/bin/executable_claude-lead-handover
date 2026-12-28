@@ -1,21 +1,36 @@
 #!/usr/bin/env bash
-# claude-lead-handover — start the next lead of an epic in a new Rex tab, then
-# close the pane of the lead that runs this.
+# claude-lead-handover — put the handover of an epic's lead on the board as a
+# task, start the next lead in a new Rex tab, then close the pane of the lead that
+# runs this.
 #
 # WHY: at every handover the human typed `exit`, started `claude` again and
 # pasted the first line for the next lead (projects t-hhs5). With this command
 # the human answers one question. The human still decides on every handover: the
 # lead runs this only after a YES (the agent-teams skill, 「lead: 交代する」).
 #
-# Order: every check comes before the new tab, and the old pane closes last.
-#   - The next lead has nothing but the epic's body, so the handover must be on
-#     origin as it stands in this checkout. A section that an earlier lead left
-#     there passes too: nothing in the body says who wrote it.
+# The handover is a member of the epic with the label `lead-handover`, and not a
+# section of the epic's body (decided by the user, 2026-12-28). Open, it waits for
+# the next lead, which closes it once it has read it. claude-tell-pending and
+# claude-lead-brief find it by the label, so this command sets it, and nobody types
+# it.
+#
+# Order: every check comes before the first write, the task is on origin before the
+# new tab opens, and the old pane closes last.
+#   - Another open handover refuses. An open one that is younger than this session
+#     is its own, from --no-start or from a run that failed after `furrow add`, and
+#     is used again: a second run never makes a second task.
+#   - The task goes into a repo that an open task of the epic is in already.
+#     furrow v12 derives the repos of an epic from its open tasks, so any other
+#     repo would take a place among that repo's active epics.
 #   - Closing the lead's pane ends its teammates and their tmux server
 #     (docs/agent-teams.md, "How a team ends"), so none may be left. A tmux error
 #     that does not mean "no server" refuses: it leaves their number unknown.
 #   - The pane closes only after Rex reports the next lead as `working`. Until
 #     then the old lead is the only one that can tell the human what went wrong.
+#
+# --no-start neither starts nor closes anything, so it asks nothing of Rex and
+# tmux. It is for a switch to another furrow, where the handover is written before
+# the switch and the next lead starts after it (projects t-4t4b).
 #
 # It closes the pane and not the tab: another pane in the tab is not the lead's.
 # A tab with no other pane goes with it. The close also ends this script, which
@@ -24,11 +39,13 @@
 # A teammate has no REX_BLOCK (home/modules/tmux.nix), so the lead's pane is out
 # of its reach here.
 #
-# FURROW_DIR names another board, as it does for furrow itself.
+# FURROW_DIR names another board, as it does for furrow itself. This sets it for
+# furrow in any case: with it, furrow has no board repo, to which `add` would
+# otherwise delegate the task.
 # CLAUDE_LEAD_HANDOVER_WAIT overrides the 60 seconds (the tests shorten it).
 #
-# Exit: 0 the old pane is closed (the caller is gone by then) / 1 refused or
-# failed, with the old pane still open / 2 usage.
+# Exit: 0 the old pane is closed (the caller is gone by then), or --no-start has
+# published the task / 1 refused or failed, with the old pane still open / 2 usage.
 #
 # Owned by dotfiles (chezmoi → ~/.local/bin/claude-lead-handover).
 # Tests: scripts/test_claude_lead_handover.py (unittest, CI).
@@ -36,18 +53,34 @@ set -euo pipefail
 
 usage() {
   cat <<'USAGE'
-usage: claude-lead-handover <epic> [<note>]
+usage: claude-lead-handover <epic> --body-file <file> [<note>]
+       claude-lead-handover <epic> --body-file <file> --no-start
+       claude-lead-handover <epic> [<note>]
 
-Hand the lead of <epic> over to a new Claude Code session: open it in a new tab
-of this Rex session, wait until it works, and close this pane. Run it from the
-lead, after the human has agreed, and outside the Bash sandbox.
+Hand the lead of <epic> over to a new Claude Code session: put the handover on
+the board as a task of <epic>, publish it with `furrow sync`, open the next lead
+in a new tab of this Rex session, wait until it works, and close this pane. Run
+it from the lead, after the human has agreed, and outside the Bash sandbox.
 
-Nothing happens unless the handover ("## lead の交代" in the body of <epic>) is
-on origin and every teammate of this lead has been stopped.
+Without --body-file, the next lead gets the handover that this session has
+already written, with --no-start or in a run that failed.
 
-  <note>      words of the human for the next lead, in one argument
-  -h, --help  show this help
+Nothing happens while another handover of <epic> is open, or while a teammate of
+this lead has not been stopped (--no-start does not ask for teammates).
+
+  --body-file <file>  the handover: the draft that `claude-lead-brief <epic>`
+                      prints, with "## 次の一手" and "## 人間の答え待ち" added
+  --no-start          only write and publish the task
+  <note>              words of the human for the next lead, in one argument;
+                      after `--` when they begin with a dash
+  -h, --help          show this help
 USAGE
+}
+
+wrong() {
+  printf 'claude-lead-handover: %s\n' "$1" >&2
+  usage >&2
+  exit 2
 }
 
 die() {
@@ -55,58 +88,122 @@ die() {
   exit 1
 }
 
-for arg in "$@"; do
-  case $arg in
+file=
+start=true
+args=()
+while [ "$#" -gt 0 ]; do
+  case $1 in
   -h | --help)
     usage
     exit 0
     ;;
+  --body-file)
+    [ -n "${2:-}" ] || wrong '--body-file needs a file'
+    file=$2
+    shift
+    ;;
+  --no-start) start=false ;;
+  --)
+    shift
+    args+=("$@")
+    break
+    ;;
+  -*) wrong "unknown flag: $1" ;;
+  *) args+=("$1") ;;
   esac
+  shift
 done
-if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [[ ! $1 =~ ^e-[0-9a-z]{4}$ ]]; then
-  usage >&2
-  exit 2
-fi
-epic=$1
-note=${2:-}
+[ "${#args[@]}" -le 2 ] || wrong 'more than one <note>: put it in one argument'
+epic=${args[0]:-}
+note=${args[1]:-}
+[[ $epic =~ ^e-[0-9a-z]{4}$ ]] || wrong "<epic> is not an epic id such as e-yp3p: \"$epic\""
+[ -z "$note" ] || [ "$start" = true ] || wrong 'a <note> goes to the next lead, and --no-start starts none'
 
 dir=/Volumes/workspace/github.com/akira-toriyama
-board=${FURROW_DIR:-$dir/projects/.furrow}
+export FURROW_DIR=${FURROW_DIR:-$dir/projects/.furrow}
 limit=${CLAUDE_LEAD_HANDOVER_WAIT:-60}
 
-body=$board/bodies/$epic.md
-[ -f "$body" ] || die "no epic $epic on the board $board"
-grep -q '^## lead の交代' "$body" ||
-  die "the body of $epic has no \"## lead の交代\" section. Write the handover there first."
-git -C "$board" show "@{u}:./bodies/$epic.md" | cmp -s - "$body" ||
-  die "the body of $epic is not on origin as it stands here. Run \`furrow sync --include-body $epic\` first."
+members=$(furrow show "$epic" --json) || die "cannot read $epic from the board $FURROW_DIR."
 
-[ -n "${REX_BLOCK:-}" ] || die 'REX_BLOCK is not set: this is not the pane of a lead in Rex.'
-
-# The process in front of the pane is the lead, and its id names its tmux server.
-# `program_status` holds the id too, but not for every lead: Claude Code asks the
-# terminal once, at its start, whether it takes reports, and without an answer it
-# reports nothing until it exits (measured on Claude Code 2.1.358 and Rex 1.0.1,
-# 2026-12-27).
-front=$(rex block call -b "$REX_BLOCK" process) ||
-  die 'cannot read the process of this pane from Rex. The Bash sandbox blocks the socket of Rex: run this outside the sandbox.'
-name=$(jq -r '.foreground.name // "none"' <<<"$front") || name=unknown
-pid=$(jq -r '.foreground.pid // empty' <<<"$front") || pid=
-[ "$name" = claude ] && [ -n "$pid" ] ||
-  die "the program in front of this pane is not Claude Code (Rex names it: $name). Run this from the lead."
-
-if panes=$(tmux -L "claude-swarm-$pid" list-panes -a -F '#{pane_id}' 2>&1); then
-  count=$(grep -c . <<<"$panes") || true
-  [ "$count" = 0 ] ||
-    die "teammates that still have a pane: $count. Stop each one with TaskStop when its work is done, then run this again."
-else
-  case $panes in
-  *'no server running'* | *'No such file or directory'*) ;;
-  *) die "cannot tell whether a teammate is left: $panes" ;;
-  esac
+# shellcheck disable=SC2016 # jq's variables
+unfinished='.tasks[] | select(.lane | IN("done", "icebox", "bin") | not)'
+handovers=$(jq -r "$unfinished"' | select(.labels | index("lead-handover")) | "\(.created) \(.id)"' <<<"$members")
+task=
+if [ -n "$handovers" ]; then
+  # Claude Code writes records without a time first.
+  began=$(jq -rn 'first(inputs | .timestamp // empty)' \
+    "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"${CLAUDE_CODE_SESSION_ID:-none}".jsonl 2>/dev/null) || began=
+  [ -n "$began" ] ||
+    die "cannot tell whether this session wrote the open handover ${handovers##* }: its transcript has no start. Run this from the lead."
+  while read -r created id; do
+    if [[ $created < $began ]] || [ -n "$task" ]; then
+      die "another handover of $epic is still open: $id. Read it with \`furrow show $id\`, close it with \`furrow done $id --note '理解した。'\`, then run this again."
+    fi
+    task=$id
+  done <<<"$handovers"
 fi
 
-line="$epic の lead を引き継いで続けて。epic の本文の「lead の交代」から読む"
+if [ -n "$file" ]; then
+  [ -f "$file" ] || die "no file $file"
+  # claude-lead-brief prints neither, and reads the second one at the next handover.
+  for heading in '## 次の一手' '## 人間の答え待ち'; do
+    grep -q "^$heading" "$file" || die "$file has no \"$heading\" section. Write it first."
+  done
+elif [ -z "$task" ]; then
+  die "this session has written no handover of $epic. Add \"## 次の一手\" and \"## 人間の答え待ち\" to the draft that \`claude-lead-brief $epic\` prints, then pass that file with --body-file."
+fi
+
+if [ "$start" = true ]; then
+  [ -n "${REX_BLOCK:-}" ] || die 'REX_BLOCK is not set: this is not the pane of a lead in Rex.'
+
+  # The process in front of the pane is the lead, and its id names its tmux server.
+  # `program_status` holds the id too, but not for every lead: Claude Code asks the
+  # terminal once, at its start, whether it takes reports, and without an answer it
+  # reports nothing until it exits (measured on Claude Code 2.1.358 and Rex 1.0.1,
+  # 2026-12-27).
+  front=$(rex block call -b "$REX_BLOCK" process) ||
+    die 'cannot read the process of this pane from Rex. The Bash sandbox blocks the socket of Rex: run this outside the sandbox.'
+  name=$(jq -r '.foreground.name // "none"' <<<"$front") || name=unknown
+  pid=$(jq -r '.foreground.pid // empty' <<<"$front") || pid=
+  [ "$name" = claude ] && [ -n "$pid" ] ||
+    die "the program in front of this pane is not Claude Code (Rex names it: $name). Run this from the lead."
+
+  if panes=$(tmux -L "claude-swarm-$pid" list-panes -a -F '#{pane_id}' 2>&1); then
+    count=$(grep -c . <<<"$panes") || true
+    [ "$count" = 0 ] ||
+      die "teammates that still have a pane: $count. Stop each one with TaskStop when its work is done, then run this again."
+  else
+    case $panes in
+    *'no server running'* | *'No such file or directory'*) ;;
+    *) die "cannot tell whether a teammate is left: $panes" ;;
+    esac
+  fi
+fi
+
+if [ -z "$task" ]; then
+  repo=$(jq -r "[$unfinished"' | .repos[]] as $held
+    | if $held == [] then .repos else $held end
+    | group_by(.) | max_by(length)[0] // ""' <<<"$members")
+  task=$(furrow add "$epic の lead の引き継ぎ（$(date '+%Y-%m-%d %H:%M')）" -e "$epic" -r "$repo" \
+    -l lead-handover --lane ready --body-file "$file" --json | jq -er .id) ||
+    die 'furrow did not add the handover task.'
+elif [ -n "$file" ]; then
+  furrow edit "$task" --body-file "$file" >/dev/null ||
+    die "furrow did not put the new text into the handover $task."
+fi
+
+furrow sync --include-body "$task" >/dev/null ||
+  die "the handover $task is not on origin, because \`furrow sync\` failed. Do what its error asks for, then run this again: it uses the same task."
+git -C "$FURROW_DIR" show "@{u}:./bodies/$task.md" | cmp -s - "$FURROW_DIR/bodies/$task.md" ||
+  die "the handover $task is not on origin as it stands here, although \`furrow sync\` went through. Find out why, then run this again: it uses the same task."
+
+if [ "$start" = false ]; then
+  echo "The handover $task is on origin. \`claude-lead-handover $epic\` starts the next lead with it."
+  exit 0
+fi
+
+# claude-epic-title reads the first sentence.
+line="$epic の lead を引き継いで続けて。引き継ぎ task は ${task}。\`furrow show $task\` で読み、読んだら \`furrow done $task --note '理解した。'\` で閉じる"
 [ -z "$note" ] || line="${line}。$note"
 
 # The settings turn Remote Control off, and the flag turns it on for a lead

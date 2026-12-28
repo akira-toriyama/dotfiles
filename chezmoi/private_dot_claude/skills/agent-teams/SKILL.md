@@ -124,26 +124,39 @@ lead からは申請しない。人間に交代を頼まれたときも、手順
 1. 新しい teammate を起こさずに、動いている teammate が 0 人になるのを待つ。lead が終わると、teammate も止まる。
    返ってきた teammate は `TaskStop` で止める。review 待ちで返ってきた task も、次の review 役を起こさない。その pull
    request は、2 の下書きに出る。
-2. epic の本文の title の直後に、「lead の交代」の節を書く。
-   - `furrow sync && claude-lead-brief <epic>` を、サンドボックスの外で実行する。節の下書きが Markdown で出る: 進み、
-     開いている pull request、残った worktree、残りの task、この lead の始まりの後に merge された pull request、
-     `### 人間に伝えること`。exit 1 は、読めなかったものがあることを示す。下書きの「読めなかった」のところは、自分で
-     調べて埋める。
-   - 下書きに、command が出さないことを足す: 決まったこと、pull request の無い済んだこと、次の一手とその理由、人間の
-     答えを待っていること。
-   - この節は epic に 1 つだけで、名前を変えない。前の lead の節があれば、中身を置き換え、残したい経過は「経過」の節に
-     移す。下書きの `### 人間に伝えること`（projects の CLAUDE.md の 3 節）には、行き先の無い行だけがあるので、行き先を
-     書き足した行は、置き換えると消える。交代を申請するメッセージに、行き先の無い行を全部添える。
-   - 書き込みは `furrow edit <epic> --body-file <path> --expect-updated <updated>` で行う。`<updated>` は、本文を
-     読んだときの `furrow show <epic> --json` の `updated`。手で編集した本文は、3 の `furrow sync` では送られない。
-3. `furrow sync` で送り、同じ turn で人間に交代を申請する。質問は、行うことを名指しする: 「新しいタブで次の lead を
-   起動し、このタブを閉じてよいですか？」。auto mode は、人間が何を承認したかを会話から読む。
-4. 人間が YES と答えたら、`claude-lead-handover <epic>` を、サンドボックスの外で 1 回実行する。YES に一言が添えて
-   あれば、変えずに渡す: `claude-lead-handover <epic> '<一言>'`。次の lead が動き出すと、このタブは会話ごと閉じる。
-   - エラーで終わったら、このタブは閉じていない。新しいタブを開く前に断られたのなら、エラーが求めることをして、もう
-     一度実行する。新しいタブを開いた後なら、エラーに書いてある command のとおりにする。command が書いていない
-     エラーなら、もう一度は実行せず、そのタブを見るよう人間に頼む。
-   - auto mode に止められたら、別の方法を試さず、人間が打つ 1 行を示す: `! claude-lead-handover <epic> ['<一言>']`
+2. 引き継ぎの本文を、自分の scratchpad のファイルに書く。
+   - `furrow sync && claude-lead-brief <epic> > <scratchpad>/handover.md` を、サンドボックスの外で実行する。下書きが
+     Markdown で出る: 進み、開いている pull request、残った worktree、残りの task、この lead の始まりの後に merge された
+     pull request、前の引き継ぎの「人間の答え待ち」。exit 1 は、読めなかったものがあることを示す。下書きの
+     「読めなかった」のところは、自分で調べて埋める。
+   - 下書きに、command が出さない 2 つの節を足す。無いファイルは、4 の command が断る。
+     - `## 次の一手`: 次にすることとその理由、pull request の無い済んだこと。
+     - `## 人間の答え待ち`: 答えの出ていない質問。前の引き継ぎのものも、まだ答えが無ければここに移す。無ければ
+       「- 無し。」と書く。
+   - 決まったことは、それが変える task の本文に書く。epic 全体の決定だけは、`furrow note <epic>` で epic の本文に書く。
+   - epic の本文に「lead の交代」の節があれば、残すものを下書きか task の本文に移す。
+3. 人間に交代を申請する。引き継ぎは task として渡す。その task は、YES の後に 4 の command が作るので、自分では作らない。
+   質問は、行うことを 3 つとも名指しする: 「引き継ぎ task を作り、新しいタブで次の lead を起動し、このタブを閉じて、
+   lead を交代していいですか？」。auto mode は、人間が何を承認したかを会話から読む。同じメッセージで最後の報告
+   （projects の CLAUDE.md の 3 節）をし、「人間の答え待ち」を全部入れる。
+4. 人間が YES と答えたら、`claude-lead-handover <epic> --body-file <scratchpad>/handover.md` を、サンドボックスの外で
+   1 回実行する。YES に一言が添えてあれば、変えずに最後の引数で渡す: `… '<一言>'`。command は、引き継ぎ task を作り、
+   board を sync し、次の lead を起動する。次の lead が動き出すと、このタブは会話ごと閉じる。
+   - YES と一緒に質問の答えが返ってきたら、command の前に、task の本文と引き継ぎのファイルに反映する。
+   - epic の本文に「lead の交代」の節があれば、command の前に消す:
+     `furrow edit <epic> --body-file <path> --expect-updated <updated>`。`<updated>` は、本文を読んだときの
+     `furrow show <epic> --json` の `updated`。
+   - エラーで終わったら、このタブは閉じていない。新しいタブを開く前に断られたのなら、エラーが求めることをして、同じ
+     command をもう一度実行する。引き継ぎ task は 2 つにならない。新しいタブを開いた後なら、エラーに書いてある command
+     のとおりにする。command が書いていないエラーなら、もう一度は実行せず、そのタブを見るよう人間に頼む。
+   - auto mode に止められたら、別の方法を試さず、人間が打つ 1 行を示す:
+     `! claude-lead-handover <epic> --body-file <path> ['<一言>']`
+   - 引き継ぎを書く時と次の lead を起動する時が離れるなら（furrow の版の切り替えなど）、`--no-start` を付ける。task を
+     作って sync するだけで終わる。その後に `claude-lead-handover <epic>` を打つと、その task で次の lead を起動する。
+
+**引き継いだ lead** は、最初に引き継ぎ task を読み、「理解した。」を付けて閉じる: `furrow done <task> --note '理解した。'`、
+続けて `furrow sync`。開いたままだと、次の交代を `claude-lead-handover` が断る。人間が手で起動した lead には、hook の
+`claude-tell-pending` が、開いている引き継ぎ task を session の始まりに出す。
 
 ## teammate
 

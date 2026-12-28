@@ -119,8 +119,8 @@
 #  35. UserPromptSubmit hook: claude-epic-title names a lead's session after
 #      the epics it is working on, which is the name that Rex shows on its
 #      tab. Timeout 10 s: the prompt waits for the hook.
-#  36. SessionStart hook: claude-tell-pending shows a lead what the open epics
-#      of the board still have to tell the human.
+#  36. SessionStart hook: claude-tell-pending names to a lead the handover
+#      tasks on the board that no lead has closed yet.
 #  37. SessionStart hook: claude-session-env points $TMPDIR of the session's
 #      Bash calls at its own scratchpad, because every session shares the
 #      default $TMPDIR, and two tasks destroyed another session's files

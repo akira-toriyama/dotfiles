@@ -1,18 +1,12 @@
 """Fixture tests for claude-tell-pending (SessionStart hook).
 
 What is pinned:
-  1. the rows: the items of the list below `### 人間に伝えること` in every open
-     epic, up to the next heading or the text after the list
-  2. which rows count: a row with a destination is left out, an arrow in the
-     text of a row that is marked as pending does not settle it, and a doubtful
-     form is shown
-  3. who gets it: a lead in the checkouts; not a pane teammate, a headless
+  1. the lines: one for each task with the label `lead-handover` that is not
+     finished, with its epic and the commands that read it and close it
+  2. who gets them: a lead in the checkouts; not a pane teammate, a headless
      session, a subagent or a session elsewhere. By hand nobody is asked
-  4. the size: the rows are cut until the output fits what Claude Code hands
-     over, and are counted when no width fits
-  5. fail-open: no jq, no ps, no board, invalid stdin → no output, exit 0; an
-     epic whose file is not JSON is left out alone
-  6. the rows of one epic: in full and alone, and what cannot be read is an error
+  3. fail-open: no jq, no ps, no board, invalid stdin → no output, exit 0; a task
+     whose file is not JSON is left out alone
 
 PATH holds jq, a stub of ps and the system directories. The stub prints STUB_PS
 only when it is asked for the parent of the hook, which is this process.
@@ -32,8 +26,6 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "chezmoi" / "dot_local" / "bin" / "executable_claude-tell-pending"
 
-HEADING = "### 人間に伝えること"
-CAP = 10_000
 PS_STUB = f"""#!/bin/bash
 [ -n "${{STUB_PS:-}}" ] && [ "$*" = "-o args= -p {os.getpid()}" ] || exit 1
 printf '%s\\n' "$STUB_PS"
@@ -59,23 +51,20 @@ class Hook(unittest.TestCase):
         self.root = self.tmp / "work"
         self.board = self.root / "projects" / ".furrow"
         (self.board / "epics").mkdir(parents=True)
-        (self.board / "bodies").mkdir()
+        (self.board / "tasks").mkdir()
 
-    def epic(
-        self, id: str, *lines: str, closed: str | None = None, title: str = "a title"
-    ) -> None:
-        shard = {"id": id, "title": title, "closed": closed}
-        (self.board / "epics" / f"{id}.json").write_text(
-            json.dumps(shard, indent=2), encoding="utf-8"
-        )
-        (self.board / "bodies" / f"{id}.md").write_text(
-            "\n".join(("# body", "", "- not a row", "", *lines)) + "\n",
-            encoding="utf-8",
-        )
+    def shard(self, kind: str, id: str, **fields: Any) -> None:
+        text = json.dumps({"id": id, **fields}, indent=2, ensure_ascii=False)
+        (self.board / kind / f"{id}.json").write_text(text, encoding="utf-8")
+
+    def handover(self, id: str, epic: str, lane: str = "ready", **fields: Any) -> None:
+        self.shard("epics", epic, title=f"the title of {epic}")
+        fields = {"labels": ["lead-handover"], "title": "a title", **fields}
+        self.shard("tasks", id, epic=epic, lane=lane, **fields)
 
     def run_hook(
         self,
-        *args: str,
+        *,
         stdin: str | None = None,
         parent: str = LEAD,
         path: str | None = None,
@@ -83,7 +72,7 @@ class Hook(unittest.TestCase):
     ) -> subprocess.CompletedProcess[str]:
         fields = {"source": "startup", "cwd": str(self.root / "quern"), **payload}
         return subprocess.run(
-            ["/bin/bash", str(SCRIPT), *(args or ("--session-start",))],
+            ["/bin/bash", str(SCRIPT), "--session-start"],
             input=json.dumps(fields) if stdin is None else stdin,
             capture_output=True,
             encoding="utf-8",
@@ -105,104 +94,44 @@ class Hook(unittest.TestCase):
         self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "", ""))
 
 
-class Rows(Hook):
-    def test_the_rows_stand_under_the_id_and_the_title_of_their_epic(self) -> None:
-        self.epic("e-aaaa", HEADING, "", "- バグ: one", "- 要望: two", title="quern: x")
-        self.epic("e-bbbb", HEADING, "- 聞く: three", title="glyph: y")
-        self.assertEqual(
-            self.shown(self.run_hook()),
-            "e-aaaa  quern: x\n- バグ: one\n- 要望: two\n\n"
-            "e-bbbb  glyph: y\n- 聞く: three",
-        )
+def line(task: str, epic: str, title: str = "") -> str:
+    return (
+        f"- {epic}{title and ' ' + title}: `furrow show {task}`"
+        f" → `furrow done {task} --note '理解した。'`"
+    )
 
-    def test_a_closed_epic_and_one_without_the_section_are_left_out(self) -> None:
-        self.epic("e-aaaa", HEADING, "- one", closed="2026-12-27T00:00:00Z")
-        self.epic("e-bbbb", "## 経過", "- two")
-        self.epic("e-cccc", f"see `{HEADING}`", "- three")
+
+ONE = line("t-aaaa", "e-aaaa", "the title of e-aaaa")
+
+
+class Lines(Hook):
+    def test_one_for_each_open_handover(self) -> None:
+        self.handover("t-aaaa", "e-aaaa")
+        self.handover("t-bbbb", "e-bbbb", "in-progress", labels=["x", "lead-handover"])
+        two = line("t-bbbb", "e-bbbb", "the title of e-bbbb")
+        self.assertEqual(self.shown(self.run_hook()), f"{ONE}\n{two}")
+
+    def test_a_finished_handover_and_another_task_are_left_out(self) -> None:
+        for n, lane in enumerate(("done", "icebox", "bin")):
+            self.handover(f"t-aaa{n}", "e-aaaa", lane)
+        self.handover("t-bbbb", "e-aaaa", labels=["bug"], title='"lead-handover"')
         self.assertSilent(self.run_hook())
-
-    def test_the_section_ends_at_the_next_heading(self) -> None:
-        for heading in ("## 経過", "### 決定", "# x"):
-            with self.subTest(heading=heading):
-                self.epic("e-aaaa", HEADING, "- one", heading, "- two")
-                self.assertEqual(self.shown(self.run_hook()), "e-aaaa  a title\n- one")
-
-    def test_the_section_ends_at_text_below_the_list(self) -> None:
-        self.epic("e-aaaa", HEADING, "- one", "", "（2026-12-25 に書いた）", "- two")
-        self.assertEqual(self.shown(self.run_hook()), "e-aaaa  a title\n- one")
-
-    def test_text_between_the_heading_and_the_list_is_no_end(self) -> None:
-        self.epic("e-aaaa", HEADING, "", "最後の報告で出す。", "", "- one")
-        self.assertEqual(self.shown(self.run_hook()), "e-aaaa  a title\n- one")
-
-    def test_the_items_of_a_numbered_list_are_rows(self) -> None:
-        self.epic("e-aaaa", HEADING, "1. one", "2. （聞いた → 採る）two", "10. three")
-        self.assertEqual(self.shown(self.run_hook()), "e-aaaa  a title\n- one\n- three")
-
-    def test_an_indented_line_belongs_to_the_row_above_it(self) -> None:
-        self.epic(
-            "e-aaaa",
-            *(HEADING, "- one", "  more", "", "  - deeper", "- two", "  → [[t-aaaa]]"),
-            *("- three",),
-        )
-        self.assertEqual(
-            self.shown(self.run_hook()),
-            "e-aaaa  a title\n- one more - deeper\n- three",
-        )
-
-
-class Destination(Hook):
-    def test_a_row_with_a_destination_is_left_out(self) -> None:
-        for row in (
-            "- バグ: x。 → [[t-aaaa]]（dotfiles/requests）",
-            "- 要望: x → task なし: 設計どおり",
-            "- （伝えた → 決定 4〜9）x",
-            "- （伝えた、task なし）x",
-            "- （聞いた → 採る、[[t-aaaa]]）x",
-            "- 伝え済み（task なし、[[t-aaaa]] で決める）: x",
-        ):
-            with self.subTest(row=row):
-                self.epic("e-aaaa", HEADING, row)
-                self.assertSilent(self.run_hook())
-
-    def test_a_row_without_one_is_shown(self) -> None:
-        for row in (
-            "- （行き先なし）バグ（[[t-aaaa]]）: x",
-            "- （聞いた、12-27 14:33。答え待ち）[[t-aaaa]]: x",
-            "- （伝えた、12-27 14:25。人間が打つ）[[t-aaaa]]: x",
-            "- 要望（pare、[[t-aaaa]] の本文）: x。推奨: task なし（次でよい）",
-            "- 無しで済むかを聞く: x",
-        ):
-            with self.subTest(row=row):
-                self.epic("e-aaaa", HEADING, row)
-                self.assertEqual(self.shown(self.run_hook()), f"e-aaaa  a title\n{row}")
-
-    def test_an_arrow_after_a_pending_mark_settles_nothing(self) -> None:
-        row = "- （行き先なし）バグ: `a → b` の順が逆になる"
-        self.epic("e-aaaa", HEADING, row)
-        self.assertEqual(self.shown(self.run_hook()), f"e-aaaa  a title\n{row}")
-
-    def test_an_empty_section_has_no_row(self) -> None:
-        for row in ("- 無し。", "- 無し", "- なし（12-27）", "- 無し。5 件は伝えた"):
-            with self.subTest(row=row):
-                self.epic("e-aaaa", HEADING, row)
-                self.assertSilent(self.run_hook())
 
 
 class Audience(Hook):
     def setUp(self) -> None:
         super().setUp()
-        self.epic("e-aaaa", HEADING, "- one")
+        self.handover("t-aaaa", "e-aaaa")
 
-    def test_a_lead_gets_the_rows_however_the_session_started(self) -> None:
+    def test_a_lead_gets_them_however_the_session_started(self) -> None:
         for source in ("startup", "resume", "clear", "compact"):
             with self.subTest(source=source):
-                self.assertIn("- one", self.run_hook(source=source).stdout)
+                self.assertIn(ONE, self.run_hook(source=source).stdout)
 
     def test_the_checkouts_are_the_root_and_what_is_below_it(self) -> None:
         for cwd in (f"{self.root}", f"{self.root}/projects"):
             with self.subTest(cwd=cwd):
-                self.assertIn("- one", self.run_hook(cwd=cwd).stdout)
+                self.assertIn(ONE, self.run_hook(cwd=cwd).stdout)
         for cwd in (f"{self.tmp}", f"{self.root}-other", ""):
             with self.subTest(cwd=cwd):
                 self.assertSilent(self.run_hook(cwd=cwd))
@@ -228,40 +157,12 @@ class Audience(Hook):
                 "CLAUDE_TELL_PENDING_ROOT": str(self.root),
             },
         )
-        self.assertEqual(self.shown(p), "e-aaaa  a title\n- one")
-
-
-class Size(Hook):
-    def test_a_long_row_is_cut_by_characters(self) -> None:
-        self.epic("e-aaaa", HEADING, "- " + "あ" * 238, "- " + "い" * 239)
-        self.assertEqual(
-            self.shown(self.run_hook()),
-            "e-aaaa  a title\n- " + "あ" * 238 + "\n- " + "い" * 238 + "…",
-        )
-
-    def test_many_rows_are_cut_further_and_none_is_left_out(self) -> None:
-        for count in (45, 70, 150):
-            with self.subTest(count=count):
-                rows = [f"- {n:03} " + "あ" * 300 for n in range(count)]
-                self.epic("e-aaaa", HEADING, *rows)
-                p = self.run_hook()
-                self.assertLess(len(p.stdout), CAP)
-                got = self.shown(p).splitlines()[1:]
-                self.assertEqual([r[:5] for r in got], [r[:5] for r in rows])
-
-    def test_rows_that_fit_at_no_width_are_counted(self) -> None:
-        self.epic("e-aaaa", HEADING, *["- " + "あ" * 300] * 400)
-        self.epic("e-bbbb", HEADING, "- one")
-        p = self.run_hook()
-        self.assertLess(len(p.stdout), CAP)
-        self.assertEqual(
-            self.shown(p), "- e-aaaa  a title: 400 行\n- e-bbbb  a title: 1 行"
-        )
+        self.assertEqual(self.shown(p), ONE)
 
 
 class Checkout(Hook):
     def test_the_output_names_the_last_commit_of_the_board(self) -> None:
-        self.epic("e-aaaa", HEADING, "- one")
+        self.handover("t-aaaa", "e-aaaa")
         self.assertIn("最後の commit は 不明", self.run_hook().stdout)
         when = "2026-12-27T17:01:00+0900"
         for args in (("init", "-q"), ("commit", "-q", "--allow-empty", "-m", "x")):
@@ -282,7 +183,7 @@ class Checkout(Hook):
 class FailOpen(Hook):
     def setUp(self) -> None:
         super().setUp()
-        self.epic("e-aaaa", HEADING, "- one")
+        self.handover("t-aaaa", "e-aaaa")
 
     def test_no_jq_is_silent(self) -> None:
         empty = self.tmp / "nobin"
@@ -301,38 +202,13 @@ class FailOpen(Hook):
             with self.subTest(stdin=stdin):
                 self.assertSilent(self.run_hook(stdin=stdin))
 
-    def test_an_epic_that_cannot_be_read_leaves_the_others(self) -> None:
+    def test_a_file_that_cannot_be_read_leaves_the_others(self) -> None:
         """A shard holds conflict markers while a sync is in conflict."""
-        self.epic("e-bbbb", HEADING, "- two")
-        self.epic("e-cccc", HEADING, "- three")
-        (self.board / "epics" / "e-aaaa.json").write_text("<<<<<<< x\n{}\n")
-        (self.board / "epics" / "e-bbbb.json").unlink()
-        self.assertEqual(self.shown(self.run_hook()), "e-cccc  a title\n- three")
-
-
-class OneEpic(Hook):
-    def test_its_pending_rows_in_full(self) -> None:
-        long = "- " + "あ" * 300
-        self.epic("e-aaaa", HEADING, long, "- x → [[t-aaaa]]", "- one", "  more")
-        self.epic("e-bbbb", HEADING, "- two")
-        p = self.run_hook("e-aaaa")
-        self.assertEqual((p.returncode, p.stderr), (0, ""))
-        self.assertEqual(p.stdout, f"{long}\n- one more\n")
-
-    def test_no_row_and_no_section_print_nothing(self) -> None:
-        for lines in ((HEADING, "- 無し。"), ("## 経過", "- one")):
-            with self.subTest(lines=lines):
-                self.epic("e-aaaa", *lines)
-                self.assertSilent(self.run_hook("e-aaaa"))
-
-    def test_what_cannot_be_read_is_an_error(self) -> None:
-        self.epic("e-aaaa", HEADING, "- one")
-        for args, path in ((("e-zzzz",), None), (("e-aaaa",), str(self.tmp))):
-            with self.subTest(args=args, path=path):
-                p = self.run_hook(*args, path=path)
-                self.assertNotEqual(p.returncode, 0)
-                self.assertEqual(p.stdout, "")
-                self.assertNotEqual(p.stderr, "")
+        self.handover("t-bbbb", "e-bbbb")
+        broken = '<<<<<<< x\n"lead-handover"\n'
+        for file in ("tasks/t-aaaa.json", "epics/e-bbbb.json"):
+            (self.board / file).write_text(broken, encoding="utf-8")
+        self.assertEqual(self.shown(self.run_hook()), line("t-bbbb", "e-bbbb"))
 
 
 if __name__ == "__main__":
