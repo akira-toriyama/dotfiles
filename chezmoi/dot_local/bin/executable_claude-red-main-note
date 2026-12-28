@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# claude-red-main-note — Claude Code SessionStart hook: tell Claude which repos of
+# akira-toriyama have an open issue for a red `main`, with the run that failed last
+# and the command that reads it.
+#
+# WHY: a job of dotfiles that not every pull request runs, the real
+# `darwin-rebuild switch`, failed on `main` for 13 nights in July 2026, and nobody
+# saw it. CI has opened an issue since then, but the owner ignores the notifications
+# of dotfiles, and the next 6 issues were opened and closed by CI without a reaction
+# (projects t-j09q). The user chose this hook over the notifications (2026-12-27).
+#
+# Which issues. Two workflows open one, comment on it at each further red run, and
+# close it when `main` is green:
+#   - ci.yml of dotfiles: `CI red on main`
+#   - formula.yml of homebrew-tap: `formula CI red on main` and
+#     `formula red on main: <formula>`
+# So the hook takes "red on main" in the title. It takes the issues of
+# github-actions alone, and prints only the URL of a run from their text: anybody
+# can write an issue or a comment in a public repo, and this output reaches Claude.
+#
+# One `gh` call: a GraphQL query that lists the issues repo by repo, for 21 of the
+# 5,000 points of an hour. `gh search issues` returns no comments, and the last failed
+# run is in one. A GraphQL query that searches costs 1 point and is faster, but the
+# index of GitHub's search can trail a new issue, and within a few minutes of
+# 2026-12-28 five searches failed or got no answer in 5 s, while a query of another
+# kind was answered.
+#
+# When: the start and the resumption of a session. A compaction starts the hook too,
+# more often than a resumption does (71 and 17 in the transcripts of 14 days,
+# 2026-12-28), but that session was told when it started. The filter is here and not
+# a matcher in settings.json, because modify_settings.json does not change the
+# matcher of a hook that is already in the live file.
+#
+# Silent for the same sessions as claude-tell-pending: a pane teammate
+# (`--agent-id` on the command line of Claude Code, which is this hook's parent),
+# `claude -p`, a subagent, and a session that starts outside the akira-toriyama
+# checkouts. Silent when no such issue is open.
+#
+# When GitHub gives no answer within `seconds`, or `gh` fails, the output is one line
+# with the reason: silence would read as a green `main`. The session waits for the
+# hook. The call took 1.3 to 2.0 s (16 calls, 2026-12-28). The deadline is not
+# `perl -e 'alarm N; exec @ARGV'`: `gh` is a Go program, and it ignores SIGALRM
+# (measured with a proxy that never answers).
+#
+# Fail-open: no jq / no ps / unparseable stdin → print nothing, exit 0.
+#
+# Owned by dotfiles (chezmoi → ~/.local/bin/claude-red-main-note). Wired from
+# ~/.claude/settings.json hooks.SessionStart by modify_settings.json
+# (item 41). Tests: scripts/test_claude_red_main_note.py (unittest, CI).
+set -u
+
+owner=akira-toriyama
+root=/Volumes/workspace/github.com/$owner
+seconds=5
+
+command -v jq >/dev/null 2>&1 || exit 0
+
+cwd=$(jq -r '
+  select((.agent_id // "") == "" and (.source == "startup" or .source == "resume"))
+  | .cwd | strings
+' 2>/dev/null) || exit 0
+case $cwd/ in "$root"/*) ;; *) exit 0 ;; esac
+parent=$(ps -o args= -p "$PPID" 2>/dev/null) || exit 0
+case " $parent " in *' --agent-id '* | *' -p '* | *' --print '*) exit 0 ;; esac
+
+list="gh search issues --owner $owner --author app/github-actions --state open --match title \"red on main\""
+
+# The repos pushed last come first, so a red one is on the page also beyond 100 repos.
+# shellcheck disable=SC2016 # GraphQL's variables
+query='query($owner: String!) {
+  repositoryOwner(login: $owner) {
+    repositories(first: 100, ownerAffiliations: OWNER, isArchived: false,
+                 orderBy: {field: PUSHED_AT, direction: DESC}) {
+      nodes {
+        nameWithOwner
+        issues(first: 20, states: OPEN, filterBy: {createdBy: "github-actions[bot]"}) {
+          nodes { title url createdAt body comments(last: 20) { nodes { author { login } body } } }
+        }
+      }
+    }
+  }
+}'
+answer=$(timeout -k 1 "$seconds" gh api graphql -f owner="$owner" -f query="$query" 2>&1 </dev/null)
+case $? in
+0)
+  why='GitHub の答えを読めません'
+  # `input` makes an empty answer an error, not an empty note.
+  note=$(printf '%s' "$answer" | jq -nr --arg list "$list" '
+    def age:
+      ((now - fromdateiso8601) / 60 | floor)
+      | if . < 60 then "\(.) 分" elif . < 2880 then "\(. / 60 | floor) 時間" else "\(. / 1440 | floor) 日" end;
+    def last_failed_run:
+      [ .body, (.comments.nodes[] | select(.author.login == "github-actions") | .body)
+        | scan("run failed: (https://github\\.com/[\\w.-]+/[\\w.-]+/actions/runs/([0-9]+))") ]
+      | last;
+    def item:
+      last_failed_run as $run
+      | "- \(.repo): \(.title)（開いてから \(.createdAt | age)）\n  issue: \(.url)"
+        + if $run == null then "" else
+            "\n  最後に落ちた run: \($run[0])"
+            + "\n  次に打つコマンド: `cifail -R \(.repo) --run \($run[1])`" end;
+    [ input.data.repositoryOwner.repositories.nodes | .[]
+      | .nameWithOwner as $repo
+      | .issues.nodes[] | select(.title | contains("red on main")) | {repo: $repo} + . ]
+    | if . == [] then empty else
+        "main の CI が赤い repo があります。CI が開いた次の issue が、まだ閉じていません。人間は気づいていないものとして、落ちた原因を見て、最初の返答で伝えてください。issue は、main が緑に戻ると CI が閉じます。\n\n"
+        + (.[:20] | map(item) | join("\n"))
+        + if length > 20 then "\n- ほか \(length - 20) 件: `\($list)`" else "" end
+      end
+  ' 2>/dev/null) && why=
+  ;;
+124 | 137) why="GitHub が $seconds 秒以内に答えません" ;;
+*)
+  # On an HTTP error `gh` prints the body of the answer first, without a line end.
+  why=$(printf '%s\n' "$answer" | grep -o 'gh: .*' | head -n 1)
+  [ -n "$why" ] || why=$(printf '%s\n' "$answer" | grep -m 1 .)
+  why=${why:-\`gh\` が失敗しました}
+  ;;
+esac
+
+[ -z "$why" ] ||
+  note="main の CI が赤い repo があるかを確かめられませんでした（${why:0:200}）。次のコマンドで確かめてください: \`$list\`"
+[ -n "$note" ] || exit 0
+
+jq -n --arg note "$note" '{
+  hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: $note }
+}'
+exit 0
