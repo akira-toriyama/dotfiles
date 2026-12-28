@@ -33,6 +33,10 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
   | 98% 以上 | 起こさず、teammate が戻るのを待つ。99% でまだ動いていれば、`TaskStop` で止めて、残りを task の本文に書く |
 
   同じ task の実装役と review 役は、使用率に関係なく、順番に動かす。
+- **渡す task の `dep` が、全部終わっていることを確かめる。** `furrow sync` をサンドボックスの外で実行してから、
+  `furrow show <id> --json --no-body | jq -c .blocked_by` を打つ。`[]` なら、全部終わっている。id が出たら、その task が
+  終わるまで起こさない。furrow は、`dep` が終わっていない task を `in-progress` に入れる書き込みを断る（exit 2、
+  `ready-blocked`）ので、起こしても teammate は task を始められない。
 - **指示は、task の id と「`agent-teams` の skill を読む」を基本にする。** 足りないことは、指示ではなく task の本文に
   書く。
 - **結論を変えうる決定とユーザーの意向は、起こす前に task の本文に書く。** 作業中の teammate に `SendMessage` で

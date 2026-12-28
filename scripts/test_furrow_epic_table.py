@@ -1,10 +1,11 @@
 """Fixture tests for furrow-epic-table.
 
 What is pinned:
-  1. the table: header, one row per epic in furrow's order, ▶ on the active
-     epic, finished/total, the icebox members counted per epic (an unfiled
-     icebox task — furrow omits its `epic` key — counts nowhere), （常設） on
-     a standing epic, `|` in a title escaped
+  1. the table: header, one row per epic in furrow's order, ▶ on an epic in
+     the active lane, finished/total, the icebox members counted per epic (an
+     unfiled icebox task, whose `epic` is null, counts nowhere), （常設） on
+     an epic in the standing lane, `|` in a title escaped. Which lanes those
+     are comes from `furrow board`, never from a lane's name
   2. -r and --all-repos reach `furrow epic ls` verbatim, and neither means no
      scope; the icebox read is the whole board (`--all-repos`) whatever they
      say, because 進捗 counts an epic's members there
@@ -38,37 +39,36 @@ if [ "${STUB_FAIL:-}" = "$1" ]; then
 fi
 case $1 in
 epic) cat "$STUB_DIR/epics.json" ;;
+board) cat "$STUB_DIR/board.json" ;;
 *) cat "$STUB_DIR/icebox.json" ;;
 esac
 """
 
+BOARD = {"epic_active_lane": "active", "epic_standing_lane": "standing"}
 EPICS = [
     {
         "id": "e-zz01",
         "title": "新 Mac 再現",
-        "active": True,
-        "standing": False,
+        "lane": "active",
         "progress": {"finished": 3, "total": 5},
     },
     {
         "id": "e-aa02",
         "title": "a | b",
-        "active": False,
-        "standing": False,
+        "lane": "someday",
         "progress": {"finished": 0, "total": 2},
     },
     {
         "id": "e-mm03",
         "title": "requests",
-        "active": False,
-        "standing": True,
+        "lane": "standing",
         "progress": {"finished": 42, "total": 43},
     },
 ]
 ICEBOX = [
     {"id": "t-0001", "epic": "e-zz01", "lane": "icebox"},
     {"id": "t-0002", "epic": "e-mm03", "lane": "icebox"},
-    {"id": "t-0003", "lane": "icebox"},
+    {"id": "t-0003", "epic": None, "lane": "icebox"},
     {"id": "t-0004", "epic": "e-zz01", "lane": "icebox"},
 ]
 TABLE = """\
@@ -88,11 +88,15 @@ class StubbedFurrow(unittest.TestCase):
         stub = self.dir / "furrow"
         stub.write_text(STUB)
         stub.chmod(0o755)
-        for name, rows in (("epics.json", EPICS), ("icebox.json", ICEBOX)):
-            (self.dir / name).write_text(
-                json.dumps(rows, ensure_ascii=False), encoding="utf-8"
-            )
+        self.answer("epics.json", EPICS)
+        self.answer("icebox.json", ICEBOX)
+        self.answer("board.json", BOARD)
         self.log = self.dir / "calls.log"
+
+    def answer(self, name: str, value: object) -> None:
+        (self.dir / name).write_text(
+            json.dumps(value, ensure_ascii=False), encoding="utf-8"
+        )
 
     def run_table(
         self, *args: str, fail: str = "", path: str | None = None
@@ -121,20 +125,37 @@ class Table(StubbedFurrow):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(p.stdout, TABLE)
 
+    def test_the_board_names_the_lanes(self) -> None:
+        renamed = {"active": "now", "someday": "active", "standing": "forever"}
+        self.answer(
+            "epics.json", [e | {"lane": renamed[str(e["lane"])]} for e in EPICS]
+        )
+        self.answer(
+            "board.json", {"epic_active_lane": "now", "epic_standing_lane": "forever"}
+        )
+        self.assertEqual(self.run_table().stdout, TABLE)
+
+    def test_a_board_without_a_standing_lane_marks_no_epic_as_standing(self) -> None:
+        self.answer("epics.json", [e | {"lane": ""} for e in EPICS])
+        self.answer("board.json", BOARD | {"epic_standing_lane": ""})
+        out = self.run_table().stdout
+        self.assertEqual(len(out.splitlines()), 2 + len(EPICS))
+        self.assertNotIn("常設", out)
+
 
 class Scope(StubbedFurrow):
     def test_r_picks_the_epics_and_the_icebox_read_is_board_wide(self) -> None:
-        board_wide_icebox = "[ls][--lane][icebox][--json][--all-repos]"
+        rest = ["[ls][--lane][icebox][--json][--all-repos]", "[board][--json]"]
         cases = {
-            (): ["[epic][ls][--json]", board_wide_icebox],
+            (): ["[epic][ls][--json]", *rest],
             ("-r", "akira-toriyama/dotfiles"): [
                 "[epic][ls][--json][-r][akira-toriyama/dotfiles]",
-                board_wide_icebox,
+                *rest,
             ],
-            ("--all-repos",): ["[epic][ls][--json][--all-repos]", board_wide_icebox],
+            ("--all-repos",): ["[epic][ls][--json][--all-repos]", *rest],
             ("-r", "glyph", "-r", "pare"): [
                 "[epic][ls][--json][-r][glyph][-r][pare]",
-                board_wide_icebox,
+                *rest,
             ],
         }
         for args, want in cases.items():
@@ -148,7 +169,7 @@ class Scope(StubbedFurrow):
 class Failure(StubbedFurrow):
     def test_a_failing_read_exits_1_with_furrow_stderr(self) -> None:
         # The stub prints [] before failing: the exit status decides, not stdout.
-        for read in ("epic", "ls"):
+        for read in ("epic", "ls", "board"):
             with self.subTest(failing=read):
                 p = self.run_table(fail=read)
                 self.assertEqual(p.returncode, 1)

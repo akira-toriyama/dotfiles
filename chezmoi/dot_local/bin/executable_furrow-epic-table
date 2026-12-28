@@ -11,14 +11,16 @@ Usage: furrow-epic-table [-r <owner/repo>]... [--all-repos]
   -r and --all-repos pick the epics: they go to `furrow epic ls` verbatim (a
   short name works); without them furrow applies its own scope, as on any
   bare read. The icebox read is always `--all-repos`, because 進捗 counts an
-  epic's members over the whole board: scoped like the epics, it lost the
+  epic's members over the whole board, all but the dropped ones (the lanes in
+  the board's [epic].dropped_task_lanes): scoped like the epics, it lost the
   members filed under another repo (e-hn53 read 5/6 with icebox 0 under
   -r akira-toriyama/glyph while its sixth member sat in icebox).
 
 Output: a GitHub markdown table, one row per epic in `furrow epic ls` order:
-▶ (the active epic), id, 進捗 (finished/total), icebox (the epic's members in
-the icebox lane), タイトル (+（常設） on a standing epic). A `|` in a title is
-escaped so the row keeps its columns.
+▶ (an epic in the active lane), id, 進捗 (finished/total), icebox (the epic's
+members in the icebox lane), タイトル (+（常設） on one in the standing lane). A
+board names its epic lanes itself, so `furrow board` says which lane is which.
+A `|` in a title is escaped so the row keeps its columns.
 
 Exit: 0 with the table; 1 when furrow is missing, fails, or prints JSON of
 another shape. furrow's stderr is never captured: its scope notes and its
@@ -45,7 +47,7 @@ class FurrowFailed(Exception):
     pass
 
 
-def furrow_rows(args: list[str]) -> list[Any]:
+def furrow_json(args: list[str]) -> Any:
     try:
         proc = subprocess.run(
             ["furrow", *args],
@@ -59,10 +61,15 @@ def furrow_rows(args: list[str]) -> list[Any]:
     if proc.returncode != 0:
         raise FurrowFailed(f"`{shown}` exited {proc.returncode}")
     try:
-        rows = json.loads(proc.stdout)
+        return json.loads(proc.stdout)
     except json.JSONDecodeError:
         raise FurrowFailed(f"`{shown}` printed no JSON") from None
+
+
+def furrow_rows(args: list[str]) -> list[Any]:
+    rows = furrow_json(args)
     if not isinstance(rows, list):
+        shown = shlex.join(["furrow", *args])
         raise FurrowFailed(f"`{shown}` printed JSON that is not an array")
     return rows
 
@@ -75,15 +82,18 @@ def row(cells: list[str]) -> str:
     return "|" + "|".join(cell(c) for c in cells) + "|"
 
 
-def table(epics: list[Any], icebox: list[Any]) -> str:
-    # furrow omits `epic` on an unfiled task; it lands under None, which no
-    # row reads.
-    parked = Counter(t.get("epic") for t in icebox)
+def table(epics: list[Any], icebox: list[Any], board: Any) -> str:
+    active, standing = board["epic_active_lane"], board["epic_standing_lane"]
+    # `epic` is null on an unfiled task; it lands under None, which no row
+    # reads.
+    parked = Counter(t["epic"] for t in icebox)
     lines = [row(["", "id", "進捗", "icebox", "タイトル"]), "|---|---|---|---|---|"]
     for e in epics:
         progress = f"{e['progress']['finished']}/{e['progress']['total']}"
-        title = e["title"] + ("（常設）" if e.get("standing") else "")
-        mark = "▶" if e.get("active") else ""
+        # A board without a standing lane has "" for its name.
+        permanent = standing != "" and e["lane"] == standing
+        title = e["title"] + ("（常設）" if permanent else "")
+        mark = "▶" if e["lane"] == active else ""
         lines.append(row([mark, e["id"], progress, str(parked[e["id"]]), title]))
     return "\n".join(lines)
 
@@ -113,7 +123,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         epics = furrow_rows(["epic", "ls", "--json", *scope])
         icebox = furrow_rows(["ls", "--lane", "icebox", "--json", "--all-repos"])
-        out = table(epics, icebox)
+        board = furrow_json(["board", "--json"])
+        out = table(epics, icebox, board)
     except FurrowFailed as err:
         print(f"{PROG}: {err}", file=sys.stderr)
         return 1

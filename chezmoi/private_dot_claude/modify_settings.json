@@ -18,9 +18,9 @@
 #      a furrow shard. Ask, not deny: fixing a rebase conflict by hand is legit.
 #  11. PreToolUse hook: claude-bash-cwd-guard denies a call whose `cd X &&`
 #      the harness stripped after a sibling call moved the shell.
-#  12. PreToolUse hook: claude-epic-guard asks before an epic switch or close,
-#      or a move into bin; denies it in a subagent. Timeout 30 s: furrow may
-#      rebuild through the nix wrapper.
+#  12. PreToolUse hook: claude-epic-guard asks before a change of an epic's
+#      lane, or a move into bin; denies it in a subagent. Timeout 30 s: furrow
+#      may rebuild through the nix wrapper.
 #  14. allow `git-wo-delete`, ask on a `git push` that deletes a ref in a
 #      spelling one of the five ask rules matches. Seven measured spellings
 #      match none, `git push origin +:b` and a trailing `--delete` among them
