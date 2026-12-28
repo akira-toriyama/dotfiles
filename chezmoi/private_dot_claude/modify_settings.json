@@ -130,6 +130,13 @@
 #      than the deadlines that the hook sets for `gh` and git add up to for one
 #      push: a hook that is stopped at its timeout lets the push through and
 #      says nothing.
+#  39. PreToolUse hook: claude-off-limits-guard denies a call that names an
+#      organization the user has put off limits. The names are in
+#      dotfiles-private, because this repo is public.
+#  40. remove the handler that item 39 replaces. It was written by hand in the
+#      live file as /bin/sh -c "<a line>", with the name in the line, so it is
+#      recognized by the words of its deny text that hold no name. One output
+#      removes it and seeds item 39, so the live file always has one of them.
 #
 # Plugins are not seeded. Un-declaring a seed does not remove it from a live
 # file: a removal is its own item, as 17 is.
@@ -177,6 +184,7 @@ out=$(printf '%s\n' "$input" | jq --arg boards "$boards" '
     , ["PreToolUse",       "Bash",                 "claude-wo-delete-guard",   10]
     , ["PreToolUse",       "Bash",                 "claude-pipestatus-guard",  10]
     , ["PreToolUse",       "Bash",                 "claude-private-name-guard", 40]
+    , ["PreToolUse",       "Bash|WebFetch|WebSearch", "claude-off-limits-guard", 10]
     , ["PostToolUse",      null,                   "claude-context-note",      10]
     , ["PostToolUse",      "Edit|Write|MultiEdit", "claude-prose-lint",        60, "held"]
     , ["UserPromptSubmit", null,                   "claude-epic-title",        10]
@@ -202,7 +210,11 @@ out=$(printf '%s\n' "$input" | jq --arg boards "$boards" '
   # Item 3 wrote the rundiff handler as /bin/sh -c "<a line naming the subcommand>".
   def is_rundiff_hook:
     (.args? // []) | (type == "array") and any(.[]; (type == "string") and test("rundiff hook rewrite"));
-  def is_retired: ((.command? // "") as $c | retired | index($c) != null) or is_rundiff_hook;
+  def is_inline_off_limits_hook:
+    ((.command? // "") == "/bin/sh") and ((.args? // []) | (type == "array")
+      and any(.[]; (type == "string") and contains("off-limits (user directive 2026-08-16)")));
+  def is_retired: ((.command? // "") as $c | retired | index($c) != null)
+    or is_rundiff_hook or is_inline_off_limits_hook;
   def without_retired:
     if (.hooks | type) != "object" then .
     else .hooks |= with_entries(

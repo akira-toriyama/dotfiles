@@ -47,6 +47,7 @@ SHARED_BODY_GUARD = "$HOME/.local/bin/claude-shared-body-guard"
 PROSE_LINT = "$HOME/.local/bin/claude-prose-lint"
 WO_DELETE_GUARD = "$HOME/.local/bin/claude-wo-delete-guard"
 PRIVATE_NAME_GUARD = "$HOME/.local/bin/claude-private-name-guard"
+OFF_LIMITS_GUARD = "$HOME/.local/bin/claude-off-limits-guard"
 EPIC_TITLE = "$HOME/.local/bin/claude-epic-title"
 WO_DELETE_ALLOW = "Bash(git-wo-delete:*)"
 FURROW_STATE_DIR = "~/.local/state/furrow"
@@ -335,6 +336,20 @@ class Seeds(unittest.TestCase):
         ]
         hook = {"type": "command", "command": PRIVATE_NAME_GUARD, "timeout": 40}
         self.assertEqual(entries, [{"matcher": "Bash", "hooks": [hook]}])
+
+    def test_it_adds_the_off_limits_guard_on_bash_and_the_web_tools(self) -> None:
+        """A deny hook whose silent removal nothing else would reveal. Its matcher
+        is the one of the handler written by hand that it replaces."""
+        got = json.loads(run("{}").stdout)
+        entries = [
+            e
+            for e in got["hooks"]["PreToolUse"]
+            if any(h.get("command") == OFF_LIMITS_GUARD for h in e.get("hooks", []))
+        ]
+        hook = {"type": "command", "command": OFF_LIMITS_GUARD, "timeout": 10}
+        self.assertEqual(
+            entries, [{"matcher": "Bash|WebFetch|WebSearch", "hooks": [hook]}]
+        )
 
     def test_it_adds_the_wo_delete_guard_on_bash_with_a_short_timeout(self) -> None:
         """A deny hook whose silent removal nothing else would reveal: the ask
@@ -637,6 +652,49 @@ class Retires(unittest.TestCase):
         got = json.loads(run(json.dumps(given)).stdout)
         self.assertIn(mine, got["hooks"]["PreToolUse"][0]["hooks"])
 
+    def test_the_off_limits_handler_written_by_hand_is_replaced(self) -> None:
+        """The shape is the live one (2026-12-28), with a made-up organization."""
+
+        def sh(line: str) -> dict[str, Any]:
+            args = ["-c", line]
+            return {"type": "command", "command": "/bin/sh", "args": args}
+
+        def deny(reason: str) -> str:
+            return (
+                'INPUT=$(cat); printf "%s" "$INPUT" | grep -qi "acme[-_]*corp" && '
+                'printf "%s" "{\\"hookSpecificOutput\\":{\\"hookEventName\\":'
+                '\\"PreToolUse\\",\\"permissionDecision\\":\\"deny\\",'
+                f'\\"permissionDecisionReason\\":\\"{reason}\\"}}}}" || exit 0'
+            )
+
+        inline = sh(
+            deny(
+                "BLOCKED: acme-corp is off-limits (user directive 2026-08-16) - "
+                "no reads, no writes."
+            )
+        )
+        # Another deny handler of the same shape, and one with no args.
+        mine = sh(deny("BLOCKED: ask me first."))
+        rex = {"type": "command", "command": "/bin/sh -c 'rex session-start || true'"}
+        matcher = "Bash|WebFetch|WebSearch"
+        for beside in ([], [mine]):
+            with self.subTest(beside=beside):
+                given = {
+                    "hooks": {
+                        "PreToolUse": [
+                            {"matcher": matcher, "hooks": [inline, *beside]},
+                            {"matcher": matcher, "hooks": [mine, rex]},
+                        ]
+                    }
+                }
+                got = json.loads(run(json.dumps(given)).stdout)
+                groups = got["hooks"]["PreToolUse"]
+                handlers = [h for g in groups for h in g["hooks"]]
+                self.assertNotIn(inline, handlers)
+                self.assertEqual(handlers.count(mine), 1 + len(beside))
+                self.assertIn(rex, handlers)
+                self.assertEqual(commands(got, "PreToolUse").count(OFF_LIMITS_GUARD), 1)
+
     def test_the_furrow_state_dir_is_removed_from_the_sandbox(self) -> None:
         """Item 16 seeded it; furrow v11 writes nothing there (t-dqf3)."""
         given = {
@@ -699,6 +757,7 @@ class Idempotent(unittest.TestCase):
         self.assertEqual(commands(got, "PreToolUse").count(PIPESTATUS_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(WO_DELETE_GUARD), 1)
         self.assertEqual(commands(got, "PreToolUse").count(PRIVATE_NAME_GUARD), 1)
+        self.assertEqual(commands(got, "PreToolUse").count(OFF_LIMITS_GUARD), 1)
         self.assertEqual(commands(got, "PostToolUse").count(CONTEXT_NOTE), 1)
         self.assertEqual(commands(got, "PostToolUse").count(PROSE_LINT), 1)
         self.assertEqual(commands(got, "UserPromptSubmit"), [EPIC_TITLE])

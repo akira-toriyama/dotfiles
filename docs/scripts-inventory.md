@@ -27,7 +27,7 @@ Applies to: `executable_git-stale-check` / `executable_zmk-log-capture.sh` /
 `executable_claude-epic-guard` / `executable_claude-pipestatus-guard` /
 `executable_claude-pr-state-guard` / `executable_claude-vncdo-guard` /
 `executable_claude-shared-body-guard` / `executable_claude-wo-delete-guard` /
-`executable_claude-private-name-guard` /
+`executable_claude-private-name-guard` / `executable_claude-off-limits-guard` /
 `executable_claude-context-note` / `executable_claude-model-note` /
 `executable_claude-prose-lint` / `executable_claude-epic-title` /
 `executable_claude-tell-pending` / `executable_claude-session-env` /
@@ -97,6 +97,7 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 | `executable_claude-shared-body-guard` | `scripts/test_claude_shared_body_guard.py` |
 | `executable_claude-wo-delete-guard` | `scripts/test_claude_wo_delete_guard.py` |
 | `executable_claude-private-name-guard` | `scripts/test_claude_private_name_guard.py` |
+| `executable_claude-off-limits-guard` | `scripts/test_claude_off_limits_guard.py` |
 | `executable_claude-context-note` | `scripts/test_claude_context_note.py` |
 | `executable_claude-model-note` | `scripts/test_claude_model_note.py` |
 | `executable_claude-prose-lint` | `scripts/test_claude_prose_lint.py` |
