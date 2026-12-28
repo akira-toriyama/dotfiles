@@ -46,7 +46,7 @@ Problem = tuple[str, int, str, str]
 # これが `os/exec`・`store/fsstore`・`webpro/awesome-dotfiles`・`barutsrb/tap` の
 # ような他人のパスと区別する唯一の手がかり。scripts/test_doc_paths.py が実体の
 # top-level と突き合わせるので、ディレクトリを増やしたら気づける。
-ROOT_DIRS = (".githooks", ".github", "chezmoi", "docs", "home", "scripts", "system")
+ROOT_DIRS = (".github", "chezmoi", "docs", "home", "scripts", "system")
 
 # repo 相対の検査を掛けないディレクトリ。ここはフリート横断の文書。
 FLEET_DOCS = ("chezmoi/private_dot_claude/",)

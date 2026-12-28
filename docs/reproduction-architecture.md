@@ -60,7 +60,7 @@ dotfiles/                       # flake and chezmoi source live in one repo
 │   └── run_*.sh(.tmpl)
 ├── scripts/                    # repo operations scripts (lint / doc_paths.py, etc.)
 ├── docs/  README.md  CLAUDE.md  install.sh  LICENSE
-└── .githooks/  .github/  and the config files of the lint tools
+└── .github/  and the config files of the lint tools
 ```
 
 > The `.chezmoi.toml.tmpl` that was originally planned was not adopted (single machine, so no prompting needed);

@@ -34,7 +34,7 @@ chezmoi --source "$PWD" re-add ~/.config/chord/config.toml
 git add chezmoi/dot_config/chord/private_config.toml
 git commit -m ":memo:(chord)= sync the chord config into the chezmoi source"
 glyph lint --range origin/main..HEAD   # always before pushing
-git push -u origin wo/sync-chord-config   # the pre-push hook prints its notice (§5.11)
+git push -u origin wo/sync-chord-config
 gh pr create --title "..." --body "..."
 gh pr merge --auto --squash
 
@@ -282,7 +282,7 @@ ticket it fails immediately at `P1-sudo`. Rehearse changes in a Tart VM first (�
 That alone does:
 1. Xcode CLT install
 2. Nix install (Determinate)
-3. flake clone → git hooks enabled (`core.hooksPath = .githooks`, §5.11) → `darwin-rebuild switch --flake .#default --impure` (casks / brews / macOS defaults in one go; masApps is skipped because `bootstrapBrewOverride` forces it to `{}`)
+3. flake clone → `darwin-rebuild switch --flake .#default --impure` (casks / brews / macOS defaults in one go; masApps is skipped because `bootstrapBrewOverride` forces it to `{}`)
 4. `chezmoi apply` (places dot_* / private_*)
 5. `run_onchange_` runs automatically (VSCode extension install / chord-validate, etc.)
 
@@ -370,7 +370,7 @@ Use `.tmpl` + `{{ include "..." | sha256sum }}` only when you want a change in a
 
 For a new one, **`run_onchange_` is the default** (idempotent), not `run_once_`. `run_once_` is for a bootstrap that truly happens only once.
 
-Do not use a plain `run_` or `run_after_` script, which runs on every apply. `chezmoi status` lists it as `R` and `chezmoi verify` exits 1 even right after an apply, so the pre-push hook (§5.11) would warn on every push that touches chezmoi/ (measured 2026-12-27, chezmoi 2.70.5).
+Do not use a plain `run_` or `run_after_` script, which runs on every apply. `chezmoi status` lists it as `R` even right after an apply, so `dotfiles-live` always names the script as `undelivered` and exits 1, with `--apply` too (measured 2026-12-29, chezmoi 2.74.2).
 
 `run_after_provision-op-sa-token.sh` is the one exception, because its work can become possible only after the first apply: it needs `op signin`. A `run_onchange_` script that skips and exits 0 is recorded as done, and the apply after the sign-in does not run it (measured 2026-12-27, chezmoi 2.70.5). [`chezmoi/.chezmoiignore`](../chezmoi/.chezmoiignore) leaves the script out once the token file has content, so `status` is empty and `verify` exits 0 from then on (`scripts/test_provision_op_sa_token.py`). Until then, the `R` means that the token is missing.
 
@@ -458,30 +458,6 @@ cd "$BUILD"
 Measured on 2026-12-22 in a Tart VM (macOS 26.5, chord 5.0.0), except what a new build does to an existing grant: the VM
 had none. Two different builds signed with `chord-dev` had the same designated requirement, and an ad-hoc build had one that
 names its own hash.
-
-### 5.11 The pre-push hook (a warn-only notice that live lacks the pushed source)
-
-[`.githooks/pre-push`](../.githooks/pre-push) runs `chezmoi --source ./chezmoi verify` before a push that touches chezmoi/ and **prints a notice if that source and live differ (a pending "R" in `chezmoi status` counts too)**. Before the merge that is the expected state, because live gets the change [after the merge](#after-the-merge-bring-chezmoi-to-live).
-
-**warn-only (since 2026-07-03)**: it used to stop the push on drift, but because this repo is run Claude-Code-led, it was relaxed to "do not stop (always let it through, warn only)". The reason = in the Claude-led flow of edit source → apply → push the forgotten-apply kind of accident rarely happens, while the real damage was the friction of false firing, where the constant drift of tools under development such as facet stopped even unrelated chezmoi/ pushes (PR #185 forced `--no-verify`). The permanent guarantee that the source can be applied is carried by CI (darwin build/switch smoke + `chezmoi apply` + templates render) and main's branch protection. `dotfiles-live` brings live along after the merge.
-
-#### Enabling it (setting `core.hooksPath`)
-
-git **does not automatically enable a hook/setting that ships inside a clone** (a security design that prevents code from running the moment you clone a malicious repo). So `core.hooksPath` has to be set in each clone:
-
-- **A new PC**: `install.sh` sets it in its `repo` phase, right after the clone.
-- **The first clone that runs `chezmoi apply` on a Mac** (ghq / a manual `git clone`, etc.): [`chezmoi/run_onchange_after_enable-git-hooks.sh`](../chezmoi/run_onchange_after_enable-git-hooks.sh) finds the root of that clone from `CHEZMOI_SOURCE_DIR` and sets it best-effort.
-- **Every other clone**: set it by hand, once per clone. `chezmoi apply` does not set it there, because chezmoi records the script as run for the Mac, not for the clone, and runs it again only when the script changes (measured 2026-12-27, chezmoi 2.70.5).
-
-```sh
-git config core.hooksPath .githooks
-```
-
-Other notes:
-
-- **Warning only**: drift does not stop the push (warn-only). Only when you do not even want the warning text, skip the hook itself with `git push --no-verify`.
-- In an environment without chezmoi (CI / mid-bootstrap) the hook does nothing and lets it through (skipped via `command -v chezmoi`).
-- **Scope**: only a push that touches chezmoi/ is inspected (a push of only `docs/` or `*.nix` goes straight through without verify). The old behavior's problem of "any drift stops even an unrelated push" is resolved.
 
 ### 5.12 Bulk-cloning one's own repositories (ghq-get-mine)
 

@@ -51,7 +51,7 @@ jobs:
   # 「ローカル用スクリプトと CI が drift する」形が構造的に作れない。
   #
   # 旧 shellcheck job（ludeeus action）を置換。あれは実質 5 ファイルしか見ておらず、
-  # Claude の hook 本体・pre-push・chezmoi/run_* が全部 lint 圏外だった。
+  # Claude の hook 本体・chezmoi/run_* が全部 lint 圏外だった。
   lint:
     name: lint (ruff / mypy / shfmt / shellcheck / tmpl / actionlint / typos / lychee / doc-paths / gitleaks)
     runs-on: ubuntu-latest

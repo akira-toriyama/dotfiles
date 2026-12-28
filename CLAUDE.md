@@ -11,7 +11,7 @@
 - chezmoi の prefix（`executable_` / `private_` / `modify_` / `create_` / `encrypted_` / `run_once_` / `run_onchange_`）
 - build / apply のコマンド（`darwin-rebuild build/switch` / `chezmoi diff/apply/re-add`）
 - 配布（`install.sh` / `aarch64-darwin`）
-- 運用（`main` / `feature branch` / `pre-push hook`）
+- 運用（`main` / `feature branch`）
 
 `Don't call it:` の側にある同義語は使わない。
 詳細: [docs/reproduction-architecture.md](docs/reproduction-architecture.md) /
@@ -67,7 +67,7 @@ flowchart TD
 - repo の運用のファイル（`README.md` `install.sh` `docs/` `.github/` `CLAUDE.md` など）は `chezmoi/` の**外**にあるので、`$HOME` には適用されない。
 - `chezmoi/` の下のスクリプトは、`executable_` prefix で +x を再現する（**CI が強制する**）。
 - 例外として、`run_*` / `modify_*` と `.chezmoiscripts/` の下のものは chezmoi 自身が実行するので、prefix は要らない。
-- **スクリプトの言語は Python が既定** — 3.13、stdlib のみ、`unittest`、`scripts/` に置く。shell を使うのは、mise の Python 3.13 を保証できない場所だけ: `install.sh`、chezmoi の `run_*` スクリプト、`chezmoi/dot_local/bin/` の下の hook、`.githooks/`、`system/modules/scripts/` の下の launchd スクリプト、Nix に埋め込む wrapper。この一覧は Python を保証できない場所の下限であって、習慣で shell を選ぶ理由ではない — **迷ったら Python**。shell を選んだら、その `set` の行は [docs/scripts-inventory.md](docs/scripts-inventory.md) に従う。
+- **スクリプトの言語は Python が既定** — 3.13、stdlib のみ、`unittest`、`scripts/` に置く。shell を使うのは、mise の Python 3.13 を保証できない場所だけ: `install.sh`、chezmoi の `run_*` スクリプト、`chezmoi/dot_local/bin/` の下の hook、`system/modules/scripts/` の下の launchd スクリプト、Nix に埋め込む wrapper。この一覧は Python を保証できない場所の下限であって、習慣で shell を選ぶ理由ではない — **迷ったら Python**。shell を選んだら、その `set` の行は [docs/scripts-inventory.md](docs/scripts-inventory.md) に従う。
 
 ## GitHub / CI
 
@@ -81,7 +81,6 @@ flowchart TD
   - 規約の検査 — `chezmoi/` の下の shebang 付きスクリプトに、`executable_` prefix を強制する（例外: `run_*` / `modify_*` / `.chezmoiscripts/`）
   - `chezmoi templates render` — すべての `.tmpl` を `execute-template` で検証する
 - **merge の前に CI の緑を確かめる。** 失敗したら、**新しい commit** で直す（`--amend` / `--force` push / 履歴の書き換えが許されるかの正本は、「作業の絶対ルール」の 4）。
-- **push のとき、pre-push hook（[.githooks/pre-push](.githooks/pre-push)）は chezmoi/ に触れる push に `chezmoi verify` をかけ、drift を警告するが push は止めない（警告のみ。2026-07-03 から、Claude が主導する運用のため）。** merge の前は live にまだ無いので、この警告が出るのが普通。live には、merge の後に `dotfiles-live` で届ける。恒久の関門は CI（darwin の build/switch の smoke + chezmoi apply + templates render）と、main の branch protection が担う。詳細 → [docs/operations.md §5.11](docs/operations.md)。
 
 ## secret の扱い（必ず守る）
 

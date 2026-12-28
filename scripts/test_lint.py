@@ -133,7 +133,7 @@ class TestShellFileDiscovery(unittest.TestCase):
         # 拡張子が嘘をつくファイル: bash script なのに .json。
         self.assertIn("chezmoi/private_dot_claude/modify_settings.json", found)
         # 拡張子が無いファイル。
-        self.assertIn(".githooks/pre-push", found)
+        self.assertIn("chezmoi/dot_local/bin/executable_op-sa", found)
 
     def test_templates_are_excluded(self) -> None:
         # .tmpl は chezmoi 構文が混ざるので raw では検査できない
