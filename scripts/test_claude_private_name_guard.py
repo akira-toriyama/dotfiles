@@ -34,8 +34,10 @@ SCRIPT = ROOT / "chezmoi" / "dot_local" / "bin" / "executable_claude-private-nam
 REPOS = "PUBLIC\tmoss\nPRIVATE\tFern-Ledger\nPRIVATE\tdrift\nPRIVATE\tprojects\n"
 NAME = "Fern-Ledger"
 
+# Like the real one, a Go program, it ignores SIGALRM.
 FAKE_GH = """#!/bin/sh
 echo "$*" >>"$HOME/gh-calls"
+[ ! -f "$HOME/gh-hangs" ] || { trap '' ALRM; exec sleep 60; }
 [ -f "$HOME/gh-list" ] || exit 1
 cat "$HOME/gh-list"
 """
@@ -48,7 +50,7 @@ class PrivateNameGuardTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        tools = {name: shutil.which(name) for name in ("bash", "jq", "git", "perl")}
+        tools = {name: shutil.which(name) for name in ("bash", "jq", "git", "timeout")}
         missing = [name for name, path in tools.items() if path is None]
         if missing:  # pragma: no cover - the devShell has them
             raise unittest.SkipTest(f"not on PATH: {', '.join(missing)}")
@@ -148,6 +150,18 @@ class PrivateNameGuardTest(unittest.TestCase):
             "tool_input": {"command": command},
         }
         return self.run_guard(json.dumps(payload))
+
+    def fake_timeout(self, body: str) -> None:
+        """Put a `timeout` in front of the real one, whose path is in $real."""
+        real = Path(self.base.name) / "bin" / "timeout"
+        fake = self.home / "bin" / "timeout"
+        fake.parent.mkdir(exist_ok=True)
+        fake.write_text(f"#!/bin/sh\nreal={real}\n{body}\n")
+        fake.chmod(0o755)
+        path = os.pathsep.join([str(fake.parent), self.env["PATH"]])
+        patch = unittest.mock.patch.dict(self.env, PATH=path)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def places(self, command: str, *, cwd: Path | None = None) -> list[str]:
         """Where the refusal says that the names stand."""
@@ -424,37 +438,63 @@ class PrivateNameGuardTest(unittest.TestCase):
                 self.assertEqual(self.cache.read_text(), REPOS)
         self.assertEqual(os.listdir(self.cache.parent), ["repos"])
 
-    def test_without_any_list_the_push_goes_through_and_claude_is_told(self) -> None:
-        self.commit("a.md", f"{NAME}\n", "docs")
-        self.cache.unlink()
-        (self.home / "gh-list").unlink()
-        p = self.call("git push")
+    def assert_told(self, command: str, why: str) -> None:
+        """The push goes through, and Claude reads why it was not checked."""
+        p = self.call(command)
         self.assertEqual((p.returncode, p.stderr), (0, ""))
         out = json.loads(p.stdout)["hookSpecificOutput"]
         self.assertEqual(out["hookEventName"], "PreToolUse")
         self.assertNotIn("permissionDecision", out)
+        self.assertIn(why, out["additionalContext"])
         self.assertIn("push は止めていません", out["additionalContext"])
+
+    def test_without_any_list_the_push_goes_through_and_claude_is_told(self) -> None:
+        self.commit("a.md", f"{NAME}\n", "docs")
+        self.cache.unlink()
+        (self.home / "gh-list").unlink()
+        self.assert_told("git push", "名前の一覧を読めません")
         self.assert_allowed("git status")
+
+    # --- the deadlines ---
+
+    # The deadlines of the hook, cut to one second each.
+    HASTY = 'shift 3; exec "$real" -k 1 1 "$@"'
+
+    def test_a_gh_that_does_not_answer_is_stopped(self) -> None:
+        self.commit("a.md", f"{NAME}\n", "docs")
+        (self.home / "gh-hangs").touch()
+        self.fake_timeout(self.HASTY)
+        self.age_cache()
+        self.assertEqual(len(self.places("git push")), 1)
+        self.cache.unlink()
+        self.assert_told("git push", "名前の一覧を読めません")
+        self.assertEqual(self.gh_calls(), 2)
+
+    def test_a_file_that_cannot_be_read_to_its_end_is_given_up(self) -> None:
+        # `grep` waits for a writer that never comes. `xargs` started it, so a
+        # deadline for `xargs` alone would leave it running.
+        os.mkfifo(self.home / "pipe")
+        (self.repo / "note.md").symlink_to(self.home / "pipe")
+        self.fake_timeout(self.HASTY)
+        self.assert_told("git add -A && git commit -qm x && git push", "最後まで読めま")
 
     def test_a_read_that_is_cut_off_lets_the_push_through_and_claude_is_told(
         self,
     ) -> None:
-        perl = shutil.which("perl", path=self.env["PATH"])
-        fake = self.home / "perl"
+        (self.repo / "note.md").write_text("text\n")
         for cut in (" log ", " diff ", " xargs "):
             with self.subTest(cut):
-                # 142 is the exit code of a command that its alarm stops.
-                fake.write_text(
-                    f'#!/bin/sh\ncase " $* " in *"{cut}"*) exit 142 ;; esac\n'
-                    f'exec {perl} "$@"\n'
+                # 124 is the exit code of `timeout` at the deadline.
+                self.fake_timeout(
+                    f'case " $* " in *"{cut}"*) exit 124 ;; esac\nexec "$real" "$@"'
                 )
-                fake.chmod(0o755)
-                (self.repo / "note.md").write_text("text\n")
-                path = os.pathsep.join([str(self.home), self.env["PATH"]])
-                with unittest.mock.patch.dict(self.env, PATH=path):
-                    p = self.call("git add -A && git commit -qm x && git push")
-                self.assertEqual((p.returncode, p.stderr), (0, ""))
-                self.assertIn("最後まで読めませんでした", p.stdout)
+                push = "git add -A && git commit -qm x && git push"
+                self.assert_told(push, "最後まで読めませんでした")
+
+    def test_without_timeout_the_push_goes_through_and_claude_is_told(self) -> None:
+        self.commit("a.md", f"{NAME}\n", "docs")
+        self.fake_timeout("exit 127")
+        self.assert_told("git push", "最後まで読めませんでした")
 
 
 if __name__ == "__main__":
