@@ -24,6 +24,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -208,8 +209,19 @@ class PrivateNameGuardTest(unittest.TestCase):
         sha = self.commit("a.md", "text\n", f"docs\n\nAs {NAME} does.")
         self.assertEqual(self.places("git push"), [f"commit {sha} のメッセージ"])
         self.git("reset", "-q", "--hard", "origin/main")
-        sha = self.commit(f"{NAME}.md", "text\n", "docs")
-        self.assertEqual(self.places("git push"), [f"{NAME}.md のパス（commit {sha}）"])
+        # Git prints no `+++` line for an empty file or a binary one.
+        for file, text in (("a b.md", "text\n"), (".gitkeep", ""), ("a.png", "\0")):
+            with self.subTest(file):
+                sha = self.commit(f"{NAME}/{file}", text, "docs")
+                place = f"{NAME}/{file} のパス"
+                self.assertEqual(self.places("git push"), [f"{place}（commit {sha}）"])
+                self.git("reset", "-q", "--soft", "origin/main")
+                self.git("reset", "-q")
+                self.assertEqual(
+                    self.places("git add -A && git commit -qm x && git push"),
+                    [f"{place}（まだ commit していない）"],
+                )
+                shutil.rmtree(self.repo / NAME)
 
     def test_deny_a_name_that_a_later_commit_takes_out(self) -> None:
         sha = self.commit("a.md", f"{NAME}\n", "docs")
@@ -227,7 +239,9 @@ class PrivateNameGuardTest(unittest.TestCase):
         self.commit("a.md", f"{NAME}\n", "docs")
         self.git("update-ref", "-d", "refs/remotes/origin/main")
         # Nothing is published yet, so the word in the README counts too.
-        self.assertEqual(len(self.places("git push -u origin wo/x")), 2)
+        push = "git push -u origin wo/x"
+        self.assertEqual(len(self.places(push)), 2)
+        self.assertEqual(len(self.places(f"git commit --amend --no-edit; {push}")), 2)
 
     def test_the_reason_stops_at_eight_places(self) -> None:
         self.commit("a.md", f"{NAME}\n" * 11, "docs")
@@ -263,6 +277,27 @@ class PrivateNameGuardTest(unittest.TestCase):
         self.assert_allowed(amend)
         self.assertEqual(len(self.places("git push")), 1)
 
+    def test_a_call_that_keeps_the_commits_is_judged_by_them(self) -> None:
+        sha = self.commit("a.md", "text\n", f"docs, as {NAME} does")
+        for command in (
+            "git merge --no-edit origin/main",
+            "git pull --rebase origin main",
+            "git fetch -q && git rebase -q origin/main",
+            "git revert --no-edit HEAD",
+            "git commit -qamfix",
+        ):
+            with self.subTest(command):
+                places = self.places(f"{command} && git push")
+                self.assertIn(f"commit {sha} のメッセージ", places)
+        for command in (
+            "git reset -q --hard origin/main",
+            "git rebase -qi origin/main",
+            "git rebase --autosquash origin/main",
+            "git rebase --onto origin/main wo/x~1",
+        ):
+            with self.subTest(command):
+                self.assert_allowed(f"{command} && git push")
+
     # --- allowed ---
 
     def test_allow_a_push_without_a_name(self) -> None:
@@ -281,6 +316,12 @@ class PrivateNameGuardTest(unittest.TestCase):
         self.assertEqual(len(self.places("git push")), 2)
         head = "refs/remotes/origin/HEAD"
         self.git("symbolic-ref", head, "refs/remotes/origin/trunk")
+        self.assert_allowed("git push")
+
+    def test_allow_a_change_to_a_file_whose_path_is_public(self) -> None:
+        self.commit(f"{NAME}.md", "one\n", "docs")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.commit(f"{NAME}.md", "two\n", "docs")
         self.assert_allowed("git push")
 
     def test_allow_a_commit_that_the_remote_has(self) -> None:
@@ -393,6 +434,26 @@ class PrivateNameGuardTest(unittest.TestCase):
         self.assertNotIn("permissionDecision", out)
         self.assertIn("push は止めていません", out["additionalContext"])
         self.assert_allowed("git status")
+
+    def test_a_read_that_is_cut_off_lets_the_push_through_and_claude_is_told(
+        self,
+    ) -> None:
+        perl = shutil.which("perl", path=self.env["PATH"])
+        fake = self.home / "perl"
+        for cut in (" log ", " diff ", " xargs "):
+            with self.subTest(cut):
+                # 142 is the exit code of a command that its alarm stops.
+                fake.write_text(
+                    f'#!/bin/sh\ncase " $* " in *"{cut}"*) exit 142 ;; esac\n'
+                    f'exec {perl} "$@"\n'
+                )
+                fake.chmod(0o755)
+                (self.repo / "note.md").write_text("text\n")
+                path = os.pathsep.join([str(self.home), self.env["PATH"]])
+                with unittest.mock.patch.dict(self.env, PATH=path):
+                    p = self.call("git add -A && git commit -qm x && git push")
+                self.assertEqual((p.returncode, p.stderr), (0, ""))
+                self.assertIn("最後まで読めませんでした", p.stdout)
 
 
 if __name__ == "__main__":

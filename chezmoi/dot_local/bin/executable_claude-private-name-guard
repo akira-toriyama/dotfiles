@@ -14,16 +14,18 @@
 # may hold one: no test, comment or commit message (projects t-4z15).
 #
 # What is read, for each push:
-#   - the lines and the messages of the commits that the remote does not have
-#     yet. A name that a later commit removes counts: the push publishes both.
+#   - the lines, the new paths and the messages of the commits that the remote
+#     does not have yet. A name that a later commit removes counts: the push
+#     publishes both.
 #   - when the call commits before it pushes: also the files that are not
 #     committed yet, and the text of the call. 36% of the calls that push in the
 #     transcripts of 2026-10-19 to 12-27 commit first, and one of them wrote two
 #     private names into .github from its own heredoc. At this point the commit
 #     does not exist, so the text is all there is to read.
-#   - when the call rewrites commits (--amend, rebase, reset and so on): the
-#     difference between the default branch and the files, in place of the
-#     commits, because the rewrite may be the one that removes the name.
+#   - when the call rewrites commits (--amend, reset, a rebase that can drop or
+#     edit one): the difference between the default branch and the files, in
+#     place of the commits, because the rewrite may be the one that removes the
+#     name. A plain rebase, a merge and a pull keep the commits, so they are read.
 #
 # A name that the default branch already holds passes, since the push publishes
 # nothing new. That needs no list of exceptions for the names that are ordinary
@@ -43,18 +45,23 @@
 # command text, a literal marker because a hook never sees the call's env.
 #
 # Known blind spots (miss a name, never block a good push):
-#   - the body or title of a pull request, a comment, a release, a branch name.
+#   - the body or title of a pull request, a comment, a release, a branch name,
+#     the message of a tag.
 #   - a repo of another owner.
 #   - a directory that only the shell knows: a variable that the call does not
 #     set, `cd -`, `cd "$(…)"`, a clone that the call itself makes. Of the 2,759
 #     calls in those transcripts that push a commit, the parser misses 63, nearly
 #     all of them on scratch repos.
 #   - in a call that commits and pushes, a file that a program in it writes from
-#     another file; in one that rewrites, what `merge`, `pull` or `cherry-pick`
-#     brings in, and a name that only a commit before the last one holds.
+#     another file, and what `merge`, `pull` or `cherry-pick` brings in; in one
+#     that rewrites, a name that only a message (`--amend --no-edit` keeps it) or
+#     a commit before the last one holds.
+#   - a push without a branch after a `switch` in the same call, and a commit and
+#     a push that spell their directory in two ways.
 #   - git behind a variable, a function, a script, `xargs` or `sh -c`, and a call
 #     after a form that mask.awk misreads. Its header lists them.
-#   - a merge commit, a binary file, and a name that is split over two lines.
+#   - a merge commit, the content of a binary file, and a name that is split over
+#     two lines.
 # Known false positive: the text of a call that commits and pushes, when it
 # names a private repo for another reason (`cd …/<private> && …`). The push
 # passes as a call of its own.
@@ -154,10 +161,13 @@ function simple(t,    a, m, k, i, to) {
   }
   if (to ~ /\002/) return
   if (a[k] == "push") push(to, a, k + 1, m)
-  if (a[k] ~ /^(am|cherry-pick|merge|pull|rebase|reset|revert)$/) does[to] = "rewrite"
-  if (a[k] != "commit") return
+  if (a[k] == "reset") does[to] = "rewrite"
+  if (a[k] !~ /^(am|cherry-pick|commit|merge|pull|rebase|revert)$/) return
   if (does[to] == "") does[to] = "commit"
-  for (i = k; i <= m; i++) if (a[i] == "--amend") does[to] = "rewrite"
+  for (i = k; i <= m; i++) {
+    if (a[k] == "commit" && a[i] == "--amend") does[to] = "rewrite"
+    if (a[k] == "rebase" && a[i] ~ /^(-[a-z]*[ix]|--(autosquash|continue|exec|interactive|onto|skip)(=.*)?)$/) does[to] = "rewrite"
+  }
 }
 { text = text $0 "\n" }
 END {
@@ -238,6 +248,7 @@ BEGIN {
   from = uncommitted
 }
 form == "text" { scan($0, "このコマンドの " NR " 行目"); next }
+form == "path" { scan($0, $0 " のパス" uncommitted); next }
 form == "grep" {
   if (!match($0, /:[0-9]+:/)) next
   scan(substr($0, RSTART + RLENGTH), substr($0, 1, RSTART + RLENGTH - 2) uncommitted)
@@ -255,7 +266,10 @@ message { scan($0, "commit " sha " のメッセージ"); next }
   next
 }
 left > 0 && /^[+]/ { scan(substr($0, 2), file ":" at_line++ from); left--; next }
-/^[+][+][+] b\// { file = substr($0, 7); sub(/\t$/, "", file); scan(file, file " のパス" from) }'
+# `diff --git a/x b/x`, the only line that names an empty or a binary file. Its
+# two paths are the same, because of --no-renames.
+/^diff --git / { file = substr($0, length($0) - (length($0) - 16) / 2 + 1); next }
+/^new file mode / { scan(file, file " のパス" from) }'
 
 names_in() { LC_ALL=C awk -v names="$names" -v form="$1" "$find_names"; }
 diff_opts='-U0 --no-color --no-ext-diff --no-textconv --no-renames --src-prefix=a/ --dst-prefix=b/'
@@ -278,7 +292,7 @@ added() {
   fi
   if [ -n "$does" ]; then
     base=HEAD
-    [ "$does" = commit ] || base=$(git -C "$top" merge-base "${published:-HEAD}" HEAD 2>/dev/null)
+    [ "$does" = commit ] || base=$(git -C "$top" merge-base "$published" HEAD 2>/dev/null)
     git -C "$top" rev-parse -q --verify "${base:-none}^{tree}" >/dev/null 2>&1 ||
       base=$(git -C "$top" hash-object -t tree /dev/null)
     # shellcheck disable=SC2086
@@ -286,6 +300,9 @@ added() {
     # shellcheck disable=SC2086
     (cd "$top" && git ls-files -oz --exclude-standard | within 5 xargs -0 grep -nHIiF -e "$(printf '%s\n' $names)" --) |
       names_in grep
+    # xargs exits 1 or 123 when no line matches, and 142 at the deadline.
+    [ "${PIPESTATUS[0]}" -ne 142 ] || failed=1
+    git -C "$top" -c core.quotePath=false ls-files -o --exclude-standard | names_in path
   fi
   return "$failed"
 }
