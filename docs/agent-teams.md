@@ -780,7 +780,8 @@ the next lead has read it, and that lead closes it with the note 「理解した
   reason for each check. A command that the human types after `!` has `CLAUDE_CODE_SESSION_ID` too (measured on 2.1.358,
   2026-12-28), so the script can tell there whether an open handover is that of the lead itself.
 - [`claude-tell-pending`](../chezmoi/dot_local/bin/executable_claude-tell-pending), a SessionStart hook, names each open
-  handover to a session that is not a teammate.
+  handover to a session that is not a teammate. With a handover open, it printed it to a test lead, and nothing to the
+  pane teammate of that lead (measured on 2.1.358, 2026-12-28).
 
 The rest of this subsection was measured on 2.1.357 and Rex 1.0.1, on 2026-12-23 unless a line says otherwise, in runs
 in which `claude-lead-handover` created no task.
@@ -794,11 +795,15 @@ in which `claude-lead-handover` created no task.
   [what the classifier blocks](https://code.claude.com/docs/en/permission-modes#what-the-classifier-blocks-by-default).
   An approval in the conversation can clear a block when it
   [names the action and its specifics](https://code.claude.com/docs/en/permission-modes#approvals-you-state-in-conversation),
-  so the question in the skill names the handover task, the new tab and the closing of the old one. Unverified: whether
-  auto mode passes the command when it also creates the task and runs `furrow sync`.
+  so the question in the skill names the handover task, the new tab and the closing of the old one. The command that also
+  creates the task and runs `furrow sync` passed too, in a test lead that asked with that question: once, on a copy of
+  the board and with a stub of Rex. Another session typed the YES (2.1.358, 2026-12-28).
 - **The next lead answered 14 and 16 seconds after the YES** in those two runs, on Opus and in auto mode. The old
   pane was closed, and the process of the old lead was gone. Words that the human wrote after the YES reached the
   next lead unchanged (2026-12-24).
+- **The next lead closed the handover in its first turn.** A session on Opus that started with the line of
+  `claude-lead-handover`, on a copy of the board, read the task, closed it with 「理解した。」 and ran `furrow sync`
+  (measured once, on 2.1.358, 2026-12-28).
 - **Rex knows when the next lead works.** Claude Code reports its state to the terminal, and
   `rex block call -b <pane> program_status` prints it. A new pane has no record at first, and `working` came after
   about 1 second. `claude-lead-handover` takes the lead's process id, which is in the name of its tmux server, from
