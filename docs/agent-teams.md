@@ -633,6 +633,14 @@ The counts come from the 692 Agent calls with a `name` in this machine's transcr
 - **An Agent call can fail with `Lock file is already being held`** when one response makes many of them. Four
   responses made 10 or more, and 14 of their 53 calls failed that way. None of the other 639 calls did
   (measured). Each of the 14 teammates started when the lead repeated the call (measured).
+- **An Agent call can fail with `respawn pane failed: fork failed: Device not configured`**, and the cause is
+  unknown. Three leads got it from 2026-12-22 to 2026-12-27. For two of them, the same call worked on the second and
+  on the third try (measured). For the third, on 2026-12-27 between 09:04 and 09:06, it failed four times in a row.
+  That lead then ran the command that the
+  [`agent-teams` skill](../chezmoi/private_dot_claude/skills/agent-teams/SKILL.md) gives for this
+  error, which held the free terminal `/dev/ttys003` open, and the fifth call worked (measured once). Unverified:
+  whether the command made the difference, and whether the calls fail when macOS hands out the number of a closed
+  terminal again.
 - **An Agent call fails with `no space for a new pane` when tmux cannot split the window again.** In all four
   cases, the call worked after the lead had stopped finished teammates with `TaskStop` (measured).
 - **`TaskStop` with the teammate's name as its `task_id` ends the teammate's process and closes its pane.**
