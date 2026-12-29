@@ -484,6 +484,10 @@ of the hook names the two tasks that destroyed another session's files there.
 - A body in a heredoc on stdin (`--body-file - <<'EOF'`, `furrow note <id> - <<'EOF'`) needs no file.
 - The scratchpad directory that the system prompt names is the session's own, and its path is the same on both
   sides of the sandbox (measured). Unverified: whether in-process teammates share the lead's scratchpad.
+- Claude Code does not load a `CLAUDE.md` that is in a scratchpad. Run an experiment that needs one, such as
+  `claude -p` with and without a `CLAUDE.md`, in a directory that `mktemp -d` makes outside the sandbox. That
+  directory is under `/var/folders`, not in `$TMPDIR`. `claude -p` loaded a `CLAUDE.md` there. In a scratchpad it
+  did not, and its `--debug-file` log said `[CLAUDE.md] not loading …` (measured on 2.1.358, 2026-12-30).
 
 ## Writing to the board from a worktree
 
