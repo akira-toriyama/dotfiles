@@ -95,6 +95,7 @@ class AsksBeforeAMoveIntoBin(unittest.TestCase):
             "furrow -p 5 --lane bin set t-1",
             "furrow -p5 --lane bin set t-1",
             "furrow -q 'id:t-1' move bin --yes",
+            "furrow -q-label:a=b --yes=true move bin",
             "furrow --note move move t-1 bin",
             "furrow --clear-due t-1 set --lane bin",
             "furrow --draft x add --lane bin",
