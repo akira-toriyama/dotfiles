@@ -14,7 +14,7 @@ description: 言語を問わず、CLI のアプリ/ツールを開発・変更�
 - **正式な形は 1 つ**にし、値を取らない flag を、同義語として作らない。操作ごとに、明示の NAME/値を求める（短縮はユーザーの shell alias の仕事）。
 - show/set は冪等にする。切り替えには、別に明示の `--toggle` を用意する（show で切り替えない）。
 - 操作を対称にする: 新しい名詞は、表の行と dispatch の case を足すだけにし、名詞ごとの専用の flag を作らない。
-- Go では、cobra/pflag が POSIX の文法・`SilenceUsage/Errors`・`ValidArgs`・補完を提供する＝実装は `go-dev`、ここは文法の方針だけ。
+- Go では、subcommand のある道具なら、cobra/pflag が POSIX の文法・`SilenceUsage/Errors`・`ValidArgs`・補完を提供する。command が 1 つの道具は標準ライブラリで解析する＝使い分けと実装は `go-dev`、ここは文法の方針だけ。
 
 ## エラー / exit code / ストリーム
 - **exit code**: `0`=成功 / `2`=使い方の誤り が、**どのツールにも共通の核**。`1`=ツールの処理の失敗・`3`=内部/IO・`124`=timeout などは、ツールごとの追加のコード。typo や未知の名前では**はっきりと失敗し**（`exit 2` ＋ stderr）、黙って fallback しない。exit code は script や agent が分岐に使う**公開の API なので、意味を安定に保つ**。
@@ -24,7 +24,7 @@ description: 言語を問わず、CLI のアプリ/ツールを開発・変更�
 
 ## アーキテクチャ
 - **parser を、純粋で切り離した継ぎ目にする**: 純粋な引数の parser（純粋な parse の層。unit test でき、UI を持たない）が、argv を安定した内部の制御の表現に変える。不純な exit/stderr の殻は、I/O の殻の層に置く。文法を変えても、core に触れない。
-- 言語ごとの同じ形: Go は `cmd → internal/cli(cobra) → pure core`（`go-dev`）、Swift/macOS は `software-architecture` を見る。ここは継ぎ目の原則だけ。
+- 言語ごとの同じ形: Go は `cmd → internal/cli → pure core`（`go-dev`）、Swift/macOS は `software-architecture` を見る。ここは継ぎ目の原則だけ。
 
 ## 設定ファイル
 - 設定ファイルは 1 つ = **読み取り専用の正本**。自動生成・自動書き込み・実行時の上書きの永続化をしない。CLI での上書きは、そのセッション限り。
@@ -34,6 +34,6 @@ description: 言語を問わず、CLI のアプリ/ツールを開発・変更�
 
 ## スクリプト / 配布 / 危険
 - 状態を変えるスクリプトには `--dry-run`（事前の確認）を付け、`/tmp/<script>.log` に tee する（`--silent` で外せる）。※長く動くサーバの、環境変数で有効にして既定では静かにする形とは、向きが逆。
-- **Homebrew の tap で配布する**。release ごとの formula/cask の更新は CI で自動にし、**公開した後に、remote の url/sha が実際に変わったかを目で確かめる**（update-tap は、何も変わっていなくても成功を報告した前例がある）。言語ごとの release の仕組み（Go は GoReleaser の cask＋`glyph notes`。binary の formula は GoReleaser v2 で非推奨）は `go-dev`、GitHub の運用は `github-practices`。
+- **Homebrew の tap で配布する**。release ごとの formula/cask の更新は CI で自動にし、**公開した後に、remote の url/sha が実際に変わったかを目で確かめる**（update-tap は、何も変わっていなくても成功を報告した前例がある）。Go の release の仕組みは `go-dev`、GitHub の運用は `github-practices`。
 - **黙って壊れる危険**: hotkey の runner（skhd/hammerspoon/chord）は、0 でない exit を握りつぶす → 古い binding が何も言わずに失敗する。文法を変えるときは、すべての binding を確かめ直す。
 - **GUI と CLI を分ける**: キーボードショートカットの管理をアプリに入れない。組み合わせられる CLI を出し、skhd/Karabiner/hammerspoon でユーザーに配線してもらう（yabai+skhd の形）。
