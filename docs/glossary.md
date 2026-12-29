@@ -429,7 +429,7 @@ nothing, and SQL that it cannot run stops with an error.
 - **Don't call it:** jq replacement, DuckDB wrapper, JSON database
 
 ### `projects`
-**The convention CLI for the board** (`lint` / `burndown` / `epic provision`). furrow owns the
+**The convention CLI for the board** (`lint` / `burndown` / `repo retire`). furrow owns the
 board's structure; this owns the conventions layered on top of it. Source-run from the
 `projects` checkout, so there is no release identity and no `--version`.
 - **Don't call it:** projects_cli.py, board lint, タスク CLI
