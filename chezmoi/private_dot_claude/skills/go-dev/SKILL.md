@@ -90,7 +90,7 @@ description: Go の CLI/ツール（furrow・cifail・pare の系統）を新し
 - **GoReleaser の設定と版は、`actions/go-release` の中に 1 か所**: build の flag、OS と arch の組、cask の quarantine の解除もそこにある。repo に `.goreleaser.yaml` を置かない。すでに `.goreleaser.yaml` のある repo は、自前の release の形で動いている＝その repo の release の workflow を読んで従う。
 - **semver も notes も、subject の sigil で決まる**（gitmoji は読み手向けで、版を決めない。文法の正本は repo 自身の `glyph.toml`、その上に立つ規約は .github の CONTRIBUTING.md、機械の検査は `glyph lint`。対応表をここに写さない）。notes は glyph が draft に書くので、CHANGELOG.md を commit しない。
 - **`go-template` から作った CLI の入れ方は 3 つ**: Homebrew（tap の cask）、`go install <module>/cmd/<name>@latest`、`nix run github:owner/repo`（自己完結した `flake.nix`）。後の 2 つは source から build する。
-- **`scripts/check.sh` を、CI と byte 単位で一致する写しにする**（`go mod tidy -diff` と `go mod verify` / build / vet / race test / lint / vulncheck / smoke）＝「ここで緑 == CI で緑」を、Claude が headless で確かめられる。⚠️ `set -e` の下の drift の検査は、素の `diff` にする（`diff && echo` は、`&&` の左辺が errexit の対象外になり、drift を握りつぶす）。
+- **`scripts/check.sh` で、CI の Go の検査を手元でも走らせる**（`go mod tidy -diff` と `go mod verify` / build / vet / race test / lint / vulncheck / smoke）＝push の前に、Claude が headless で確かめられる。ここで緑でも、CI が緑とは限らない（go-bite ともう一方の OS は CI だけで走る）。CI との違いは、`check.sh` の冒頭に書く（見本は `go-template`）。⚠️ `set -e` の下の drift の検査は、素の `diff` にする（`diff && echo` は、`&&` の左辺が errexit の対象外になり、drift を握りつぶす）。
 
 ## style と lint の設定
 - **golangci-lint v2 で必ず動かす linter は、CI が決める**: 正本は [`go-ci.yml`](https://github.com/akira-toriyama/.github/blob/main/.github/workflows/go-ci.yml) の `LINT_FLOOR`（一覧をここに写さない）。CI は、それを repo の `.golangci.yml` の組に足して走らせ、`linters.disable` で外した repo を落とす。`go-template` の `check.sh` は足さないので、手元でも同じ組で走るように、`.golangci.yml` の `enable` にも書いてある。
@@ -108,6 +108,6 @@ description: Go の CLI/ツール（furrow・cifail・pare の系統）を新し
 - **go-cmp を入れない**＝serialization の不変条件には、golden の byte 単位の一致の方が強い契約で、テストの依存をゼロにする方針もある。serialization でない struct の比較が読めなくなったら、そのとき初めて `cmp.Diff` を検討する。
 
 ## 先回りで塞ぐ穴（標準にはあって、自前では薄いもの）
-- **`context.Context` の伝播＋`signal.NotifyContext`**: 長く止まる処理（cifail の `wait` は分単位）や git/gh の `os/exec` には、ctx を第一引数で通す。`Execute` で `signal.NotifyContext(ctx, SIGINT, SIGTERM)` から root の ctx を導き、`exec.CommandContext` を使う＝1 度目の Ctrl-C で穏やかに取り消し、2 度目で強制終了（見本は cifail と glyph の `internal/cli/root.go`）。**新しい blocking / subprocess の経路では、先回りして採る**（純粋な filter＝pare には要らない）。
+- **`context.Context` の伝播＋`signal.NotifyContext`**: 長く止まる処理（cifail の `wait` は分単位）や git/gh の `os/exec` には、ctx を第一引数で通す。`Execute` で `signal.NotifyContext(ctx, SIGINT, SIGTERM)` から root の ctx を導き、ctx が取り消されたらすぐに `stop()` を呼び（呼ぶまで、2 度目の Ctrl-C は効かない）、`exec.CommandContext` を使う＝1 度目の Ctrl-C で穏やかに取り消し、2 度目で強制終了（見本は cifail と glyph の `internal/cli/root.go`）。**新しい blocking / subprocess の経路では、先回りして採る**（純粋な filter＝pare には要らない）。
 - 検討するもの: Go 1.24 の `tool` directive で、lint・vulncheck の版を再現できるようにする（依存を最小にする方針と比べて決める）。
 - 既定では入れないもの: 並行化（入れないことが、Rule of Silence と決定的な出力に合う）。待ち時間が支配的だと測ったときだけ入れる。**入れるときは、stdlib の `wg.Go(func(){…})` が先**（`sync.WaitGroup.Go`。1.25 で追加された＝Go の repo はすべて下限が 1.25 以上なので使える。`Add(1)`/`defer Done()` の書き忘れが無くなり、依存も増えない）。`errgroup` は、**ctx と連動した早期の取り消しか、`SetLimit` による同時数の制限が実際に要るときだけ**（上限の無い goroutine は禁止）。
