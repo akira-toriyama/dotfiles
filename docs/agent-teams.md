@@ -690,6 +690,21 @@ a change at 97% leaves about 30 minutes until 98%, and one at 95% leaves about 1
 Fable made about four fifths of that rise. Its share went from 35% to 100% in the same time (measured), and the share is
 half of the week's allowance, so 32.5 of the 40.9 points were Fable's. The other models used about 0.45 points an hour.
 
+### Large work waits for the reset
+
+From 80%, a lead starts no task whose `effort` is 3 or more, and nothing that does harm when it stops halfway, such as a
+rollout to every repo. It puts the next task in the `waiting` lane with the reset as its `start` date (agreed with the
+user, 2026-12-30). The table and the steps are in the skill.
+
+**Why 80%.** At the 2.2 points an hour above, the usage goes from 80% to 98% in about 8 hours. With several leads at work,
+it rose from 81.6% to 85.4% between 2026-12-29 22:17 and 2026-12-30 00:28 (measured), which is about 1.7 points an hour.
+The limit is an estimate: nobody has measured what one task uses, and `effort` stands in for it.
+
+**Why a `start` date.** Once the date has passed, `furrow brief` lists the task under "start passed", and `furrow lint`
+warns about it as `start-passed`. Both do so for a task whose epic is not active (measured on a copy of the board, furrow
+v12, 2026-12-30). A job from `CronCreate` ends with its session, and a handover starts the next lead at once, days before
+the reset.
+
 ### Which tasks go to Fable
 
 The first row that applies decides (agreed with the user, 2026-12-25):
