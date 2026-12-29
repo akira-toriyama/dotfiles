@@ -96,6 +96,8 @@ ADD = "既定でない lane に epic を作る操作です: "
 
 # Seconds after which a run of the hook counts as hung. Only a hook that never ends may
 # reach it: 8 runs at a time on the efficiency cores alone took up to 47 s each.
+# It is the CPU limit of each process too: only bash is killed then, and a jq that loops
+# would run on.
 HANG = 300
 
 
@@ -209,6 +211,7 @@ def run(
             check=False,
             env=env,
             timeout=HANG,
+            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CPU, (HANG, HANG)),
         )
         cpu = children_cpu() - before
         lines = log.read_text().splitlines() if log.exists() else []

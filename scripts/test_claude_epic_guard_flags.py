@@ -38,7 +38,7 @@ MOVE_SET_ADD = re.compile(
 EPIC_ADD_OR_OTHER = re.compile(
     r'read_args\(if \$verb == "add"\s*then (\[[^]]*\])\s*else (\[[^]]*\]) end\)'
 )
-SHORT = re.compile(r'(\{"-q": [^}]*\}) as \$long')
+SHORT = re.compile(r'(\{"-[a-z]": [^}]*\}) as \$long')
 IN_FRONT_OF_THE_VERB = re.compile(
     r'def epic_flag:\s*"\(\?:--\(\?:([a-z|-]+)\)((?:\|-[a-z])*)\)'
 )
