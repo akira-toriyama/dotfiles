@@ -65,7 +65,8 @@ places:
   Mac apps    the casks and the App Store of the US and Japan
 
 not looked at: the commands of a PyPI package with another name, the packages of nixpkgs
-that are only for macOS, and what a search finds after its first results.
+that are only for macOS, some packages that Repology lists under another name (`gh` is
+in `github-cli`), and what a search finds after its first results.
 """
 EPILOG = """\
 Upper and lower case count as the same. A cell says `free`, or counts what was found.
@@ -472,7 +473,7 @@ def in_repology(name: str) -> list[Hit]:
         }
         # `aur` has a row of its own, and `vaur` is a copy of it.
         systems = sorted(repos - {"aur", "vaur"})
-        if systems and f"{project}-".startswith(f"{name}-"):
+        if systems and ":" not in project:  # `python:foo` is a library
             more = f" and {len(systems) - SHOWN} more" if len(systems) > SHOWN else ""
             note = f"in {', '.join(systems[:SHOWN])}{more}"
             hits.append(Hit("package", project, note))

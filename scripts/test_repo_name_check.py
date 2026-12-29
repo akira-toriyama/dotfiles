@@ -148,7 +148,7 @@ TAKEN: dict[str, Any] = {
             {"repo": "alpine_edge", "visiblename": "foo-doc"},
             {"repo": "aur", "visiblename": "foo"},
         ],
-        "foo-linter": [
+        "git-foo": [
             {"repo": "gentoo", "visiblename": "dev-util/foo"},
             {"repo": "debian_13", "visiblename": "python3-foo"},
         ],
@@ -297,7 +297,7 @@ class TestRepoNameCheck(unittest.TestCase):
             "- PyPI: command `foo` (updated 2026-10)",
             "- Debian: command `foo-utils`",
             "- AUR: package `foo-bin` (commands unknown, updated 2026-10)",
-            "- Repology: package `foo` (in alpine); package `foo-linter` (in gentoo)",
+            "- Repology: package `foo` (in alpine); package `git-foo` (in gentoo)",
         ):
             self.assertIn(line, out.splitlines())
 
