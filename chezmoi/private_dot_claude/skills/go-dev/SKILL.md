@@ -66,7 +66,7 @@ description: Go の CLI/ツール（furrow・cifail・pare の系統）を新し
 - **git/gh を shell で呼ぶときは**、子の stdout/stderr を別の buffer に取り（親に継承させない）、stderr は最も診断に役立つ 1 行に絞る（push なら、`To <url>` の下の `error:`/`fatal:` の行が本命）＝既定で静かに保つ。
 
 ## module / toolchain / supply chain
-- **`go` directive は下限**（サポートの続いている minor。EOL の版に固定しない）＝出荷した binary が今の stdlib のセキュリティ修正を載せ続け、nixpkgs が古い go を落としても、source/nix の build が壊れない（標準: go 行は最小の要求＝上限でなく下限 / MVS と整合する）。
+- **`go` directive は下限**（サポートの続いている minor。EOL の版に固定しない）＝nixpkgs が古い go を落としても、source/nix の build が壊れない（標準: go 行は最小の要求＝上限でなく下限 / MVS と整合する）。
 - **build の版は、go.mod の `toolchain goX.Y.Z` 行で決める**（`go-template` の形）: `go` 行は下限の minor のまま残し、stdlib の修正は `toolchain` の patch を上げて載せる。`toolchain` 行の無い repo は、別の形（下限だけ＋`go-version: stable`、または patch の版まで上げた下限）で動いている＝go.mod と `build.yml` を読み、その repo の形を保つ。
 - **CI は `go-version-file: go.mod` を唯一の出所にする**。⚠️ go.mod に `toolchain` 行があるときは、job レベルの `env: GOTOOLCHAIN: local` を**置かない**（自前の観測: setup-go は go-version-file を先に解決し、`local` を見ると toolchain 行を飛ばして、素の下限を入れる）。`check.sh` と `build.sh` でも付けない（付けると、toolchain 行ではなく PATH の go で build する）。toolchain 行の無い repo では、`GOTOOLCHAIN=local` で実行中の download を止め、実行を決定的にする。
 - **直接の依存は最小にし、選んで入れる**: subcommand のある末端の CLI は cobra 1 本＋十数行の go.sum、command が 1 つの CLI は依存 0 から始める。重いもの（TUI など）は、機能が求めるときだけ足す。commit の前に `go mod tidy` をかけ、go.mod/go.sum を commit する（標準）。
@@ -86,10 +86,10 @@ description: Go の CLI/ツール（furrow・cifail・pare の系統）を新し
 - **mock より本物の依存**: git は `os/exec` で本物を使い、`gitOrSkip`（無ければ `t.Skip`）＋固定した committer の identity を付ける。GitHub API は、`httptest.Server` を client の struct の base/http の field に注入する。bubbletea は teatest で、本物を headless で動かし、frame と store の副作用の両方を assert する。exit code は文字列ではなく `*core.Error`（型付きの struct）で見る（`assertExitCode`＝`errors.As`／1.26+ は `errors.AsType`。`errors.Is` で見る sentinel とは別物）。
 
 ## build / release / 配布 ※ 運用の面は github-practices
-- **release は、glyph が保つ draft の公開**: `main` への push のたびに、glyph が次の版の draft をその commit に合わせ、続けて `.github` の `actions/go-release` が、archive・`checksums.txt`・Homebrew の cask をその draft に付ける。公開すると tag が付き、`update-tap.yml` が cask を tap に届ける。tag を手で push しない。正本は `.github` の [docs/go-release.md](https://github.com/akira-toriyama/.github/blob/main/docs/go-release.md)＝caller の書き方・repo が持つもの・公開の手順・失敗したときの直し方はそこにあり、ここに写さない。
+- **release は、glyph が保つ draft の公開**: 前の release の後に版を上げる commit があれば、`main` への push のたびに、glyph が次の版の draft をその commit に合わせ、続けて `.github` の `actions/go-release` が、archive・`checksums.txt`・Homebrew の cask をその draft に付ける。公開すると tag が付き、`update-tap.yml` が cask を tap に届ける。tag を手で push しない。正本は `.github` の [docs/go-release.md](https://github.com/akira-toriyama/.github/blob/main/docs/go-release.md)＝caller の書き方・repo が持つもの・公開の手順・失敗したときの直し方はそこにあり、ここに写さない。
 - **GoReleaser の設定と版は、`actions/go-release` の中に 1 か所**: build の flag、OS と arch の組、cask の quarantine の解除もそこにある。repo に `.goreleaser.yaml` を置かない。すでに `.goreleaser.yaml` のある repo は、自前の release の形で動いている＝その repo の release の workflow を読んで従う。
 - **semver も notes も、subject の sigil で決まる**（gitmoji は読み手向けで、版を決めない。文法の正本は repo 自身の `glyph.toml`、その上に立つ規約は .github の CONTRIBUTING.md、機械の検査は `glyph lint`。対応表をここに写さない）。notes は glyph が draft に書くので、CHANGELOG.md を commit しない。
-- **入れ方は 3 つ**: Homebrew（tap の cask）、`go install <module>/cmd/<name>@latest`、`nix run github:owner/repo`（自己完結した `flake.nix`）。後の 2 つは source から build する。
+- **`go-template` から作った CLI の入れ方は 3 つ**: Homebrew（tap の cask）、`go install <module>/cmd/<name>@latest`、`nix run github:owner/repo`（自己完結した `flake.nix`）。後の 2 つは source から build する。
 - **`scripts/check.sh` を、CI と byte 単位で一致する写しにする**（build / vet / race test / lint / vulncheck / smoke）＝「ここで緑 == CI で緑」を、Claude が headless で確かめられる。⚠️ `set -e` の下の drift の検査は、素の `diff` にする（`diff && echo` は、`&&` の左辺が errexit の対象外になり、drift を握りつぶす）。
 
 ## style と lint の設定
