@@ -38,8 +38,7 @@ Applies to: `executable_git-stale-check` / `executable_claude-fanout-cwd-guard` 
 
 ### ② one-shot execution — stops at the first failure
 
-`install.sh`, `chezmoi/run_*`, `system/modules/scripts/*.sh`, `.githooks/pre-push`,
-`executable_claude-lead-handover`.
+`install.sh`, `chezmoi/run_*`, `system/modules/scripts/*.sh`, `executable_claude-lead-handover`.
 
 Things a human, Claude or chezmoi runs explicitly, and which should stop when they fail partway. The shebang
 decides the `set` line:
@@ -52,7 +51,7 @@ decides the `set` line:
   a variable first, as `run_onchange_after_install-claude-code.sh` does with the installer it downloads.
 
 A `run_onchange_` script in which every step is best-effort may have `set -u` only, if it always exits 0
-(`run_onchange_after_enable-git-hooks.sh`). When one script exits non-zero, `chezmoi apply` does not run the
+(`run_onchange_after_configure-azookey.sh`). When one script exits non-zero, `chezmoi apply` does not run the
 scripts after it.
 
 ### ③ Nix built-in wrapper — leave it to `writeShellApplication`
@@ -135,9 +134,9 @@ criterion for adding one follows the global CLAUDE.md rule that a lint, hook, te
 prevent a failure that has already happened. The ones above were all added because they met that criterion
 (a hook dying silently goes unnoticed, the permission allowlist gets lost, etc.).
 
-No tests: `.githooks/pre-push` / `executable_op-sa` / `executable_imprint-battery-notify` /
+No tests: `executable_op-sa` / `executable_imprint-battery-notify` /
 `run_onchange_after_chord-validate.sh.tmpl` / `run_onchange_after_configure-azookey.sh` /
-`run_onchange_after_enable-git-hooks.sh` / `run_onchange_after_install-claude-code.sh` /
+`run_onchange_after_install-claude-code.sh` /
 `run_onchange_after_install-xcode.sh` / `run_onchange_after_mise-install.sh.tmpl` /
 `run_onchange_after_register-claude-mcp.sh` / `run_onchange_after_setup-rex-for-claude.sh.tmpl` /
 `run_onchange_install-vscode-extensions.sh` /

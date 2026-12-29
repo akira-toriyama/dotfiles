@@ -60,7 +60,7 @@ dotfiles/                       # flake and chezmoi source live in one repo
 │   └── run_*.sh(.tmpl)
 ├── scripts/                    # repo operations scripts (lint / doc_paths.py, etc.)
 ├── docs/  README.md  CLAUDE.md  install.sh  LICENSE
-└── .githooks/  .github/  and the config files of the lint tools
+└── .github/  and the config files of the lint tools
 ```
 
 > The `.chezmoi.toml.tmpl` that was originally planned was not adopted (single machine, so no prompting needed);
@@ -88,7 +88,7 @@ Migration is just `git mv` of the existing `dot_config/` and friends under `chez
 | `clt` | Installs the Xcode Command Line Tools |
 | `workspace-volume` | Adds `/Volumes/workspace`, a case-sensitive APFS volume, on the internal SSD. The default APFS is case-insensitive, which breaks import resolution in Linux-derived code and git renames that change only the case |
 | `nix` | Installs Nix from the `.pkg` of Determinate Systems |
-| `repo` | Clones this repo and enables its git hooks |
+| `repo` | Clones this repo |
 | `switch` | Runs the first `darwin-rebuild switch` (packages, casks, macOS defaults), with the `darwin-rebuild` that `flake.lock` pins |
 | `chezmoi` | Runs `chezmoi apply` (dotfiles and the `run_*` scripts) |
 | `onepassword`, `clone` | Checks SSH to GitHub through the 1Password agent, then clones the other repos |

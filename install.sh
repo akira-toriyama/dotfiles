@@ -754,7 +754,6 @@ if [ ! -d "$REPO_DIR/.git" ]; then
     git clone -b "$BRANCH" "https://github.com/${GITHUB_USERNAME}/dotfiles.git" "$REPO_DIR" || exit 1
 fi
 cd "$REPO_DIR"
-git config core.hooksPath .githooks
 
 df_phase switch
 # repo 自身の locked flake から darwin-rebuild を起動する（flake.nix の passthrough）。
