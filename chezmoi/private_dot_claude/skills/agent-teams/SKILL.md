@@ -44,10 +44,10 @@ lead と teammate の手順。誰が何をするかの規則は、projects の
 
   すでに始めた task は、この表では止めない。後に回すときは、次の 3 つをする。
 
-  1. epic の次の task 1 本だけを、`furrow set <id> --lane waiting --start <日時>` で止める。日時は、`usage` の行の
-     `resets` にする。`due` は付けない。
+  1. 次にやる task 1 本だけを、`furrow set <id> --lane waiting --start <日時>` で止める。日時は、`usage` の行の
+     `resets` に年を足して、`2027-01-03T07:00` の形で書く。`due` は付けない。
   2. その task の本文の先頭に、`## この task を見つけたセッションへ` を書く: 始める前に確かめること、人間に聞くことと
-     その文、最初に打つコマンド。確かめたことがまだなら、`furrow set <id> --start +1d` で 1 日延ばす。
+     その文、最初に打つコマンド。確かめて、まだ始められなければ、`furrow set <id> --start +1d` で 1 日延ばす。
   3. 人間への報告に、いつ、何を始めるかを 1 行で書く。
 
   日時が過ぎると、`furrow brief` と `furrow lint`（`start-passed`）がその task を出す。引き継ぎ task と、セッションの中の

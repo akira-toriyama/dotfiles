@@ -702,8 +702,9 @@ The limit is an estimate: nobody has measured what one task uses, and `effort` s
 
 **Why a `start` date.** Once the date has passed, `furrow brief` lists the task under "start passed", and `furrow lint`
 warns about it as `start-passed`. Both do so for a task whose epic is not active (measured on a copy of the board, furrow
-v12, 2026-12-30). A job from `CronCreate` ends with its session, and a handover starts the next lead at once, days before
-the reset.
+v12, 2026-12-30). A job from `CronCreate` fires only while its session is open
+([docs](https://code.claude.com/docs/en/scheduled-tasks#limitations)). A handover does not wait for a date: it starts the
+next lead at once or, with `--no-start`, is named to every lead that starts before the reset.
 
 ### Which tasks go to Fable
 
