@@ -35,7 +35,11 @@ cifail wait --run 123 -R owner/repo   # run 1 つ
   書いたことは、[コマンドが終わるまで届かない](https://code.claude.com/docs/en/interactive-mode#when-claude-code-sends-what-you-queued)。
 - exit 124 で 1 行目が `pending` なら、同じコマンドをもう一度打つ。`timed_out` なら、run が `--timeout`（既定は 30 分）を
   越えている。出力が名指す run と job を見て、止まっているのか、長いだけなのかを確かめる。
-- exit 0 は、run が 1 つも無かったとき（1 行目が `no_runs`）にも返る。
+- exit 1 で 1 行目が `missing_checks` なら、base branch が必須にしている check のどれかを、何も報告していない。失敗した run は
+  無いので、log を探さない。`note` にある check の名前から、その workflow が始まらなかった理由を確かめる: commit メッセージの
+  `[skip ci]`、base branch との conflict、workflow の path や branch の絞り込み、job の名前の変更。
+- exit 0 は、run が 1 つも無かったとき（1 行目が `no_runs`）にも返る。ただし、`--pr` で渡した pull request が開いていて、
+  必須の check があれば、`no_runs` ではなく `missing_checks` になる。
 - 複数の commit や pull request は、1 つずつ順に待つ。
 
 ## pull request の merge
