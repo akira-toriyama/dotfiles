@@ -131,8 +131,9 @@
 #      push: a hook that is stopped at its timeout lets the push through and
 #      says nothing.
 #  39. PreToolUse hook: claude-off-limits-guard denies a call that names an
-#      organization the user has put off limits. The names are in
-#      dotfiles-private, because this repo is public.
+#      organization the user has put off limits, and a call that sends the
+#      user's name or mail address to an outside service. The names of the
+#      organizations are in dotfiles-private, because this repo is public.
 #  40. remove the handler that item 39 replaces. It was written by hand in the
 #      live file as /bin/sh -c "<a line>", with the name in the line, so it is
 #      recognized by the words of its deny text that hold no name. One output
