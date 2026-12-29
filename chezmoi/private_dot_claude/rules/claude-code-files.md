@@ -18,4 +18,5 @@ CLAUDE.md、rules、skills、agents、hooks、settings を変えるときは、�
 | 方針や文言だけのもの（例: 「minor は聞かずに公開」） | 公式 docs は読まなくてよい | 反映後のファイルを読み直す |
 
 - 公式 docs のページの一覧: https://code.claude.com/docs/llms.txt
-- Write で新しいファイルを作ると、この rule は書いた後に届く。公式 docs をまだ読んでいなければ、そこで読む。
+- 開いていないファイルを Edit したときと、Write で新しいファイルを作ったときは、この rule は書いた後に届く。公式 docs を
+  まだ読んでいなければ、そこで読む。
