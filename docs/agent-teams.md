@@ -252,6 +252,10 @@ No single source holds all of them. Measured with two test leads in Rex 1.0.1 an
   started. A `4` written into that cell by hand stayed for 20 seconds and through a `SIGWINCH`, and was gone once the
   pane was one row lower. Splits and resizes of a working session left none behind (444 checks). A question that opened
   over such a border replaced the whole border (3 of 3; all on 2.1.358, 2026-12-28).
+- `claude-team-status` also knows the input box by its three rows: a rule that holds the start of the teammate's name,
+  a row that starts with `❯`, and the last rule of the screen. Once, just after a start, `8;38;5;16m`, the end of a
+  colour sequence, stood as text in the upper border and pushed the rest of the name into the row below (2.1.358,
+  2026-12-28; what causes it is unverified).
 - In a low pane, Claude Code cuts the box `Waiting for team lead approval` from its lower end. Its first line and the
   upper border of the input box were both there in panes of 7 to 30 rows. A pane of 3 rows had no border.
 - `tmux -L <server> attach -t <pane> \; resize-pane -Z` showed that one pane alone, and the whole question whether to
