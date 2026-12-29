@@ -82,8 +82,8 @@
 # closed an epic on 2026-11-05). echo and printf are not wrappers, and neither
 # is furrow itself (`furrow note <id> furrow epic …`). An occurrence carrying
 # --help / -h is a read and passes. Flags may stand between furrow, epic and
-# the verb, as `--name=value` and, for the value flags of the epic verbs, with
-# the value as the next word too. The words are read the way pflag (furrow's
+# the verb, as `--name=value` or with the next word behind them, which furrow
+# skips when it looks for the verb. The words are read the way pflag (furrow's
 # flag parser) reads them: the lane of a move is its LAST positional argument
 # and the epics are those in front of it, the lane of an add is the value of
 # --lane, and the call opens an epic when --activate has a value that is not
@@ -119,7 +119,12 @@
 # ids exits 2, `set <id> --note --lane bin` exits 2, and `set <id> --lane bin
 # -h` and `set <id> --lane bin -hp 5` print help. The spellings furrow v10
 # took and v11 dropped (-s, --status, --expect-updated, -l and -r on a move
-# or a set) exit 2 and write nothing.
+# or a set) exit 2 and write nothing. In front of the verb, measured the same
+# way with furrow v12.0.0-11-gff07a885 (2026-12-29): `--lane bin set <id>`,
+# `--note why move <id> bin`, `--lane bin add x`, `-p5 --lane bin set <id>` and,
+# with a switch that takes a word there, `--clear-due <id> set --lane bin` and
+# `--draft x add --lane bin` put the task into bin, `--note move <id> bin` exits
+# 2, and `--note epic done <id>` is a `furrow done`.
 # The Bash tool runs commands with the user's shell, zsh on this machine, where
 # a `}` at the end of a word closes a `{ … }` group, so the lane is read from
 # what stands before that `}`. The lane a task leaves is not looked at: from `done` too, a move into
@@ -173,10 +178,10 @@
 #     lets it through unread. An escape inside $'…' is not read either.
 #   - a value flag that furrow adds after v12: its value is read as an
 #     argument, which can hide a move's lane and passes a set of a selection
-#     as one with ids (and can make a harmless call asked about). A flag value
-#     spaced from its flag in front of the verb (`furrow --lane bin set <id>`)
-#     stops the match, unless the verb is an epic one, and a call nested deeper
-#     than 8 substitutions is not read.
+#     as one with ids (and can make a harmless call asked about). A word in
+#     front of the verb with an escaped blank (`furrow --note why\ now move
+#     <id> bin`), a quoted flag (`furrow "--lane" bin set <id>`) or a redirection
+#     there stops the match. A call nested deeper than 8 substitutions is not read.
 #   - the close in a `furrow epic move <id> "$LANE"`: a lane the shell supplies
 #     has no role here, so the dialog names a move, and no repo of the epic is
 #     asked whether it holds the close.
@@ -562,12 +567,20 @@ def env_value($name):
 # codepoints: slicing the string itself walks it from its start every time.
 def cut($cp; $from; $length): $cp[$from : $from + $length] | implode;
 
+# A run of flags in front of the verb, each with the word furrow skips behind
+# it. furrow looks for its verb before it knows the flags of that verb, so there
+# a switch takes the next word with it too: `furrow --clear-due <id> set --lane
+# bin` runs. Three take no word: a flag with an =, a short one with its value
+# attached (-p5), and a switch of furrow itself. The group is atomic, so that
+# --json never takes one: `furrow --json note move t-1 bin` is a `furrow note`.
+def flags_in_front:
+  "((?:[ \\t]+(?>--?[A-Za-z][A-Za-z0-9-]*=[^\\s|;&`()\u0001]*|--(?:json|ndjson)(?=[ \\t])|-[A-Za-z][^\\s|;&`()\u0001]+|--?[A-Za-z][A-Za-z0-9-]*[ \\t]+[^\\s|;&`()\u0001]+))*)[ \\t]+";
+
 # A call begins at a command position with a run of words in front of furrow
-# (group 1), then furrow and the flags in front of its verb (group 2), each of
-# them one $flag. Group 3 is the verb.
-def flag_word: "--?[A-Za-z][A-Za-z0-9-]*(?:=\\S*)?";
-def furrow_at($words; $flag):
-  "(?:^|[|;&`(){\\n\u0001])[ \\t]*(" + $words + ")(?:[^\\s|;&`()\u0001]*/)?furrow/?((?:[ \\t]+(?:" + $flag + "))*)[ \\t]+";
+# (group 1), then furrow and the flags in front of its verb (group 2). Group 3
+# is the verb.
+def furrow_at($words):
+  "(?:^|[|;&`(){\\n\u0001])[ \\t]*(" + $words + ")(?:[^\\s|;&`()\u0001]*/)?furrow/?" + flags_in_front;
 
 def op($m; $cp; $kind):
   cut($cp; $m.captures[0].offset; $m.captures[0].length) as $front
@@ -738,19 +751,11 @@ def lane_written($verb):
 
 def bin_calls($text; $cp; $words):
   [ $text
-    | match(furrow_at($words; flag_word) + "(move|set|add)(?=[\\s|;&)`}<>\u0001]|$)((?:[<>]&|&>|[^|;&)`\\n\u0001])*)"; "g")
+    | match(furrow_at($words) + "(move|set|add)(?=[\\s|;&)`}<>\u0001]|$)((?:[<>]&|&>|[^|;&)`\\n\u0001])*)"; "g")
     | . as $m
     | select(arg_words($m.captures[1]; $cp) + arg_words($m.captures[3]; $cp)
              | lane_written($m.captures[2].string) == "bin")
     | op($m; $cp; "bin") ];
-
-# The flags of the epic verbs that take a value (furrow v12) may stand in front
-# of the verb with their value as the next word, and furrow still runs the call.
-# Groups: 1 the run of words, 2 the flags of furrow, 3 the flags of epic, 4 the
-# verb, 5 the words after it.
-def epic_flag:
-  "(?:--(?:activate|note|anchor|body|body-file|goal|label|lane|meta)|-l)[ \\t]+[^\\s|;&`()\u0001]+|"
-  + flag_word;
 
 # What an epic verb does: the epics it closes or moves, the lane it writes, and
 # whether it opens an epic too. An empty --activate is refused before anything
@@ -767,9 +772,11 @@ def epic_op($verb):
        elif $verb == "move" then {epics: .pos[:-1], lane: (.pos | last)}
        else {epics: [], lane: last_value("--lane")} | select(.lane != null) end);
 
+# Groups: 1 the run of words, 2 the flags of furrow, 3 the flags of epic, 4 the
+# verb, 5 the words after it.
 def epic_calls($text; $cp; $words):
   [ $text
-    | match(furrow_at($words; epic_flag) + "epic((?:[ \\t]+(?:" + epic_flag + "))*)[ \\t]+(move|done|add)(?=[\\s|;&)`}<>\u0001]|$)((?:[<>]&|&>|[^|;&)`\\n\u0001])*)"; "g")
+    | match(furrow_at($words) + "epic" + flags_in_front + "(move|done|add)(?=[\\s|;&)`}<>\u0001]|$)((?:[<>]&|&>|[^|;&)`\\n\u0001])*)"; "g")
     | . as $m
     | $m.captures[3].string as $verb
     | ([$m.captures[1, 2, 4] | arg_words(.; $cp)[]] | epic_op($verb)) as $does
