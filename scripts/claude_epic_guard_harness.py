@@ -95,8 +95,8 @@ ADD = "既定でない lane に epic を作る操作です: "
 
 
 # Seconds after which a run of the hook counts as hung. Only a hook that never ends may
-# reach it: at a load average of 160, the slowest run took 31 s.
-HANG = 120
+# reach it: 8 runs at a time on the efficiency cores alone took up to 47 s each.
+HANG = 300
 
 
 class Result:

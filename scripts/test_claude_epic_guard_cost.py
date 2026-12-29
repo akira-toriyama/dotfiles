@@ -4,11 +4,11 @@ The hook has 30 s. These commands are built to cost the most, and versions of th
 that were too slow for them are named at each test.
 
 The limits are CPU seconds, not seconds on the clock. On a loaded Mac the hook waits for
-a core, and a limit on the clock failed there with nothing wrong: 31 s for 4 s of work
-at a load average of 160. Each limit is above what the command takes on an efficiency
-core, which needs 2.5 to 4 times the CPU time of a performance core, and below the limit
-on the clock that it replaces. A hook that hangs uses no CPU: the HANG of the harness
-ends it.
+a core, and a limit on the clock failed there with nothing wrong: at a load average of
+72, a command that uses 4.0 s of CPU time went over its 20 s. Each limit is above what
+the command takes on an efficiency core, which needs 2.5 to 4 times the CPU time of a
+performance core, and below the limit on the clock that it replaces. A hook that hangs
+uses no CPU: the HANG of the harness ends it.
 """
 
 from __future__ import annotations
