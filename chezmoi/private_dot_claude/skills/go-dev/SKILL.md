@@ -1,11 +1,14 @@
 ---
 name: go-dev
-description: Go の CLI/ツール（furrow・cifail・pare の系統）を書く・変更するときに使う — internal/ の配置、薄い main + cobra の Execute()int、型付きの exit code の契約、発生源でのエラーの分類、modern idiom / 新しい stdlib API の採否（ついでの modernize の禁止・gopls modernize の使い方と限界）、go.mod の下限/toolchain + govulncheck による supply chain、table/golden/fuzz のテスト（stdlib のみ、testify なし）、GoReleaser の cask での release。言語に依存しない CLI の UX の一般則 → cli-app-dev / GitHub・CI の運用 → github-practices。自前の流儀を抽出したもの。
+description: Go の CLI/ツール（furrow・cifail・pare の系統）を新しく作る・書く・変更するときに使う — go-template からの作り始め、internal/ の配置、薄い main + Execute()int、cobra と標準ライブラリの使い分け、型付きの exit code の契約、発生源でのエラーの分類、modern idiom / 新しい stdlib API の採否（ついでの modernize の禁止・gopls modernize の使い方と限界）、go.mod の下限と toolchain 行 + govulncheck による supply chain、table/golden/fuzz のテスト（stdlib のみ、testify なし）、glyph の draft を公開して行う release。言語に依存しない CLI の UX の一般則 → cli-app-dev / GitHub・CI の運用 → github-practices。自前の流儀を抽出したもの。
 ---
 
 # Go の CLI の開発 — 自前の流儀
 
 > furrow・cifail・pare を中心に（modern idiom の節は ridge・rundiff も監査の対象）、akira-toriyama の Go 製の CLI の実際のコードから抽出し、標準的な Go の指針（Effective Go / Go Code Review Comments / go.dev / staticcheck）と突き合わせた **Go の実装の仕組み**。CLI の UX の一般則（引数の文法・exit code の意味・stdout/stderr の分離・設定の読み取り専用・配布の方針）は `cli-app-dev` skill が正典＝ここでは重ねず、「Go のコードとして何を書くか」に専念する。GitHub/CI/release の**運用**の面は `github-practices`。
+
+## 新しい CLI を作るとき
+- **`go-template` から作る**: 手順は、その [README](https://github.com/akira-toriyama/go-template#make-a-new-tool) にある。CI・release・`flake.nix`・exit code の契約が、動く形で入っている。名前は、repo を作る前に、`github-practices` の「新しい repo の名前を決める」で調べる。
 
 ## modern idiom / 新しい stdlib API — 採り方と、外部の索引に権威を渡さないこと
 
@@ -27,10 +30,11 @@ description: Go の CLI/ツール（furrow・cifail・pare の系統）を書く
   所見は repo の全体に出るが、**適用するのは、いま編集している行に当たる所見だけ**（残りは読むだけ＝ついでの modernize の禁止は、機械の側にも同じく掛かる）。**`check.sh` には入れない**: 2026-08-28 に furrow・ridge・rundiff の計 178 件を監査し、上の「名指しの禁止」に当たる危険な箇所の指摘は 0 件だった＝まだ 1 件も失敗を防いでいないので、機械化の条件を満たさない。要るときに、手で走らせる。畳みたくなったときのための実測が 2 点ある。**所見は stdout でなく stderr に出る**。**この `go run` の形は exit 1** になる。`go run` は子の 0 以外の値を一律 1 に潰し、本当の値は stderr の末尾に `exit status 3` という文字列で出るだけ＝`-eq 3` で判定すると、永遠に発火しない。exit 3 が要るなら、`go install` して binary を直接叩く。nixpkgs の gopls（v0.23.0）に modernize のサブコマンドは無いので、この `go run` が入口。
 
 ## 配置とパッケージ（3 本に共通の背骨）
-- **`cmd/<bin>/main.go` は 3 行の殻**: package の doc ＋ `func main(){ os.Exit(cli.Execute()) }` だけ。flag もロジックも置かない＝唯一テストできない process の境界（`os.Exit`）を隔離し、その下はすべて return で返すので、unit test できる。`<bin>` = module のパスの末尾の要素。
+- **`cmd/<bin>/main.go` は 3 行の殻**: package の doc ＋ `func main(){ os.Exit(cli.Execute()) }` だけ。flag もロジックも置かない＝唯一テストできない process の境界（`os.Exit`）を隔離し、その下はすべて return で返すので、unit test できる。`<bin>` = repo の名前（module のパスが `/v2` で終わっても変わらない）。
 - **コードは 100% `internal/` の下に置き、export する API はゼロ**。app であって lib ではない＝誰も `go get` で結合できないので、配置を自由に組み替えられる（標準: `internal/` は import の制限が強制される）。
 - **純粋な core を 1 つ**: I/O なし・global 変数なし・決定的。名前は仕事で付ける（pare=`budget` / furrow=`core` / cifail=`model`+`extract`）。`util`/`helpers`/`common` のような寄せ集めは禁止（package の名前は振る舞いを表す＝google style）。
-- **`internal/cli` は cobra の adapter に徹する**: parse→core を呼ぶ→render→`func Execute() int` で、exit code の契約を持つ。domain のロジックを持たない。command は `cmd_<group>.go`（1 command = 1 つの `newXxxCmd()`）に分け、`root.go` は配線＋Execute だけ。
+- **`internal/cli` は、引数と出力の adapter に徹する**: parse→core を呼ぶ→render→`func Execute() int` で、exit code の契約を持つ。domain のロジックを持たない。
+- **引数の解析は、subcommand があるときは cobra、command が 1 つなら標準ライブラリ**（`flag` か、手書きの parse）。cobra を使うときは、command を `cmd_<group>.go`（1 command = 1 つの `newXxxCmd()`）に分け、`root.go` は配線＋Execute だけにする。`go-template` は手書きの parse で、cobra に替えるときに直す所は、その README の [Subcommands](https://github.com/akira-toriyama/go-template#subcommands) にある。
 - **port（interface）は core/domain の側で宣言し**、adapter の下位の package（`store/fsstore`=本物・`store/memstore`=テスト用）で実装する。上位は interface に依存し、具体的な adapter には依存しない。※標準の「interface は consumer の側で定義する」から**意図的に外す**（→末尾の「意図的に外す点」）。
 - **coordinator は要るときだけ**: 複数の front-end（furrow=CLI＋TUI）や本物の調整があるときにだけ、`internal/app` を**変更の唯一の集約点**として挟む。無ければ入れない＝細かさは問題に合わせる（pare 3pkg / cifail ~8 / furrow ~13）。テンプレートで固定しない。
 - **各 package の冒頭の doc comment に、層の役割＋禁止事項を書く**（'no I/O' / 'dependency-free' / 'holds no logic'）＝次のセッションが全部を読まずに層の違反を見抜ける、強制できる仕様。標準の package comment の規約に、自前の禁止事項を上乗せしたもの。
@@ -40,7 +44,7 @@ description: Go の CLI/ツール（furrow・cifail・pare の系統）を書く
 - **exit code の契約は、core の名前付きの `Code` int 型＋定数で、1 か所に**定義する。各コードに、「呼び手が何をすべきか」を comment で書く（2=引数を直せ・retry するな / 1=該当なし（空の結果は crash ではない）/ 3=内部-IO）。script や agent が分岐に使う**公開の API＝意味を安定に保つ**（一般則は cli-app-dev）。
 - **失敗を理解した地点で、すぐに `*core.Error{Code,Msg,…}` に分類する**（`Usagef`/`APIf`/`Validationf` の 1 行の constructor）。上位で文字列を照合して、導き直さない。※標準の「`%w` で wrap して、呼び手に任せる」から意図的に外す（exit code が製品の契約だから）。
 - **すべての error を、`ExitCode(err) int` という 1 つの集約点で解決する**: 型付きのものを拾い、nil→0、未分類（`*core.Error` でないもの）→internal(3)。**usage(2) には決して倒さない**（未分類は、定義により internal）。拾い方は go.mod の下限しだい。**1.26+ で新しく書くとき／その行を編集するときは `errors.AsType[*core.Error](err)`**（out 変数が要らず、`(E, bool)` を返す）。1.25 系は `errors.As`。1.25 に `AsType` は無く、書くと **`go vet` が落ちる** — `errors.AsType requires go1.26 or later (file is go1.25)`。⚠️ `go build` と実行は通ってしまうので、build では気づけない。どちらかは repo の一覧を覚えず、go.mod を見る。⚠️ 既存の `errors.As` は**一括で置き換えない**（上の、ついでの modernize の禁止がそのまま効く）。
-- **cobra から素の error が最上位に来たら usage(2)**（既定が反転する唯一の場所＝Execute の wrapper の中で、`ExitCode` の中ではない）。app/core は必ず `*core.Error` を返す契約なので、素の error = flag/parse の問題。
+- **cobra を使う道具では、最上位に来た素の error を usage(2) にする**（既定が反転する唯一の場所＝Execute の wrapper の中で、`ExitCode` の中ではない）。app/core は必ず `*core.Error` を返す契約なので、素の error = cobra が引数を断ったもの。cobra の無い道具では反転しない＝引数の誤りは自前の parse が usage に分類し、素の error は internal(3) のまま。
 - **`%w` で wrap するのは、`errors.Is` で分岐する sentinel を保つときだけ**（furrow の `ErrNonFastForward`＝sync が pull+push を retry すべきかの判定）。それ以外は分類し直して、決定的なコードの対応を保つ。sentinel は `var Err…`、型付きの struct は `Error` の接尾辞（staticcheck ST1005: error の文字列は小文字で、句点なし）。
 - 追加のコードは、本物の第 3 の結末があるときだけ、慣例に倣う番号で足す（124=timeout、GNU の timeout に準拠）。意味は comment に書く。判定をすでに stdout に出したなら、error の struct の `Silent` flag で二重の報告を止める。
 - **package が 1 つの小さな CLI は縮める**: core の package ではなく、ローカルの `exitError{code,err}`＋`Unwrap()`（pare）＝同じ「発生源で分類し、Execute で集約する」を、ちょうどよい大きさで。
@@ -63,10 +67,10 @@ description: Go の CLI/ツール（furrow・cifail・pare の系統）を書く
 
 ## module / toolchain / supply chain
 - **`go` directive は下限**（サポートの続いている minor。EOL の版に固定しない）＝出荷した binary が今の stdlib のセキュリティ修正を載せ続け、nixpkgs が古い go を落としても、source/nix の build が壊れない（標準: go 行は最小の要求＝上限でなく下限 / MVS と整合する）。
-- **toolchain の戦略は既定に任せず、意図して 1 つ選ぶ**: 下限だけ＋`go-version:'stable'`（furrow）/ 明示の `toolchain goX.Y.Z`＋`go-version-file`（cifail）/ patch の版まで上げた下限（pare、例 1.25.x）。
-- **CI は `go-version-file: go.mod` を唯一の出所にする**。⚠️ go.mod に `toolchain` 行があるときは、job レベルの `env: GOTOOLCHAIN: local` を**置かない**（自前の観測: setup-go は go-version-file を先に解決し、`local` を見ると toolchain 行を飛ばして、素の下限を入れる）。それ以外は、`GOTOOLCHAIN=local` で実行中の download を止め、実行を決定的にする。
-- **直接の依存は最小にし、選んで入れる**: 末端の CLI は cobra 1 本＋十数行の go.sum。重いもの（TUI など）は、機能が求めるときだけ足す。commit の前に `go mod tidy` をかけ、go.mod/go.sum を commit する（標準）。
-- **govulncheck を CI で回す**: ソース（`./...`）に加え、出荷する binary を `-mode binary` でも scan する（到達できる stdlib の脆弱性を、成果物で捕まえる＝下限の patch を上げる動機）。reflect 経由の経路は source mode では見えず、binary mode は到達しない誤検知を出す。その点を理解して仕分ける。
+- **build の版は、go.mod の `toolchain goX.Y.Z` 行で決める**（`go-template` の形）: `go` 行は下限の minor のまま残し、stdlib の修正は `toolchain` の patch を上げて載せる。`toolchain` 行の無い repo は、別の形（下限だけ＋`go-version: stable`、または patch の版まで上げた下限）で動いている＝go.mod と `build.yml` を読み、その repo の形を保つ。
+- **CI は `go-version-file: go.mod` を唯一の出所にする**。⚠️ go.mod に `toolchain` 行があるときは、job レベルの `env: GOTOOLCHAIN: local` を**置かない**（自前の観測: setup-go は go-version-file を先に解決し、`local` を見ると toolchain 行を飛ばして、素の下限を入れる）。`check.sh` と `build.sh` でも付けない（付けると、toolchain 行ではなく PATH の go で build する）。toolchain 行の無い repo では、`GOTOOLCHAIN=local` で実行中の download を止め、実行を決定的にする。
+- **直接の依存は最小にし、選んで入れる**: subcommand のある末端の CLI は cobra 1 本＋十数行の go.sum、command が 1 つの CLI は依存 0 から始める。重いもの（TUI など）は、機能が求めるときだけ足す。commit の前に `go mod tidy` をかけ、go.mod/go.sum を commit する（標準）。
+- **govulncheck を CI で回す**: ソース（`./...`）に加え、出荷する binary を `-mode binary` でも scan する（到達できる stdlib の脆弱性を、成果物で捕まえる＝`toolchain` の patch を上げる動機）。reflect 経由の経路は source mode では見えず、binary mode は到達しない誤検知を出す。その点を理解して仕分ける。
 
 ## テスト
 - **stdlib の `testing` だけで、testify は使わない**: `t.Fatalf`/`t.Errorf` に got/want を載せて、手で assert する＝テストの依存がゼロなので、module graph が小さく、govulncheck がきれいで、赤の出力がそれだけで分かる（Google も assert の lib を勧めない。community では意見が分かれる＝末尾の「意図的に外す点」）。
@@ -82,10 +86,11 @@ description: Go の CLI/ツール（furrow・cifail・pare の系統）を書く
 - **mock より本物の依存**: git は `os/exec` で本物を使い、`gitOrSkip`（無ければ `t.Skip`）＋固定した committer の identity を付ける。GitHub API は、`httptest.Server` を client の struct の base/http の field に注入する。bubbletea は teatest で、本物を headless で動かし、frame と store の副作用の両方を assert する。exit code は文字列ではなく `*core.Error`（型付きの struct）で見る（`assertExitCode`＝`errors.As`／1.26+ は `errors.AsType`。`errors.Is` で見る sentinel とは別物）。
 
 ## build / release / 配布 ※ 運用の面は github-practices
-- **3 層の配布**: (1) 自己完結した `flake.nix`（`nix run github:owner/repo`）、(2) **GoReleaser** での cross-compile＋Homebrew の **cask**（binary の formula は GoReleaser v2 で非推奨）を、tap に自動で push、(3) ソースからの `install.sh` → `~/.local/bin`。
-- release の build には、必ず **`-trimpath` ＋ `-ldflags "-s -w"` ＋ `CGO_ENABLED=0`** を付ける（再現できる・小さい・static な cross-compile）。matrix は linux/darwin × amd64/arm64、`tar.gz`＋`checksums.txt`。署名の無い cask は、`post.install` の `xattr -dr com.apple.quarantine` で Gatekeeper を通す。
-- **release は tag でだけ起こす**（`on: push: tags: ['v*']`）。notes は **`glyph notes --since-tag=<base>`** でその場で作る（CHANGELOG.md を commit しない・`runner.temp` に書いて `--release-notes` に渡す）。**semver も notes も、subject の sigil で決まる**（gitmoji は読み手向けで、版を決めない。文法の正本は repo 自身の `glyph.toml`、その上に立つ規約は .github の CONTRIBUTING.md、機械の検査は `glyph lint`。対応表をここに写さない）。git-cliff は置き換え済み。
-- **`scripts/check.sh` を、CI と byte 単位で一致する写しにする**（build / vet / race test / lint / vulncheck / smoke）＝「ここで緑 == CI で緑」を、Claude が headless で確かめられる。⚠️ `set -e` の下の drift の検査は、素の `diff` にする（`diff && echo` は、`&&` の左辺が errexit の対象外になり、drift を握りつぶす）。GoReleaser は `~> 2` に固定する（latest は禁止）。
+- **release は、glyph が保つ draft の公開**: `main` への push のたびに、glyph が次の版の draft をその commit に合わせ、続けて `.github` の `actions/go-release` が、archive・`checksums.txt`・Homebrew の cask をその draft に付ける。公開すると tag が付き、`update-tap.yml` が cask を tap に届ける。tag を手で push しない。正本は `.github` の [docs/go-release.md](https://github.com/akira-toriyama/.github/blob/main/docs/go-release.md)＝caller の書き方・repo が持つもの・公開の手順・失敗したときの直し方はそこにあり、ここに写さない。
+- **GoReleaser の設定と版は、`actions/go-release` の中に 1 か所**: build の flag、OS と arch の組、cask の quarantine の解除もそこにある。repo に `.goreleaser.yaml` を置かない。すでに `.goreleaser.yaml` のある repo は、自前の release の形で動いている＝その repo の release の workflow を読んで従う。
+- **semver も notes も、subject の sigil で決まる**（gitmoji は読み手向けで、版を決めない。文法の正本は repo 自身の `glyph.toml`、その上に立つ規約は .github の CONTRIBUTING.md、機械の検査は `glyph lint`。対応表をここに写さない）。notes は glyph が draft に書くので、CHANGELOG.md を commit しない。
+- **入れ方は 3 つ**: Homebrew（tap の cask）、`go install <module>/cmd/<name>@latest`、`nix run github:owner/repo`（自己完結した `flake.nix`）。後の 2 つは source から build する。
+- **`scripts/check.sh` を、CI と byte 単位で一致する写しにする**（build / vet / race test / lint / vulncheck / smoke）＝「ここで緑 == CI で緑」を、Claude が headless で確かめられる。⚠️ `set -e` の下の drift の検査は、素の `diff` にする（`diff && echo` は、`&&` の左辺が errexit の対象外になり、drift を握りつぶす）。
 
 ## style と lint の設定
 - **golangci-lint v2 の既定の組**（errcheck / govet / ineffassign / staticcheck / unused）を基準にし、CLI 向けに調整する。errcheck から `fmt.Fprint*` を外す（stdout/stderr への書き込みは best-effort で、broken pipe には打つ手が無い）。revive の unused-parameter を切る（cobra の `RunE` は `(cmd,args)` の固定の signature）。`_test.go` は errcheck の対象外にする。
@@ -98,9 +103,7 @@ description: Go の CLI/ツール（furrow・cifail・pare の系統）を書く
 ## 自前の流儀が主流の Go から意図的に外す点（知らずに「直さない」）
 - **port は core の側で宣言する**（consumer の側ではない）＝状態を持つ app＋差し替えられる fs/mem の adapter という、hexagonal の選択。lib なら、標準（consumer の側で定義）が正しい。
 - **error は発生源ですぐに分類する**（`%w` で wrap して後に任せるのではない）＝exit code が製品の契約だから。「error から exit code への変換は Execute の境界で」という点は、標準とも整合する。
-- **小さな filter にも cobra を使う**（stdlib の flag ではない）＝fleet の全体で、文法と補完を 1 つの考え方にそろえる。依存 1 つと、そろっていることとの交換。
 - **`t.Parallel()` を使わない**＝cobra の package レベルの flag / `TestMain` での env の固定など、process 全体の状態を共有しているうえ、suite も速い（標準の前提『共有する可変の状態が無い』を満たさない＝見落としではなく、意図）。
-- **go.mod の下限を patch の版まで固定する**（pare）＝binary を出荷するツールの supply chain を、新しく保つため。再利用される library なら、縛りすぎで誤り。
 - **go-cmp を入れない**＝serialization の不変条件には、golden の byte 単位の一致の方が強い契約で、テストの依存をゼロにする方針もある。serialization でない struct の比較が読めなくなったら、そのとき初めて `cmp.Diff` を検討する。
 
 ## 先回りで塞ぐ穴（標準にはあって、自前では薄いもの）
