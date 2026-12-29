@@ -89,7 +89,7 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 | `executable_claude-board-shard-guard` | `scripts/test_claude_board_shard_guard.py` |
 | `executable_claude-vncdo-guard` | `scripts/test_claude_vncdo_guard.py` |
 | `executable_claude-bash-cwd-guard` | `scripts/test_claude_bash_cwd_guard.py` |
-| `executable_claude-epic-guard` | `scripts/test_claude_epic_guard.py` |
+| `executable_claude-epic-guard` | `scripts/test_claude_epic_guard.py`, and the files it names |
 | `executable_claude-pipestatus-guard` | `scripts/test_claude_pipestatus_guard.py` |
 | `executable_claude-pr-state-guard` | `scripts/test_claude_pr_state_guard.py` |
 | `executable_claude-shared-body-guard` | `scripts/test_claude_shared_body_guard.py` |
