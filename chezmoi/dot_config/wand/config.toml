@@ -1,5 +1,11 @@
+#:schema ./config.schema.json
 # wand — user configuration
 # https://github.com/akira-toriyama/wand
+#
+# The `#:schema` line above gives editors (taplo / Even Better TOML) key
+# + value completion and inline validation. wand writes this schema next
+# to your config on launch, and it's generated from wand's own config
+# parser (`wand config --emit-schema`) — so it always matches the binary.
 #
 # This file is the **single source of truth** for wand's settings.
 # wand does NOT ship a GUI. Drop your edited copy at
@@ -9,9 +15,11 @@
 #     https://raw.githubusercontent.com/akira-toriyama/wand/main/config.toml
 #
 # wand only ever READS this file. Out-of-range / unknown values are
-# silently clamped to safe defaults rather than rejected — a typo
-# can never break the daemon. Validate explicitly with
-# `wand --validate`.
+# clamped to safe defaults rather than rejected — a typo in a key or
+# a value can never break the daemon. A file that is not valid TOML, or
+# that has no [failsafe] block, is refused whole: a running wand keeps
+# the config it has, and wand does not start on it. Validate explicitly
+# with `wand config --validate`.
 
 
 # -----------------------------------------------------------------
@@ -23,7 +31,7 @@
 #
 # Value conventions:
 #   * Enum fields whose "disabled" / "no animation" state is one
-#     option use `"off"` consistently (`kind`, `border`, `open`,
+#     option use `"off"` consistently (`kind`, `effect`, `open`,
 #     `close`, `fire`, `cancel`, `armed`).
 #   * String fields whose empty value means "inherit from theme /
 #     default" use `""` (the colour fields under
@@ -33,6 +41,9 @@
 #
 # Sections:
 #   [exclude]                       — global: applies to every trigger
+#   [failsafe]                      — global, REQUIRED: stuck-button
+#                                     release (missing block = wand
+#                                     refuses to start)
 #
 #   [cast]                          — cast trigger (right-button + drag
 #                                     draws a shape; the wand "casts"
@@ -44,6 +55,8 @@
 #   [cast.overlay.trail]            — trail line itself
 #   [cast.overlay.badge]            — origin badge
 #   [cast.overlay.cards]            — assist-card cosmetics + effects
+#   [cast.overlay.no-match]         — banner while the shape can
+#                                     become no rule
 #   [cast.fire.burst]               — fire-moment particle burst
 #   [cast.fire.decal]               — post-fire ink decal
 #   [[cast.cursor.rule]]            — default: one cursor-anchored
@@ -60,6 +73,8 @@
 #   [tome.row]                      — per-row visual cosmetics
 #   [tome.animation]                — panel open / close animations
 #   [tome.decoration]               — static panel decoration
+#   [tome.decoration.border]        — decorative border rim
+#                                     (effect / width / cycle)
 #   [[tome.cursor.item]]            — one menu row (cursor-anchored)
 
 
@@ -82,8 +97,8 @@ apps = []
 # wand grabs low-level mouse via CGEventTap. A bug, a crash, or a
 # swallowed event maps directly to "the user's PC is now unusable".
 # This block defines the safety nets that catch such failures. It
-# is **mandatory**: removing it makes `wand --validate` and server
-# startup both refuse to proceed.
+# is **mandatory**: without it `wand config --validate` fails, and wand
+# neither starts on this file nor reloads it.
 #
 # Deliberate inversion of wand's clamp-to-default rule that covers
 # every other key. A silently-defaulted safety net is worse than a
@@ -93,13 +108,15 @@ apps = []
 # Maximum time (seconds) any mouse button may stay reported as
 # `down` before wand force-releases it. Catches both wand-origin
 # stuck states and external HID layers (Karabiner-Elements,
-# Logitech Options, KVMs) that drop the real up event.
-# Clamped 5..300.
+# Logitech Options, KVMs) that drop the real up event. A cast held
+# this long ends without firing.
+# Clamped 5..300. A change to this block needs a restart.
 mouse-hold-timeout-seconds = 30
 
 # Emergency release key. Observed via NSEvent global monitor —
 # passively, so the underlying app still receives the key (Esc still
-# closes modals, cancels input, etc). The release sequence is
+# closes modals, cancels input, etc). It also ends a cast in
+# progress, without firing. The release sequence is
 # idempotent: releasing an un-held button is a no-op, so the
 # firehose of normal Esc presses is harmless. Only logs when wand
 # actually released something — quiet log = healthy, an entry =
@@ -150,34 +167,22 @@ intensity = "normal"
 # (Decal is intentionally not themed — it always uses the Splatoon
 # multi-team ink palette; that's the identity of the effect.)
 #
-#   "default"  — blue trail / red no-match / no outline
-#   "terminal" — Tokyo-Night green-on-black with amber no-match
-#   "neon"     — cycling neon palette on near-black cards;
-#                hot-pink no-match
-#   "splatoon" — per-stroke random team colour ink, white outline,
-#                black no-match
-#   "rainbow"  — full-spectrum animated trail + cards; white
-#                outline, very dark no-match
-#   "mono"     — white trail / black outline / red no-match only
-#                — failure stays loud, everything else monochrome
-#   "vapor"    — synthwave: pink trail, lime no-match, slate
-#                outline, Dracula-style dark card
-#   "nord"     — Arctic-blue Frost accent on Polar Night;
-#                Aurora red as no-match
-#   "dracula"  — Dracula purple trail / classic red no-match
-#                (same backdrop as "vapor" with a different
-#                accent register)
-#   "gruvbox"  — gruvbox-dark yellow on warm-brown bg, red
-#                no-match
-#   "catppuccin" — Mocha pastel mauve on the canonical base,
-#                  pink no-match
-#   "rosepine" — muted moonlit rose on the canonical base;
-#                brighter "love" hue for no-match
-#   "onedark"  — Atom One Dark blue accent on the editor
-#                backdrop
-#   "chomp"    — arcade yellow on solid black, red no-match
+#   "system"   — the default: OS control-accent trail on the system
+#                frosted blur
+#   "neon"     — per-frame cycling electric neon trail on violet cards
+#   "splatoon" — per-stroke random Turf-War ink, white outline
+#   "random"   — pick a concrete theme each time this file is loaded
 #
-# Unknown names clamp to "default". Validate with `wand --validate`.
+# Every other name is a theme of the sill catalog. They are not listed
+# here, because a copy goes stale silently: the list is the enum in
+# config.schema.json (`wand config --emit-schema` prints it), and an
+# editor completes from it.
+#
+# Themes derive from the shared sill catalog (one source across the
+# facet / perch / wand family): trail <- primary, no-match <- error,
+# text <- foreground, cards / outline / badge <- background. Individual
+# [cast.overlay.*] colour keys still override per field.
+# Unknown names clamp to "system". Validate with `wand config --validate`.
 theme = "dracula"
 
 
@@ -221,9 +226,10 @@ cancel-window-ms = 500
 [cast.overlay]
 
 # Show the trail / badge / cards while a stroke is in progress. The
-# overlay is click-through and clears the instant you release the
-# button. `enabled = false → true` needs a daemon restart (the
-# window is allocated at startup).
+# overlay is click-through. It clears when you release the button;
+# after a rule fires, the trail stays for `final-hold-ms` and the
+# firing card leaves with its `fire` effect. `enabled = false → true`
+# needs a daemon restart (the window is allocated at startup).
 enabled = true
 
 # Use the macOS frosted blur (NSVisualEffectView) under the HUD
@@ -256,12 +262,13 @@ color-cycle-ms = 2000
 #                     moved enough to recognise any direction)
 #   color-no-match  — once the shape matches no rule (e.g. you set
 #                     up "RD" but drew "RL")
-# Accepts a name (blue red green orange purple pink yellow white
-# black, or "accent" for the system accent color), a hex string
-# ("#rgb" / "#rrggbb" / "#rrggbbaa"), or a reserved dynamic token:
+# Accepts a name (blue red green orange purple pink yellow teal
+# indigo brown gray white black cyan magenta, or "accent" for the
+# system accent color), a hex string ("#rgb" / "#rrggbb" /
+# "#rrggbbaa"), or a reserved dynamic token:
 #
-#   "rainbow"   — smooth hue cycle (~3s period)
-#   "neon"      — electric palette interpolated on a ~2s cycle
+#   "rainbow"   — smooth hue cycle (period: `color-cycle-ms`)
+#   "neon"      — electric palette, interpolated in the same period
 #   "splatoon"  — pick a random hue from the Splatoon ink palette
 #                 at the start of each stroke
 #
@@ -274,7 +281,8 @@ color-cycle-ms = 2000
 
 # Outline / underlay colour drawn behind or around the trail so the
 # main `color` reads against backgrounds that would otherwise
-# swallow it. Empty (`""`) = no outline. Same grammar as `color`.
+# swallow it. Empty (`""`) = inherit from `[cast].theme`; "system" has
+# no outline. Same grammar as `color`.
 # Style-specific rendering:
 #   normal/dashed/dotted — wider underlay stroke beneath the trail
 #   pixel / rainbow-road — 1pt outline-colour frame inset into each
@@ -285,8 +293,9 @@ color-outline = ""
 
 # Trail width. Clamped 1..40. Meaning depends on `style`:
 #   normal / dashed / dotted — stroke width in points
-#   pixel                    — thickness in fixed-size cells
+#   pixel / rainbow-road     — thickness in fixed-size cells
 #   ascii                    — thickness in fixed-size glyphs
+#   arrow                    — scale of the chevrons + their spacing
 #   paws                     — scale multiplier on paw print size +
 #                              spacing
 width = 3
@@ -315,11 +324,11 @@ width = 3
 #                    alternating left/right of the centreline
 style = "normal"
 
-# How long (ms) the trail lingers after a gesture fires. The
-# in-progress segment is first snapped onto its axis so the whole
-# path reads as a clean orthogonal polyline, held at full alpha,
-# then faded out across the window. Set to 0 for an instant clear
-# (matches the no-match behaviour). Clamped 0..2000.
+# How long (ms) the trail lingers after a gesture fires: at full alpha
+# for the first two thirds, then fading out. With `straighten-on-turn`
+# the last segment is first snapped onto its axis. Set to 0 for an
+# instant clear, which is what a stroke that fires nothing always
+# does. Clamped 0..2000.
 final-hold-ms = 400
 
 # How committed past segments render once you turn (e.g. `D → L` in
@@ -354,15 +363,15 @@ anim-enabled = true
 # stroke cue, all defaulting to `"off"`:
 #
 #   "off"          — instant disappear (default)
-#   "drop"         — falls down off-screen
-#   "rise"         — floats up off-screen
-#   "slide-left"   — slides out to the left
-#   "slide-right"  — slides out to the right
-#   "explode"      — scales up briefly then fades
+#   "drop"         — falls down while it fades
+#   "rise"         — floats up while it fades
+#   "slide-left"   — slides to the left while it fades
+#   "slide-right"  — slides to the right while it fades
+#   "explode"      — scales up while it fades
 #   "vibrate"      — shakes in place, then fades
 #   "fade"         — pure opacity fade
-#   "fireworks"    — bursts upward from the card with a particle pop
-#   "confetti"     — rains particles down past the card
+#   "fireworks"    — throws particles to the right, which then fall
+#   "confetti"     — throws particles to the left, which float up
 #   "random"       — pick a random one each time a card disappears
 #
 # Particle effects (`fireworks` / `confetti`) read most naturally on
@@ -392,14 +401,13 @@ anim-enabled = true
 # Pet sizes scale with `font-size` below so a larger card gets
 # proportionally larger pets.
 [cast.overlay.cards]
-fire = "off"          # the firing card, on button-up
-cancel = "off"        # cards that became unreachable mid-gesture
-armed = "off"         # live cue on the firing card mid-stroke
-line-pets = ["chomp", "ghost"]        # pets walking around the firing card
+fire = "off"                   # the firing card, on button-up
+cancel = "off"                 # cards that became unreachable mid-gesture
+armed = "off"                  # live cue on the firing card mid-stroke
+line-pets = ["chomp", "ghost"] # pets walking around the firing card
 
-# Card-text base font size in points. The arrow column rides at
-# `font-size + 1` so directional glyphs stay a hair taller than
-# rule names. The card padding is fixed in pt, so a bigger font
+# Card-text base font size in points. The next arrow is 3 pt larger and
+# bold, the arrows after it are 1 pt larger. The card padding is fixed in pt, so a bigger font
 # expands the card naturally rather than just changing typography.
 # Clamped 8..32.
 font-size = 13
@@ -414,9 +422,9 @@ font-size = 13
 # column collapses so the row stays flush against the rule icon.
 fires-app-icon = true
 
-# Card colours (border / body / text / firing-card body & text)
-# live on `[cast].theme` exclusively — pick a theme to change
-# them.
+# Card colours (border / body / text) come from `[cast].theme`
+# alone. The firing card is filled in the match colour. Text that
+# would be hard to read on its card turns black or white.
 
 
 # Banner shown at the cursor when the in-progress gesture falls off
@@ -444,7 +452,7 @@ kind = "off"
 [cast.fire.burst]
 
 #   "off"    — no burst (default)
-#   "burst"  — omnidirectional particle explosion (~0.7s)
+#   "burst"  — omnidirectional particle explosion (~0.8s)
 kind = "off"
 
 # Burst particle colour:
@@ -462,16 +470,14 @@ color = ""
 [cast.fire.decal]
 
 #   "off"           — no decal (default)
-#   "ink-splatter"  — Splatoon-style splat: 2-3 independent splat
-#                     units at random offsets. Each unit is a
-#                     classic SVG ink-splat silhouette with a
-#                     darker ink-ring underlayer + 3-6 detached
-#                     droplet specks. Each unit picks its own team
+#   "ink-splatter"  — Splatoon-style splat: 2-3 blots at random
+#                     offsets, each with a darker rim and a few
+#                     detached droplets, and each in its own team
 #                     colour from a built-in Splatoon ink palette.
 kind = "off"
 
-# How long (ms) the decal stays visible before fading out.
-# Clamped 0..10000. 0 collapses to "off" regardless of `kind` above.
+# How long (ms) the decal is there: it holds for two thirds of the
+# time, then fades out. Clamped 0..10000. 0 collapses to "off" regardless of `kind` above.
 duration-ms = 3000
 
 # Decal footprint in points (width = height). Clamped 10..500.
@@ -484,30 +490,29 @@ size = 60
 # Off by default. Set `enabled = true` to install the tome tap
 # alongside the cast tap; both coexist on the same daemon.
 #
-# The tome renders as a non-activating panel (PopClip parity) —
-# it does NOT take keyboard focus, so the user keeps typing in the
-# underlying app while picking a row with the mouse. Submenus
-# (`group = ["..."]`) open on hover as adjacent child panels. Click
-# outside or press Esc to dismiss. Each `[[tome.cursor.item]]` is
-# one row with the same action-type vocabulary as
-# `[[cast.cursor.rule]]`.
+# The tome renders as a non-activating panel that keeps the source
+# app focused: it does NOT take keyboard focus, so the user keeps
+# typing in the underlying app while picking a row with the mouse.
+# Submenus (`group = ["..."]`) open on hover as adjacent child
+# panels. Click outside or press Esc to dismiss. Each
+# `[[tome.cursor.item]]` is one row with the same action-type
+# vocabulary as `[[cast.cursor.rule]]`.
 #
-# The cursor-anchored target is captured at button-down, exactly
-# like the cast path, so the chosen item dispatches against the
-# window you middle-clicked on — not whatever happens to have focus
-# by the time you choose.
+# Items dispatch against the window you middle-clicked on — the
+# same cursor-anchored target as cast (see "IMPORTANT —
+# cursor-anchored matching" above the rule tables below).
 #
-# Two changes that need a daemon restart (the tap is baked into the
-# event mask at install): `enabled = false ↔ true` and `button`.
-# Surfaced in `wand --status` as `pending-restart`.
+# Three changes need a daemon restart (the tap is installed with its
+# trigger at startup): `enabled = false ↔ true`, `button` and `modifiers`.
+# Surfaced in `wand daemon --show` as `pending-restart`.
 [tome]
-enabled = true                 # opt-in (host verify)
-button = "middle"              # "middle" | "side1" | "side2" | "right"
-modifiers = []                 # e.g. ["ctrl"] to require ctrl + middle
+enabled = true    # opt-in
+button = "middle" # "middle" | "side1" | "side2" | "right"
+modifiers = []    # e.g. ["ctrl"] to require ctrl + middle
 
 # Visual orientation of the panel:
 #   "list"            — vertical rows (default; full feature set)
-#   "toolbar"         — horizontal icon-only buttons (PopClip vibe)
+#   "toolbar"         — horizontal icon-only buttons (toolbar-style)
 #   "labeled-toolbar" — horizontal icon + label "pill" buttons
 # Toolbar variants ignore `header` / `subtitle` / `separator-before`
 # / `[tome.row].shortcut-badge`; only `.list` shows every feature.
@@ -515,48 +520,22 @@ layout = "list"
 
 # Coordinated colour palette for the tome panel — sets the hover
 # accent, idle row text, AND the panel backdrop. Themes other than
-# "default" REPLACE the system frosted blur with a solid colour.
+# "system" REPLACE the system frosted blur with a solid colour.
 # The panel rim is **not** a theme axis — pick
-# `[tome.decoration].border` for an outline. Independent of
+# `[tome.decoration.border].effect` for an outline. Independent of
 # `[cast].theme` — pair them freely or run different looks per
 # trigger family.
 #
-#   "default"  — frosted-glass system blur, controlAccent hover,
-#                .labelColor rows
-#   "terminal" — Tokyo-Night green-on-black; green hover with
-#                black text. Solid black backdrop
-#   "neon"     — electric cyan hover on white rows; deep blue-black
-#                backdrop
-#   "splatoon" — Turf-War ink rotation: each row rolls its own
-#                random colour from the Splatoon palette (10
-#                saturated hues) at panel-open and holds it for
-#                the panel's lifetime, so neighbouring rows light
-#                up in different inks but the same row stays the
-#                same colour while the menu is open. Dismissing
-#                and re-opening rerolls every row. Text colour
-#                adapts to each ink's luminance so labels stay
-#                legible on bright (yellow / lime) and dark
-#                (sapphire / purple) inks alike
-#   "mono"     — stark white-on-black; inverted on hover
-#   "vapor"    — synthwave pink hover on Dracula charcoal,
-#                off-white rows
-#   "chomp"    — yellow accent on black with yellow rows
-#   "rainbow"  — vivid rainbow palette: white rows on deep violet-
-#                black, hot-rose hover. Pair with
-#                `[tome.decoration].border = "rainbow"` for the
-#                animated spectrum outline
-#   "aurora"   — polar-lights variant: deep navy backdrop, pastel-
-#                mint hover, off-white rows. Calmer counterpart to
-#                "rainbow"
-#   "nord"     — Arctic-blue Frost hover on Polar Night backdrop
-#   "dracula"  — purple hover on the canonical Dracula bg, off-
-#                white rows
-#   "gruvbox"  — gruvbox-dark yellow hover on warm-brown bg
-#   "catppuccin" — Mocha pastel mauve hover on the canonical base
-#   "rosepine" — muted moonlit rose hover on the canonical base
-#   "onedark"  — Atom One Dark blue hover on the editor backdrop
+#   "system"   — the default: frosted-glass system blur, OS
+#                control-accent hover, .labelColor rows
+#   "neon"     — electric cyan hover on white rows, blue-black backdrop
+#   "splatoon" — Turf-War ink rotation: each row rolls its own random
+#                ink at panel-open and holds it for the panel's life
+#   "random"   — pick a concrete theme each time this file is loaded
 #
-# Unknown names clamp to "default". Validate with `wand --validate`.
+# Every other name is a theme of the sill catalog, as for `[cast].theme`
+# (hover <- primary, rows <- foreground, panel <- background). Unknown
+# names clamp to "system".
 theme = "dracula"
 
 
@@ -597,8 +576,7 @@ icon-chip = true
 
 # Open animation. Plays when a tome panel pops up (root panel on
 # middle-click; child panels when a folder / dynamic row is hovered
-# open). Default "off" keeps the historical instant pop. Unknown
-# values log + clamp to "off".
+# open). Unknown values log + clamp to "off".
 #
 #   "off"   — no animation (default)
 #   "fade"  — alpha 0 → 1 ease-out (~140 ms)
@@ -611,26 +589,9 @@ close = "off"
 
 
 # Static panel decoration — paints once and stays still. Distinct
-# from `[tome.animation]` (which moves in time).
+# from `[tome.animation]` (which moves in time). The border rim is its
+# own concern under `[tome.decoration.border]` below.
 [tome.decoration]
-
-# Decorative panel border. Sits on the colour-decoration axis.
-# Inherited by child panels for visual consistency. Independent of
-# `[tome].theme` — mix freely (`theme = "rainbow"` +
-# `border = "neon"` is fair game).
-#
-#   "off"      — no border (default)
-#   "rainbow"  — animated hue-rotating outline cycling around the
-#                panel's rounded rect (period configurable via
-#                `color-cycle-ms` below)
-#   "terminal" — static green rim (#22c55e)
-#   "neon"     — static electric cyan rim (#22d3ee)
-#   "splatoon" — static lime rim (#bfff00)
-#   "mono"     — static white rim
-#   "vapor"    — static synthwave pink rim (#ff79c6)
-#   "chomp"  — static arcade yellow rim (#ffea00)
-# (moved to [tome.decoration.border].effect below — family block shape)
-
 
 # macOS window drop shadow under the panel. Default `false`: macOS
 # draws a thin dark halo just outside any panel with `hasShadow =
@@ -649,15 +610,45 @@ shadow = false
 #
 # Pet sizes scale with `[tome.row].font-size` so a larger panel gets
 # proportionally larger pets — the ghost stays readable at any
-# font-size. `outer-margin` is auto-managed to match.
+# font-size.
 line-pets = ["chomp", "ghost"]
 
 
-# Decorative panel border rim — one block, one concern (family shape).
+# Decorative panel border rim. Inherited by child panels for visual
+# consistency. Independent of `[tome].theme` — mix freely
+# (`theme = "rainbow"` + `effect = "neon"` is fair game).
 [tome.decoration.border]
-effect = "chomp"        # off | rainbow | terminal | neon | splatoon | mono | vapor | chomp
-color-cycle-ms = 4000   # animated kinds only (rainbow); 500..10000
-width = 2               # points, 1..10
+
+# Border effect / colour. `"off"` = no border (default).
+#
+#   "rainbow"  — animated hue-rotating outline cycling around the
+#                panel's rounded rect (period via `color-cycle-ms`)
+#   "terminal" — static green rim (#22c55e)
+#   "neon"     — static electric cyan rim (#22d3ee)
+#   "splatoon" — static lime rim (#bfff00)
+#   "mono"     — static white rim
+#   "vapor"    — static synthwave pink rim (#ff79c6)
+#   "chomp"    — static arcade yellow rim (#ffea00)
+effect = "chomp"
+
+# Cycle period (ms) for any animated `effect` kind — currently only
+# `"rainbow"`. Smaller = faster strobe; larger = slower drift.
+# Static kinds ignore this value. Clamped 500..10000.
+#
+#   500   — strobing (very fast hue churn)
+#   1000  — flicker
+#   4000  — default; smooth visible cycle over a typical panel session
+#   8000  — slow drift, almost-solid feel
+color-cycle-ms = 4000
+
+# Border stroke width in points. Clamped 1..10. Ignored when
+# `effect = "off"`.
+#
+#   1     — hairline (thin rim, very subtle)
+#   2     — default; reads as a clean panel edge
+#   4     — bold ribbon
+#   8+    — chunky / pixel-art feel; pairs well with chomp / mono
+width = 2
 
 
 # -----------------------------------------------------------------
@@ -708,7 +699,7 @@ width = 2               # points, 1..10
 # isn't enough. Evaluated via `/bin/sh -c` with a 100 ms budget;
 # exit 0 = keep the row. Receives the same `WAND_TARGET_*` env vars
 # the action shell does, plus inherited env. Use sparingly — every
-# shell-gated row adds 5-20 ms of menu-open latency.
+# shell-gated row starts a process before the menu opens.
 #
 #   filter-shell = "test $(date +%H) -ge 17"   # only after 5pm
 #   filter-shell = "scripts/is_github_pr.sh"   # external predicate
@@ -733,8 +724,8 @@ width = 2               # points, 1..10
 # warning at startup — it's powerful but the trade-off (any
 # frontmost app receives the action) is on you.
 #
-# Action shapes (decomposed across dotted-style keys — the minimal
-# TOML parser doesn't support inline tables):
+# Action shapes (one key for the type and one for its value; there is
+# no `action = { … }` form):
 #
 #   action-type = "key"    + action-keys = "cmd+w"
 #   action-type = "ax"     + action-verb = "close" | "minimize" |
@@ -748,11 +739,13 @@ width = 2               # points, 1..10
 #   WAND_TARGET_BUNDLE_ID, WAND_TARGET_PID,
 #   WAND_TARGET_TITLE,     WAND_TARGET_FRAME (x,y,w,h)
 # Tome items additionally receive:
-#   SELECTION              the text selected in the focused element
-#                          at button-down (empty if none / AX not
-#                          granted). Use for translate / search /
-#                          send-to-app workflows. Untrusted — same
-#                          quoting caveat as WAND_TARGET_TITLE.
+#   WAND_SELECTION         the text selected in the focused element
+#                          at button-down. Use for translate /
+#                          search / send-to-app workflows. Untrusted
+#                          — same quoting caveat as WAND_TARGET_TITLE.
+# Every wand env var is WAND_-prefixed; a context that doesn't
+# exist is left unset (never empty), so commands can branch on
+# presence: [ -n "${WAND_SELECTION:-}" ] && …
 #
 # `icon` (`[[cast.cursor.rule]]` / `[[cast.focused.rule]]` /
 # `[[tome.cursor.item]]`) — optional icon
@@ -760,18 +753,17 @@ width = 2               # points, 1..10
 # Recognised syntax:
 #
 #   icon = "🌐"                  — emoji / 1-2 character text glyph
-#   icon = "SF:globe"            — SF Symbol (macOS 11+; catalog:
-#                                  open Symbols.app)
+#   icon = "SF:globe"            — SF Symbol (catalog: Apple's
+#                                  SF Symbols app)
 #   icon = "app:com.apple.Safari"— installed app icon (any app
 #                                  LaunchServices knows about)
 #   icon = "favicon:github.com"  — website favicon (Google s2 CDN).
 #                                  Cached on disk for 24 h under
 #                                  ~/.cache/wand/favicons/<host>.png.
 #                                  First sight of a host shows the
-#                                  SF:globe placeholder while the
-#                                  fetch lands (~500 ms); subsequent
-#                                  panel opens hit the cache and
-#                                  render instantly. Privacy note:
+#                                  SF:globe placeholder until the
+#                                  fetch lands; later panel opens
+#                                  read the cache. Privacy note:
 #                                  the request goes to Google's
 #                                  s2 endpoint, so the host you
 #                                  reference is visible to Google.
@@ -780,9 +772,8 @@ width = 2               # points, 1..10
 #                                  jsDelivr's npm CDN on first
 #                                  sight, cached under
 #                                  ~/.cache/wand/icon-sets/lucide/.
-#                                  Auto-tints with the row's label
-#                                  colour (template image), so it
-#                                  adapts to light/dark mode.
+#                                  Drawn in the colour that a
+#                                  plain SF Symbol has there.
 #   icon = "phosphor:<name>"     — Phosphor Icons (regular weight,
 #                                  e.g. `phosphor:rocket`). Same
 #                                  CDN-cache flow as `lucide:`.
@@ -792,7 +783,8 @@ width = 2               # points, 1..10
 #   icon = "icons/foo.png"       — relative to ~/.config/wand/
 #   icon = "/abs/path.png"       — absolute path
 #
-# Unrecognised values fall back to no icon (logged to /tmp/wand.log).
+# When an app, a symbol or a file does not exist, there is no icon, and
+# /tmp/wand.log says why.
 
 
 # -----------------------------------------------------------------
@@ -851,8 +843,7 @@ action-verb = "minimize"
 
 
 # -----------------------------------------------------------------
-# Tome items — sample blocks below. Uncomment after
-# `[tome].enabled = true`.
+# Tome items — wand's sample rows, all in use here.
 # -----------------------------------------------------------------
 
 # Basic row:
@@ -876,7 +867,6 @@ action-keys = "cmd+r"
 # explain what an opaque `shell` action does, or to disambiguate two
 # identically-named items. Empty subtitle keeps the single-line row
 # height. Only renders in list layout (toolbar variants ignore it).
-# `{line}` substitution works on dynamic-item templates too.
 [[tome.cursor.item]]
 name = "Translate"
 subtitle = "選択テキストを日本語へ"
@@ -895,6 +885,12 @@ action-cmd  = "open -na 'Google Chrome'"
 # Tint — palette-colour an SF Symbol icon. Same colour grammar as
 # the trail's `color`: named ("systemRed" / "red" / "orange" / …,
 # "accent" for the system accent), or hex.
+#
+# `ax` verbs act on the target WINDOW (close / minimize / zoom /
+# raise) — there is no file or Finder verb, so "Move to Trash" is a
+# `shell` action. This osascript trashes Finder's current selection
+# (wand has no file handle to pass, so it targets whatever Finder
+# has selected; it is a no-op when Finder has no selection).
 [[tome.cursor.item]]
 name = "Move to Trash"
 icon = "SF:trash"
@@ -902,8 +898,8 @@ tint = "systemRed"
 action-type = "shell"
 action-cmd = "osascript -e 'tell application \"Finder\" to delete (selection as alias list)'"
 
-# Multi-colour palette — `tint-colors = [...]` applies SF Symbol's
-# hierarchical / multicolor palette. Wins over a single `tint`.
+# Multi-colour palette — `tint-colors = [...]` gives each layer of the
+# SF Symbol its own colour. Wins over a single `tint`.
 [[tome.cursor.item]]
 name = "Battery Low"
 icon = "SF:battery.25.fill"
@@ -911,8 +907,8 @@ tint-colors = ["red", "orange"]
 action-type = "shell"
 action-cmd  = "open 'x-apple.systempreferences:com.apple.preference.battery'"
 
-# Icon animation (macOS 14+) — `icon-anim` fires an SF Symbol effect
-# on the icon when the row is hovered. Supported: "bounce" / "pulse".
+# Icon animation — `icon-anim` plays once on an SF Symbol icon when the
+# pointer comes onto the row. Supported: "bounce" / "pulse".
 [[tome.cursor.item]]
 name = "Notifications"
 icon = "SF:bell.fill"
@@ -929,7 +925,7 @@ group = ["Sort"]
 action-type = "shell"
 action-cmd = "echo name"
 
-# Inline section header — `header = "..."` draws a small-caps band
+# Inline section header — `header = "..."` draws a title in capitals
 # above any item whose `header` value differs from the previous
 # one's. Items with empty `header` inherit the current section.
 [[tome.cursor.item]]
@@ -939,10 +935,11 @@ icon = "SF:doc.on.doc"
 action-type = "key"
 action-keys = "cmd+c"
 
-# Dynamic items — the parent is a submenu populated at every menu
-# open by running `dynamic` (shell) and emitting one child per
-# stdout line. `{line}` in any `template-*` field is substituted
-# with the line content. Killed after 500ms if the shell hangs.
+# Dynamic items — the parent is a submenu. Each time the pointer opens
+# it, `dynamic` (shell) runs and gives one child per stdout line.
+# `{line}` in `template-name`, `template-icon` and the template's
+# action is substituted with the line content. Killed after 500ms if
+# the shell hangs.
 #
 # SECURITY: `{line}` carries untrusted text. When the line ends up
 # in a shell command, quote it: 'git switch "{line}"', not
@@ -956,8 +953,8 @@ template-icon = "SF:arrow.triangle.branch"
 template-action-type = "shell"
 template-action-cmd  = 'cd ~/repo && git switch "{line}"'
 
-# Checkmark / radio state — `state` decorates a row with macOS's
-# native ✓ / dash indicator. Static values: "on" / "off" / "mixed".
+# Checkmark / radio state — `state` puts a ✓ or a – in front of the
+# row's name. Static values: "on" / "off" / "mixed".
 # Dynamic: "shell:<cmd>" → evaluated at menu-open, exit 0 → ✓.
 # 100ms timeout (state should be a cheap check).
 [[tome.cursor.item]]
