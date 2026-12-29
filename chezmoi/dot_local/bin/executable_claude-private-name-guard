@@ -81,7 +81,9 @@
 #   - a repo of another owner.
 #   - for `gh`, a repo or a file that only the shell knows (`-R "$1"`, "$TMPDIR/x"), a
 #     file that a program in the call names inside its own text, a body in a variable
-#     that a command fills, and `{ …; } | gh`. The parser misses 14 of the 2,580
+#     that a command fills, and `{ …; } | gh`. A body file that a program in the call
+#     makes from other files (`sed … a.md >b.md`, `jq --rawfile`) is read as it was
+#     before the call, and those other files are not. The parser misses 14 of the 2,580
 #     calls in those transcripts that write the text of a pull request, an issue or a
 #     release. After a `cd` to a directory that only the shell knows, the repo of the
 #     session's directory counts.
@@ -408,7 +410,7 @@ function scan(text, place,    k) {
   for (k = 1; k <= n; k++) if (text ~ (before word[k] after)) print name[k] "\t" place
 }
 BEGIN {
-  before = "(^|[^a-z0-9_-])"
+  before = "(^|[^a-z0-9_-]|\\\\[nrt])"
   after = "($|[^a-z0-9_-])"
   n = split(names, name, " ")
   for (k = 1; k <= n; k++) {
@@ -547,7 +549,7 @@ while IFS=$'\037' read -r kind dir remote does refs; do
   found=$(printf '%s\n' "$found" | grep . | awk '!seen[$0]++')
   for name in $(printf '%s\n' "$found" | cut -f 1 | sort -u); do
     if [ -n "$published" ] && git -C "$top" grep -qiIE \
-      -e "(^|[^A-Za-z0-9_-])${name//./[.]}(\$|[^A-Za-z0-9_-])" "$published" -- 2>/dev/null; then
+      -e "(^|[^A-Za-z0-9_-]|\\\\[nrt])${name//./[.]}(\$|[^A-Za-z0-9_-])" "$published" -- 2>/dev/null; then
       continue
     fi
     places=$(printf '%s\n' "$found" | awk -F '\t' -v name="$name" '

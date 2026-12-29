@@ -345,6 +345,8 @@ class PrivateNameGuardTest(unittest.TestCase):
             f"gh pr edit 5 --body \"$(cat <<'EOF'\n{NAME}\nEOF\n)\"": 2,
             f"cat >b.md <<'E'\n{NAME}\nE\ngh pr create -t x --body-file b.md": 2,
             f"python3 - <<'E' | gh pr edit 5 --body-file -\nprint('{NAME}')\nE": 2,
+            # The escape of a line break is no letter in front of the name.
+            f"gh pr edit 5 --body $'one\\n{NAME}'": 1,
         }
         for command, p in self.call_each(*((c, self.repo) for c in lines)):
             with self.subTest(command):
