@@ -166,6 +166,24 @@ jobs:
       - name: Install Nix (Determinate)
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # main
 
+      # test_claude_epic_guard_flags.py compares the guard's flags with the real furrow, and
+      # fails without it. The version is the one that task-lane.yml pins: a new furrow
+      # reaches this repository as a pull request that moves that pin, and a flag that the
+      # guard does not know fails that pull request.
+      - name: Install the furrow that task-lane.yml pins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          workflow=akira-toriyama/furrow/.github/workflows/sync-task-lane.yml
+          tag=$(sed -n "s|^ *uses: $workflow@||p" .github/workflows/task-lane.yml)
+          [ -n "$tag" ] || { echo "::error::task-lane.yml pins no furrow"; exit 1; }
+          cd "$RUNNER_TEMP"
+          gh release download "$tag" -R akira-toriyama/furrow -p 'furrow_*_linux_amd64.tar.gz'
+          gh attestation verify furrow_*_linux_amd64.tar.gz -R akira-toriyama/furrow
+          mkdir furrow
+          tar -xzf furrow_*_linux_amd64.tar.gz -C furrow furrow
+          echo "$PWD/furrow" >> "$GITHUB_PATH"
+
       - name: Run python unit tests
         run: nix develop .#lint --command python3 scripts/run_tests.py
 
