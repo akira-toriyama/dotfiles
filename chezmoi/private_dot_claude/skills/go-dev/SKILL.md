@@ -108,6 +108,6 @@ description: Go の CLI/ツール（furrow・cifail・pare の系統）を新し
 - **go-cmp を入れない**＝serialization の不変条件には、golden の byte 単位の一致の方が強い契約で、テストの依存をゼロにする方針もある。serialization でない struct の比較が読めなくなったら、そのとき初めて `cmp.Diff` を検討する。
 
 ## 先回りで塞ぐ穴（標準にはあって、自前では薄いもの）
-- **`context.Context` の伝播＋`signal.NotifyContext`**: 長く止まる処理（cifail の `wait` は分単位）や git/gh の `os/exec` には、ctx を第一引数で通す。`Execute` で `signal.NotifyContext(ctx, SIGINT, SIGTERM)` から root の ctx を導き、ctx が取り消されたらすぐに `stop()` を呼び（呼ぶまで、2 度目の Ctrl-C は効かない）、`exec.CommandContext` を使う＝1 度目の Ctrl-C で穏やかに取り消し、2 度目で強制終了（見本は cifail と glyph の `internal/cli/root.go`）。**新しい blocking / subprocess の経路では、先回りして採る**（純粋な filter＝pare には要らない）。
+- **`context.Context` の伝播＋`signal.NotifyContext`**: 長く止まる処理（cifail の `wait` は分単位）や git/gh の `os/exec` には、ctx を第一引数で通す。`Execute` で `signal.NotifyContext(ctx, SIGINT, SIGTERM)` から root の ctx を導き、`exec.CommandContext` を使う＝1 度目の Ctrl-C で穏やかに取り消し、2 度目で強制終了（見本は cifail と glyph の `internal/cli/root.go`）。ctx が取り消されたら、すぐに `stop()` を呼ぶ（呼ぶまで、2 度目の Ctrl-C は効かない）。**新しい blocking / subprocess の経路では、先回りして採る**（純粋な filter＝pare には要らない）。
 - 検討するもの: Go 1.24 の `tool` directive で、lint・vulncheck の版を再現できるようにする（依存を最小にする方針と比べて決める）。
 - 既定では入れないもの: 並行化（入れないことが、Rule of Silence と決定的な出力に合う）。待ち時間が支配的だと測ったときだけ入れる。**入れるときは、stdlib の `wg.Go(func(){…})` が先**（`sync.WaitGroup.Go`。1.25 で追加された＝Go の repo はすべて下限が 1.25 以上なので使える。`Add(1)`/`defer Done()` の書き忘れが無くなり、依存も増えない）。`errgroup` は、**ctx と連動した早期の取り消しか、`SetLimit` による同時数の制限が実際に要るときだけ**（上限の無い goroutine は禁止）。
