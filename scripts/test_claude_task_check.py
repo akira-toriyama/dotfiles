@@ -11,11 +11,12 @@ What is pinned:
      the newest first when there is no room for all, a command that prints what was
      left out, and only the lines that start with `バグ:`
   5. the tasks that can start: only those with no open dep left
-  6. what cannot be read is `unreadable` with exit 1, never `none`, and the rest
+  6. the epic: the verdict and the next step are those of `projects epic-state`
+  7. what cannot be read is `unreadable` with exit 1, never `none`, and the rest
      is still printed. A missing login of gh, no network and the Bash sandbox are
      told apart
 
-furrow, prq, gh and ps are stubs first on PATH. git is the real one, on
+furrow, projects, prq, gh and ps are stubs first on PATH. git is the real one, on
 repositories that the tests make. The answers of prq and gh are shortened from
 what they printed on 2026-12-24, and their errors are from 2026-12-27.
 """
@@ -78,9 +79,9 @@ class Fixture(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         cls.bindir = Path(tmp.name)
-        for name in ("prq", "gh", "ps", "furrow"):
+        for name in ("prq", "gh", "ps", "furrow", "projects"):
             path = cls.bindir / name
-            file = "furrow-$1" if name == "furrow" else name
+            file = f"{name}-$1" if name in ("furrow", "projects") else name
             path.write_text(STUB.format(name=name, file=file), encoding="utf-8")
             path.chmod(0o755)
 
@@ -92,6 +93,7 @@ class Fixture(unittest.TestCase):
         self.fails(3, ERROR)
         self.write("ps", "1 /sbin/launchd\n")
         self.write("furrow-ls", "[]")
+        self.epic_state("work", "go on: 1 task(s) can be worked on")
         self.task()
         self.repo = self.root / "dotfiles"
         self.git("init", "-q", "-b", "main", str(self.repo), cwd=self.root)
@@ -117,6 +119,10 @@ class Fixture(unittest.TestCase):
             **change,
         }
         self.write("furrow-show", json.dumps(value))
+
+    def epic_state(self, state: str | None, step: str) -> None:
+        row = {"id": "e-aaaa", "state": state, "next": step}
+        self.write("projects-epic-state", json.dumps([row]))
 
     def prq(self, **change: Any) -> None:
         value = {"state": "CLEAN", "head": HEAD, "blockers": [], **change}
@@ -203,6 +209,7 @@ branch    none
 body      {self.root}/projects/.furrow/bodies/t-ab12.md
 bug       none
 next      none
+epic      e-aaaa  work  go on: 1 task(s) can be worked on
 """,
         )
         self.assertEqual(self.calls("prq"), [])
@@ -566,6 +573,28 @@ class Next(Fixture):
         )
 
 
+class Epic(Fixture):
+    def test_the_verdict_and_the_next_step(self) -> None:
+        cases = [
+            ("close", "close", "check the goal"),
+            ("wait", "wait", "do not ask to close it"),
+            (None, "-", "nothing: a standing epic is never closed"),
+        ]
+        for state, shown, step in cases:
+            with self.subTest(state=state):
+                self.epic_state(state, step)
+                rows = self.rows(self.run_tool())
+                self.assertEqual(rows["epic"], [f"e-aaaa  {shown}  {step}"])
+        self.assertEqual(
+            self.calls("projects"), ["epic-state e-aaaa --json"] * len(cases)
+        )
+
+    def test_a_task_without_an_epic(self) -> None:
+        self.task(epic=None)
+        self.assertEqual(self.rows(self.run_tool())["epic"], ["none"])
+        self.assertEqual(self.calls("projects"), [])
+
+
 class Unreadable(Fixture):
     def test_prq_fails_and_the_rest_is_printed(self) -> None:
         self.task(OPENED + "## 結果\ntext\n")
@@ -666,6 +695,22 @@ class Unreadable(Fixture):
     def test_the_dependents_cannot_be_read(self) -> None:
         (self.root / "furrow-ls").unlink()
         self.assertEqual(self.rows(self.run_tool(), 1)["next"], ["unreadable"])
+
+    def test_the_epic_cannot_be_read(self) -> None:
+        (self.root / "projects-epic-state").unlink()
+        for text, why in (
+            ("", "projects failed: no route to the host"),
+            ("no JSON", "projects epic-state printed no JSON (Expecting value:"),
+            ("[]", "not enough values to unpack"),
+        ):
+            with self.subTest(why=why):
+                if text:
+                    self.write("projects-epic-state", text)
+                p = self.run_tool()
+                rows = self.rows(p, 1)
+                self.assertEqual(rows["epic"], ["e-aaaa  unreadable"])
+                self.assertEqual(rows["next"], ["none"])
+                self.assertIn(f"claude-task-check: e-aaaa: {why}", p.stderr)
 
     def test_a_task_that_furrow_does_not_know(self) -> None:
         (self.root / "furrow-show").unlink()
