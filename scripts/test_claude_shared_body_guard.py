@@ -11,8 +11,9 @@ The boundary these tests fix:
            in quotes, a comment or a heredoc, another command's flag, another
            tool, broken stdin, the marker
 
-The denied commands are shortened from calls in the transcripts of 2026-11-30 to
-2026-12-23.
+Most of the denied commands are shortened from calls in the transcripts of
+2026-11-30 to 2026-12-23. Those with `furrow edit --replace` are not: the flag is
+newer.
 """
 
 from __future__ import annotations
