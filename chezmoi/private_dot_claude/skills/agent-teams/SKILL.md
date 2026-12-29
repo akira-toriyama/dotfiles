@@ -230,6 +230,18 @@ scratchpad に向けている。`/tmp` と `/tmp/claude-501` の直下は全部�
 ファイルは flag で渡す: `gh pr create`・`gh pr edit`・`furrow edit` は `--body-file <path>`、`furrow note` は
 `--file <path>`。`furrow note <id> <path>` は、path の文字列をそのまま本文に足す。
 
+task の本文は、変えるところだけを書き換える。`furrow edit <id> --body-file -` は本文を丸ごと入れ替え、読んだ後に
+書き足されたものも消すので、全部を書き直すときだけに使う。
+
+- 足す: `furrow note`（「結果を返す」）。
+- 1 つの節を、その下の小見出しごと入れ替える: `furrow edit <id> --section <見出し> --body-file -`。
+- 文字列を直す: `furrow edit <id> --replace -`。標準入力に、1 行に 1 つ、次の JSON を渡す。`old` は、本文のちょうど
+  1 か所に当たる長さにする。
+
+  ```json
+  {"old": "<今の文字列>", "new": "<直した文字列>"}
+  ```
+
 ### 測定用の branch と tag、一時フォルダを消す
 
 - 測定のために push する branch も `wo/<topic>-<用途>` と名付け、`git-wo-delete` で消す。人間への確認は出ない。
@@ -276,8 +288,10 @@ scratchpad に向けている。`/tmp` と `/tmp/claude-501` の直下は全部�
 
 ### 結果を返す
 
-- 見つけたもの、結果、次の teammate に渡すことは、`furrow note <id> -`（本文を stdin から読む）で task の本文に足し、
-  `furrow sync` で送る。sync はサンドボックスの外で実行する。結果は、merge の前に書く。
+- 見つけたもの、結果、次の teammate に渡すことは、`furrow note` で task の本文に足し、`furrow sync` で送る。sync は
+  サンドボックスの外で実行する。結果は、merge の前に書く。
+  - その節がまだ無ければ、見出しから書く: `furrow note <id> -`（足す文を標準入力から読む）。
+  - もうあれば、その節の末尾に足す: `furrow note <id> --section <見出し> -`。
 - projects の worktree の中では、furrow に `FURROW_DIR=<元の checkout>/.furrow` を付ける。worktree の中の `.furrow` は
   board の写しで、furrow は写しへの書き込みを断る。
 - 最後の返答は 1 行にする。lead には、最後の返答が丸ごと届く。review 待ちで返すときは、その 1 行に、review 待ちで
