@@ -872,7 +872,7 @@ name = "Translate"
 subtitle = "選択テキストを日本語へ"
 icon = "SF:globe"
 action-type = "shell"
-action-cmd  = "echo $SELECTION | translate --to ja"
+action-cmd  = 'echo "$WAND_SELECTION" | translate --to ja'
 
 # App icon — `icon = "app:<bundle-id>"` pulls the actual icon of an
 # installed app (running OR installed-but-inactive).
