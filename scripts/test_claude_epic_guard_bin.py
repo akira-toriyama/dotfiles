@@ -84,6 +84,26 @@ class AsksBeforeAMoveIntoBin(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(bash(command).decision, "ask")
 
+    def test_flags_in_front_of_the_verb(self) -> None:
+        """Missed before: only `--name=value` was read there. furrow looks for its
+        verb first, and skips the word behind each flag, a switch included."""
+        for command in (
+            "furrow --lane bin set t-1",
+            "furrow --note why move t-1 bin",
+            'furrow --lane bin add "an idea"',
+            "furrow --json --note 'why now' move t-1 bin",
+            "furrow -p 5 --lane bin set t-1",
+            "furrow -p5 --lane bin set t-1",
+            "furrow -q 'id:t-1' move bin --yes",
+            "furrow --note move move t-1 bin",
+            "furrow --clear-due t-1 set --lane bin",
+            "furrow --draft x add --lane bin",
+        ):
+            with self.subTest(command=command):
+                got = bash(command)
+                self.assertEqual(got.decision, "ask")
+                self.assertEqual(got.reason.split("\n")[0], BIN + command)
+
     def test_every_decision_of_the_command_is_named(self) -> None:
         got = bash("furrow epic done e-1 && furrow move t-1 t-2 bin")
         self.assertEqual(
@@ -113,6 +133,19 @@ class AllowsEveryOtherLane(unittest.TestCase):
         self.assertIsNone(got.decision, command)
         self.assertEqual(got.proc.stdout, "")
         self.assertEqual(got.log, [], f"furrow was consulted for: {command}")
+
+    def test_flags_in_front_of_the_verb(self) -> None:
+        for command in (
+            "furrow --lane ready set t-1",
+            "furrow --lane bin --lane ready set t-1",
+            "furrow --note bin move t-1 ready",
+            "furrow --note why add bin --lane ready",
+            "furrow --lane bin ls",
+            "furrow --json note move t-1 bin",
+            "furrow --note move t-1 bin",
+        ):
+            with self.subTest(command=command):
+                self.assert_allowed_without_asking_furrow(command)
 
     def test_other_lanes_and_the_way_out_of_bin(self) -> None:
         for command in (

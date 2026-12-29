@@ -1,9 +1,10 @@
-"""claude-epic-guard: its lists of the flags that take a value, against `furrow --help`.
+"""claude-epic-guard: its lists of the flags of furrow, against `furrow --help`.
 
 The guard reads the words of a furrow call, so it must know which flags take the next
 word as their value. While `--meta` was missing from its lists, `furrow set -q <query>
 --meta k=v --lane bin --yes` moved every task of the query into bin without a dialog
-(measured with a build of furrow v12, projects t-3ykp).
+(measured with a build of furrow v12, projects t-3ykp). In front of the verb every flag
+takes the next word, except the switches of furrow itself, so the guard lists those too.
 
 This file runs the real furrow, and fails without it: a skip would hide that nothing was
 compared. CI installs the release that task-lane.yml pins, so a new flag fails the pull
@@ -39,9 +40,7 @@ EPIC_ADD_OR_OTHER = re.compile(
     r'read_args\(if \$verb == "add"\s*then (\[[^]]*\])\s*else (\[[^]]*\]) end\)'
 )
 SHORT = re.compile(r'(\{"-[a-z]": [^}]*\}) as \$long')
-IN_FRONT_OF_THE_VERB = re.compile(
-    r'def epic_flag:\s*"\(\?:--\(\?:([a-z|-]+)\)((?:\|-[a-z])*)\)'
-)
+OF_FURROW_ITSELF = re.compile(r"def flags_in_front:\n.*\|--\(\?:([a-z|-]+)\)\(\?=")
 
 
 @dataclass
@@ -50,6 +49,7 @@ class Flags:
 
     takes: set[str] = field(default_factory=set)
     switches: set[str] = field(default_factory=set)
+    of_furrow: set[str] = field(default_factory=set)
     short: dict[str, str] = field(default_factory=dict)
 
 
@@ -65,16 +65,19 @@ def furrow_flags(verb: str) -> Flags:
     if done.returncode != 0:
         raise AssertionError(f"furrow {verb} --help failed: {done.stderr}")
     flags = Flags()
-    listed = re.split(r"^(?:Global )?Flags:\n", done.stdout, flags=re.MULTILINE)[1:]
-    for line in "".join(listed).splitlines():
-        if not line.strip():
-            continue
-        got = FLAG.fullmatch(line)
-        if got is None:
-            raise AssertionError(f"furrow {verb} --help: cannot read {line!r}")
-        (flags.switches if got["switch"] else flags.takes).add(got["name"])
-        if got["short"]:
-            flags.short[got["short"]] = got["name"]
+    listed = re.split(r"^((?:Global )?Flags):\n", done.stdout, flags=re.MULTILINE)[1:]
+    for title, lines in zip(listed[::2], listed[1::2], strict=True):
+        for line in lines.splitlines():
+            if not line.strip():
+                continue
+            got = FLAG.fullmatch(line)
+            if got is None:
+                raise AssertionError(f"furrow {verb} --help: cannot read {line!r}")
+            (flags.switches if got["switch"] else flags.takes).add(got["name"])
+            if title == "Global Flags":
+                flags.of_furrow.add(got["name"])
+            if got["short"]:
+                flags.short[got["short"]] = got["name"]
     return flags
 
 
@@ -92,9 +95,8 @@ class TheGuardKnowsTheFlagsOfFurrow(unittest.TestCase):
         move, set_, add = map(json.loads, guard_lists(MOVE_SET_ADD))
         epic_add, epic_other = map(json.loads, guard_lists(EPIC_ADD_OR_OTHER))
         (short,) = map(json.loads, guard_lists(SHORT))
-        names, letters = guard_lists(IN_FRONT_OF_THE_VERB)
-        in_front = {f"--{name}" for name in names.split("|")}
-        in_front |= set(letters.split("|")[1:])
+        (names,) = guard_lists(OF_FURROW_ITSELF)
+        of_furrow = {f"--{name}" for name in names.split("|")}
         lists = dict(
             zip(VERBS, (move, set_, add, epic_other, epic_other, epic_add), strict=True)
         )
@@ -104,23 +106,24 @@ class TheGuardKnowsTheFlagsOfFurrow(unittest.TestCase):
             flags = furrow_flags(verb)
             self.assertIn("--help", flags.switches, f"furrow {verb} --help")
             self.assertTrue(flags.takes, f"furrow {verb} --help")
-            known = [("its list", set(lists[verb]))]
-            if verb.startswith("epic "):
-                known.append(("epic_flag", in_front))
-                wrong += [
-                    f"furrow {verb}: {letter} takes a value, not in epic_flag"
-                    for letter, name in flags.short.items()
-                    if name in flags.takes and letter not in in_front
-                ]
-            for where, has in known:
-                wrong += [
-                    f"furrow {verb}: {name} takes a value, not in {where}"
-                    for name in sorted(flags.takes - has)
-                ]
-                wrong += [
-                    f"furrow {verb}: {name} is a switch, but in {where}"
-                    for name in sorted(flags.switches & has)
-                ]
+            has = set(lists[verb])
+            wrong += [
+                f"furrow {verb}: {name} takes a value, not in its list"
+                for name in sorted(flags.takes - has)
+            ]
+            wrong += [
+                f"furrow {verb}: {name} is a switch, but in its list"
+                for name in sorted(flags.switches & has)
+            ]
+            own_switches = flags.of_furrow & flags.switches
+            wrong += [
+                f"furrow {verb}: {name} is a switch of furrow, not in flags_in_front"
+                for name in sorted(own_switches - of_furrow)
+            ]
+            wrong += [
+                f"furrow {verb}: {name} is no switch of furrow, but in flags_in_front"
+                for name in sorted(of_furrow - own_switches)
+            ]
             wrong += [
                 f"furrow {verb}: {letter} is {name}, and {short.get(letter)} in $long"
                 for letter, name in flags.short.items()

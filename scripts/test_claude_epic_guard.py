@@ -331,6 +331,7 @@ class AllowsEverythingElse(unittest.TestCase):
             "furrow note t-9cby furrow epic done e-1",
             "furrow sync; echo furrow epic move e-1 active",
             "echo furrow epic --activate e-2 done e-1",
+            "furrow --note epic done t-1",
             'rg -n "furrow epic (move|done|add)" .',
             "man furrow-epic-done",
         ):
