@@ -88,7 +88,7 @@ Migration is just `git mv` of the existing `dot_config/` and friends under `chez
 | `clt` | Installs the Xcode Command Line Tools |
 | `workspace-volume` | Adds `/Volumes/workspace`, a case-sensitive APFS volume, on the internal SSD. The default APFS is case-insensitive, which breaks import resolution in Linux-derived code and git renames that change only the case |
 | `nix` | Installs Nix from the `.pkg` of Determinate Systems |
-| `repo` | Clones this repo and enables its git hooks |
+| `repo` | Clones this repo |
 | `switch` | Runs the first `darwin-rebuild switch` (packages, casks, macOS defaults), with the `darwin-rebuild` that `flake.lock` pins |
 | `chezmoi` | Runs `chezmoi apply` (dotfiles and the `run_*` scripts) |
 | `onepassword`, `clone` | Checks SSH to GitHub through the 1Password agent, then clones the other repos |
