@@ -462,12 +462,15 @@ names its own hash.
 ### 5.12 Bulk-cloning one's own repositories (ghq-get-mine)
 
 A command that bulk SSH-clones one's own active (non-archived) repos on GitHub into `/Volumes/workspace`
-in the ghq layout. Forks and private repos included.
+in the ghq layout. Private repos are included. Forks are not, except the ones that the command names.
 
 ```sh
-ghq-get-mine
+ghq-get-mine          # clone what is missing
+ghq-get-mine --list   # print the repos it clones, and clone nothing
 ```
 
+- **To keep a fork**: add its name to the `gh repo list` filter in the command. install.sh checks the clones against
+  `ghq-get-mine --list`, so the name goes in one place
 - **When**: following along after creating a new repo / on a new Mac, install.sh's `clone` phase runs it automatically
   (the only opt-out is `--skip-clone`)
 - **Idempotent**: an already-cloned repo is a no-op (`-u` is not passed = the working copy is inviolable)
