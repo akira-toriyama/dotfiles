@@ -234,7 +234,7 @@ task の本文は、変えるところだけを書き換える。`furrow edit <i
 書き足されたものも消すので、全部を書き直すときだけに使う。
 
 - 足す: `furrow note`（「結果を返す」）。
-- 1 つの節を入れ替える: `furrow edit <id> --section <見出し> --body-file -`。
+- 1 つの節を、その下の小見出しごと入れ替える: `furrow edit <id> --section <見出し> --body-file -`。
 - 文字列を直す: `furrow edit <id> --replace -`。標準入力に、1 行に 1 つ、次の JSON を渡す。`old` は、本文のちょうど
   1 か所に当たる長さにする。
 
