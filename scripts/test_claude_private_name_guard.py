@@ -6,11 +6,13 @@ The line they hold:
            private one, in a line, a path or a commit message: through any
            spelling of the push, in a commit that a later one undoes, and, when
            the call commits first, in a file that is not committed or in the text
-           of the call
-  allowed: a push that adds no such name, a name that the published default
-           branch holds, a private repo or another owner's as the target, a push
-           that publishes no commit, a call that rewrites the name away, the
-           board's name, a mention, the marker, another tool, broken stdin
+           of the call. And a `gh` that writes the name to such a repo in a title
+           or a body, whichever way the text reaches `gh`
+  allowed: a push or a text that adds no such name, a name that the published
+           default branch holds, a private repo or another owner's as the target, a
+           push that publishes no commit, a `gh` that publishes no text, a call that
+           rewrites the name away, the board's name, a mention, the marker, another
+           tool, broken stdin
 
 The names here are invented. The real ones must not stand in this public repo.
 """
@@ -25,6 +27,7 @@ import tempfile
 import time
 import unittest
 import unittest.mock
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -165,14 +168,26 @@ class PrivateNameGuardTest(unittest.TestCase):
 
     def places(self, command: str, *, cwd: Path | None = None) -> list[str]:
         """Where the refusal says that the names stand."""
-        p = self.call(command, cwd=cwd)
+        return self.places_in(command, self.call(command, cwd=cwd))
+
+    def places_in(self, command: str, p: subprocess.CompletedProcess[str]) -> list[str]:
         self.assertEqual((p.returncode, p.stdout), (2, ""), f"{command}\n{p.stderr}")
         lines = p.stderr.splitlines()
         return [line.removeprefix("  - ") for line in lines if line.startswith("  - ")]
 
     def assert_allowed(self, command: str, *, cwd: Path | None = None) -> None:
-        p = self.call(command, cwd=cwd)
+        self.assert_passed(command, self.call(command, cwd=cwd))
+
+    def assert_passed(self, command: str, p: subprocess.CompletedProcess[str]) -> None:
         self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "", ""), command)
+
+    def call_each(
+        self, *calls: tuple[str, Path]
+    ) -> list[tuple[str, subprocess.CompletedProcess[str]]]:
+        """Each command and its result. The calls run at once."""
+        with ThreadPoolExecutor(6) as pool:
+            results = pool.map(lambda call: self.call(call[0], cwd=call[1]), calls)
+            return list(zip((call[0] for call in calls), results, strict=True))
 
     # --- denied ---
 
@@ -313,6 +328,182 @@ class PrivateNameGuardTest(unittest.TestCase):
             with self.subTest(command):
                 self.assert_allowed(f"{command} && git push")
 
+    # --- denied: gh publishes the text ---
+
+    def body_file(self, text: str = f"one\nsee {NAME}\n") -> Path:
+        path = self.home / "scratch pad" / "body.md"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def test_deny_a_body_in_the_text_of_the_call(self) -> None:
+        lines = {
+            f"gh pr create --draft --title x --body 'as {NAME} does'": 1,
+            f"gh pr create -t 'as {NAME} does' -b x": 1,
+            f"gh pr create --title x --body-file - <<'EOF'\none\n{NAME}\nEOF": 3,
+            f"gh pr edit 5 -F /dev/stdin <<'EOF'\n{NAME}\nEOF": 2,
+            f"gh pr edit 5 --body \"$(cat <<'EOF'\n{NAME}\nEOF\n)\"": 2,
+            f"cat >b.md <<'E'\n{NAME}\nE\ngh pr create -t x --body-file b.md": 2,
+            f"python3 - <<'E' | gh pr edit 5 --body-file -\nprint('{NAME}')\nE": 2,
+            # The escape of a line break is no letter in front of the name.
+            f"gh pr edit 5 --body $'one\\n{NAME}'": 1,
+        }
+        for command, p in self.call_each(*((c, self.repo) for c in lines)):
+            with self.subTest(command):
+                place = f"このコマンドの {lines[command]} 行目"
+                self.assertEqual(self.places_in(command, p), [place])
+
+    def test_deny_a_body_in_a_file(self) -> None:
+        path = self.body_file()
+        (self.repo / "b.md").write_text(path.read_text())
+        shown = f"{path}:2（gh に渡すファイル）"
+        commands = (
+            f"gh pr create --title x --body-file '{path}'",
+            f'S="{path.parent}"; gh pr create -t x -F "$S/body.md"',
+            "gh pr create -t x --body-file=~/'scratch pad'/body.md",
+            f"cd '{path.parent}' && gh pr edit 5 -R akira-toriyama/moss -F body.md",
+            f'gh pr create -t "$(git log -1 --format=%s)" --body-file "{path}" --draft',
+            f"gh pr edit 5 --body-file - < '{path}'",
+            f"gh pr edit 5 --body-file - < <(sed 1d '{path}')",
+            f"gh pr edit 5 --body-file <(sed 1d '{path}')",
+            f"gh pr edit 5 --body \"$(cat '{path}')\"",
+            f"gh pr edit 5 --title \"$(head -1 '{path}')\"",
+            f"cat '{path}' | sed 1d | gh pr edit 5 --body-file -",
+            f"(cat '{path}') | gh pr edit 5 --body-file -",
+            f"for n in none body; do gh pr edit 5 -F '{path.parent}'/$n.md; done",
+        )
+        for command, p in self.call_each(*((c, self.repo) for c in commands)):
+            with self.subTest(command):
+                self.assertEqual(self.places_in(command, p), [shown])
+        self.assertEqual(
+            self.places("gh pr create -t x --body-file b.md"),
+            [f"{self.repo}/b.md:2（gh に渡すファイル）"],
+        )
+
+    def test_deny_every_command_that_publishes_a_text(self) -> None:
+        file = f"'{self.body_file()}'"
+        api = "repos/akira-toriyama/moss"
+        commands = (
+            f"gh pr comment 5 --body-file {file}",
+            f"gh pr review 5 --comment --body-file {file}",
+            f"gh pr merge 5 --squash --subject x --body-file {file}",
+            f"gh pr close 5 --comment 'as {NAME} does'",
+            f"gh issue create --title x --body-file {file}",
+            f"gh issue comment 5 --body-file {file}",
+            f"gh release create v1 --notes-file {file}",
+            f"gh release edit v1 --draft=false -F {file}",
+            f"gh repo edit --description 'as {NAME} does'",
+            f"gh repo create newt --public -d 'as {NAME} does'",
+            f"gh api -X PATCH {api}/releases/7 -F body=@{file}",
+            f"gh api --method PATCH /{api}/releases/7 --input {file} --silent",
+            f"gh api {api}/issues/5/comments -f body='as {NAME} does'",
+            f"gh api -X PATCH '{api}/pulls/'$1 -f title='as {NAME} does'",
+        )
+        for command, p in self.call_each(*((c, self.repo) for c in commands)):
+            with self.subTest(command):
+                self.assertEqual(len(self.places_in(command, p)), 1)
+
+    def test_the_repo_that_gh_writes_to(self) -> None:
+        loop = "for r in fern-ledger moss; do gh pr edit 5 -R akira-toriyama/$r"
+        private = self.make_repo("fern-ledger")
+        foreign = self.make_repo("lichen", owner="someone")
+        text = f"--body 'as {NAME} does'"
+        for command, p in self.call_each(
+            (f"gh pr edit 5 {text}", self.repo),
+            (f"gh pr edit 5 -R akira-toriyama/moss {text}", private),
+            (f"gh pr edit 5 --repo=Akira-Toriyama/Moss {text}", foreign),
+            (f"R=akira-toriyama/moss; gh pr edit 5 -R $R {text}", self.home),
+            (
+                f"gh pr edit https://github.com/akira-toriyama/moss/pull/5 {text}",
+                private,
+            ),
+            (f"GH_REPO=akira-toriyama/moss gh pr edit 5 {text}", private),
+            (f"cd ../moss && gh pr edit 5 {text}", private),
+            (
+                f'cd "$(git rev-parse --show-toplevel)" && gh pr edit 5 {text}',
+                self.repo,
+            ),
+            (f"{loop} {text}; done", private),
+        ):
+            with self.subTest(command):
+                self.assertEqual(self.places_in(command, p), ["このコマンドの 1 行目"])
+        fork = self.make_repo("zmk")
+        self.git_in(fork, "remote", "add", "upstream", "https://github.com/z/zmk")
+        api = "gh api -X PATCH"
+        for command, p in self.call_each(
+            (f"gh pr edit 5 {text}", private),
+            (f"gh pr edit 5 {text}", foreign),
+            (f"gh pr edit 5 {text}", fork),
+            (f"gh pr edit 5 {text}", self.home),
+            (f"gh pr edit 5 -R akira-toriyama/fern-ledger {text}", self.repo),
+            (f"gh pr edit 5 -R someone/moss {text}", self.repo),
+            (f'gh pr edit 5 -R "akira-toriyama/$1" {text}', self.repo),
+            (f"gh repo create newt --private -d 'as {NAME} does'", self.repo),
+            (f"{api} repos/{{owner}}/{{repo}}/pulls/5 -f title={NAME}", private),
+        ):
+            with self.subTest(command):
+                self.assert_passed(command, p)
+
+    def test_a_body_that_the_call_repairs_passes_in_the_next_call(self) -> None:
+        path = self.body_file()
+        repair = f"sed -i '' 's/{NAME}/a private repo/' '{path}'"
+        edit = f"gh pr edit 5 --body-file '{path}'"
+        p = self.call(f"{repair} && {edit}")
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("先に別の呼び出しで本文のファイルを書き終え", p.stderr)
+        self.assertIn("編集履歴に残ります", p.stderr)
+        self.assertNotIn("push だけを", p.stderr)
+        self.assert_allowed(repair)
+        path.write_text("one\nsee a private repo\n")
+        self.assert_allowed(edit)
+
+    def test_a_call_that_pushes_and_opens_the_pull_request(self) -> None:
+        self.commit("a.md", "text\n", "docs")
+        push = "git push -q -u origin wo/x 2>&1 | tail -1"
+        create = "gh pr create --draft --title x --body-file - <<'EOF'\n{}\nEOF"
+        self.assertEqual(
+            self.places(f"{push}; {create.format(NAME)}"), ["このコマンドの 2 行目"]
+        )
+        self.assert_allowed(f"{push}; {create.format('text')}")
+
+    def test_allow_a_text_with_a_name_that_the_default_branch_holds(self) -> None:
+        text = "--body 'Mind the drift.'"
+        self.assert_allowed(f"gh pr edit 5 {text}")
+        # From another repo, the clone next to it answers.
+        other = self.make_repo("newt")
+        (other / "README.md").write_text("# Newt\n")
+        self.git_in(other, "commit", "-qam", "start")
+        self.git_in(other, "update-ref", "refs/remotes/origin/main", "HEAD")
+        (self.home / "gh-list").write_text(REPOS + "PUBLIC\tnewt\n")
+        self.assertEqual(len(self.places(f"gh pr edit 5 {text}", cwd=other)), 1)
+        for cwd in (other, self.home):
+            self.assert_allowed(f"gh pr edit 5 -R akira-toriyama/moss {text}", cwd=cwd)
+        # Without a clone nothing says that the name is public.
+        shutil.rmtree(self.repo)
+        command = f"gh pr edit 5 -R akira-toriyama/moss {text}"
+        self.assertEqual(len(self.places(command, cwd=other)), 1)
+
+    def test_allow_a_gh_that_publishes_no_text(self) -> None:
+        self.body_file()
+        commands = (
+            f"gh pr view 5 --json body | grep -c {NAME}",
+            f"gh pr edit 5 --add-label x; grep {NAME} a.md",
+            f"gh pr merge 5 --squash; ls ../{NAME}",
+            f"gh pr list --search {NAME}",
+            f"gh api repos/akira-toriyama/moss/pulls --jq '.[].{NAME}'",
+            f"gh api -X GET repos/akira-toriyama/moss/pulls -f head={NAME}",
+            f"gh api markdown --input ~/'scratch pad'/body.md; ls {NAME}",
+            f"gh repo list --json name | grep {NAME}",
+            f"echo gh pr edit 5 --body {NAME}",
+            f"cat <<'EOF'\ngh pr edit 5 --body {NAME}\nEOF",
+            f"CLAUDE_ALLOW_PRIVATE_NAME=1 gh pr edit 5 --body {NAME}",
+            "gh pr create --title x --body-file none.md",
+            "gh pr edit 5 --body 'text (projects t-1)'",
+        )
+        for command, p in self.call_each(*((c, self.repo) for c in commands)):
+            with self.subTest(command):
+                self.assert_passed(command, p)
+
     # --- allowed ---
 
     def test_allow_a_push_without_a_name(self) -> None:
@@ -439,14 +630,14 @@ class PrivateNameGuardTest(unittest.TestCase):
         self.assertEqual(os.listdir(self.cache.parent), ["repos"])
 
     def assert_told(self, command: str, why: str) -> None:
-        """The push goes through, and Claude reads why it was not checked."""
+        """The call goes through, and Claude reads why it was not checked."""
         p = self.call(command)
         self.assertEqual((p.returncode, p.stderr), (0, ""))
         out = json.loads(p.stdout)["hookSpecificOutput"]
         self.assertEqual(out["hookEventName"], "PreToolUse")
         self.assertNotIn("permissionDecision", out)
         self.assertIn(why, out["additionalContext"])
-        self.assertIn("push は止めていません", out["additionalContext"])
+        self.assertIn("この呼び出しは止めていません", out["additionalContext"])
 
     def test_without_any_list_the_push_goes_through_and_claude_is_told(self) -> None:
         self.commit("a.md", f"{NAME}\n", "docs")
@@ -491,10 +682,14 @@ class PrivateNameGuardTest(unittest.TestCase):
                 push = "git add -A && git commit -qm x && git push"
                 self.assert_told(push, "最後まで読めませんでした")
 
-    def test_without_timeout_the_push_goes_through_and_claude_is_told(self) -> None:
+    def test_without_timeout_the_call_goes_through_and_claude_is_told(self) -> None:
         self.commit("a.md", f"{NAME}\n", "docs")
+        path = self.body_file()
         self.fake_timeout("exit 127")
         self.assert_told("git push", "最後まで読めませんでした")
+        self.assert_told(
+            f"gh pr edit 5 --body-file '{path}'", "最後まで読めませんでした"
+        )
 
 
 if __name__ == "__main__":
