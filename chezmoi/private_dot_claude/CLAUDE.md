@@ -34,6 +34,7 @@ epic と task はその repo の furrow board（`.furrow/`）に置き、GitHub 
 - epic を開く・切り替える・閉じること、task を `bin` に移すこと。
 - ホストでの `sudo`: コマンドを示して止まる。Tart VM の中では、どの操作もしてよい。
 - force-push、またはほかの人が pull した履歴の書き換え。
+- major の release の公開。minor と patch は、どの repo でも、聞かずに公開して、後で報告する。
 
 ## ツール
 
