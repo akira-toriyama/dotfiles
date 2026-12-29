@@ -125,11 +125,11 @@
 #      Bash calls at its own scratchpad, because every session shares the
 #      default $TMPDIR, and two tasks destroyed another session's files
 #      there. In the sandbox it also names a Go build cache that can be written.
-#  38. PreToolUse hook: claude-private-name-guard denies a `git push` that would
-#      publish the name of a private repo in a public one. Timeout 40 s, more
-#      than the deadlines that the hook sets for `gh` and git add up to for one
-#      push: a hook that is stopped at its timeout lets the push through and
-#      says nothing.
+#  38. PreToolUse hook: claude-private-name-guard denies a `git push`, and a `gh`
+#      that writes a title or a body, that would publish the name of a private
+#      repo in a public one. Timeout 40 s, more than the deadlines that the hook
+#      sets for `gh`, git and grep add up to for one push and one text: a hook
+#      that is stopped at its timeout lets the call through and says nothing.
 #  39. PreToolUse hook: claude-off-limits-guard denies a call that names an
 #      organization the user has put off limits, and a call that sends the
 #      user's name or mail address to an outside service. The names of the
