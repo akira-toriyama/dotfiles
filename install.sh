@@ -521,11 +521,10 @@ run_clone_phases() {
   else
     df_check_ok V5a-wrapper-src "全 $(wc -l <"$DF_RUN_DIR/expected-wrapper-src" | tr -d ' ') 件の wrapper source clone 済み"
   fi
-  # V5b: gh repo list との全件突き合わせ（limit はソース側 ghq-get-mine の 200 より広く
-  # 取り、200 超で検証が空振りになる縮退を検出できるようにする）
+  # V5b: compare the clones with every repo that ghq-get-mine is meant to clone. The list
+  # comes from the command itself, so the forks it leaves out are written in one place.
   if env PATH="$HM_PATH:$PATH" gh auth status >/dev/null 2>&1; then
-    env PATH="$HM_PATH:$PATH" gh repo list "$GITHUB_USERNAME" --no-archived --limit 1000 \
-      --json nameWithOwner --jq '.[].nameWithOwner' 2>/dev/null | sort >"$DF_RUN_DIR/expected-repos" || :
+    env PATH="$HM_PATH:$PATH" ghq-get-mine --list 2>/dev/null | sort >"$DF_RUN_DIR/expected-repos" || :
     env PATH="$HM_PATH:$PATH" ghq list 2>/dev/null | sed 's|^github.com/||' | sort >"$DF_RUN_DIR/actual-repos" || :
     if [ -s "$DF_RUN_DIR/expected-repos" ]; then
       comm -23 "$DF_RUN_DIR/expected-repos" "$DF_RUN_DIR/actual-repos" >"$DF_RUN_DIR/missing-repos"
@@ -535,7 +534,7 @@ run_clone_phases() {
         df_check_ok V5b-clone "全 $(wc -l <"$DF_RUN_DIR/expected-repos" | tr -d ' ') repo clone 済み"
       fi
     else
-      df_check_fail V5b-clone "gh repo list が空。clone 完全性を検証できていない"
+      df_check_fail V5b-clone "ghq-get-mine --list が空。clone 完全性を検証できていない"
     fi
   else
     df_check_fail V5b-gh "gh 未認証（GH_TOKEN を export するか gh auth login 後に --phase2 で再実行）"

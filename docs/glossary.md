@@ -281,7 +281,8 @@ Procedure: [operations.md §5.15](operations.md).
 
 ### `ghq-get-mine`
 **The command that bulk-clones one's own repositories**. It SSH-clones akira-toriyama's
-active (non-archived) repos on GitHub into `GHQ_ROOT` (`/Volumes/workspace`) in the ghq layout.
+active (non-archived) repos on GitHub into `GHQ_ROOT` (`/Volumes/workspace`) in the ghq layout,
+and leaves out the forks that it does not name.
 Idempotent (already-cloned ones are a no-op). Used in install.sh's `clone` phase
 (`df_step ghq-get-mine`) and for keeping up with new repos day to day.
 - Location: [`home/modules/packages.nix`](../home/modules/packages.nix)

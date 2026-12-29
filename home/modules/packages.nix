@@ -325,8 +325,9 @@ in
     # ghq-get-mine: GitHub 上の自分の active(非 archived)repo を GHQ_ROOT
     # (/Volumes/workspace) へ ghq レイアウトで一括 SSH clone。clone 済みは
     # no-op(冪等・-u なし = 既存 working copy 不可侵)。新 repo 作成後の追従や
-    # 新 Mac ブートストラップ (install.sh の df_step ghq-get-mine) で実行。fork・private は含み
-    # archived は除外。前提 = gh 認証 (or GITHUB_TOKEN) + GitHub への SSH 疎通。
+    # 新 Mac ブートストラップ (install.sh の df_step ghq-get-mine) で実行。private は含み
+    # fork と archived は除外。`--list` は clone せずに対象の一覧だけを出す(install.sh の
+    # V5b が期待値に使う)。前提 = gh 認証 (or GITHUB_TOKEN) + GitHub への SSH 疎通。
     # 未整備なら 1 行 warn で fail-fast(SSH の 1Password 整備は projects t-eep4)。
     # pipefail はグローバルには効かせない: 前段の `ssh -T | grep` は ssh -T が
     # 正常時でも exit 1(GitHub does not provide shell access)を返し、grep 一致
@@ -336,9 +337,39 @@ in
       name = "ghq-get-mine";
       bashOptions = [ "errexit" "nounset" ];
       text = ''
+      case "$*" in
+        "" | --list) ;;
+        *)
+          echo "✘ ghq-get-mine: unknown arguments: $* (usage: ghq-get-mine [--list])" >&2
+          exit 2
+          ;;
+      esac
       if ! ${pkgs.gh}/bin/gh auth status >/dev/null 2>&1; then
         echo "✘ gh 未認証。gh auth login するか GITHUB_TOKEN を設定して再実行" >&2
         exit 1
+      fi
+      # repo 一覧は一旦変数へ捕捉する。`gh … | ghq get` の直パイプだと終端 ghq の
+      # exit code しか見ず、gh が実行時失敗(5xx / rate limit / token 失効)して空
+      # stdout を吐いても ghq が空入力を no-op で exit 0 → 「1 件も clone せず成功」を
+      # 返し warn も出ない。変数捕捉なら set -e が command-substitution の失敗で中断する。
+      # A fork is left out unless it is named here: ghq clones the whole history, and one
+      # fork alone (sprites) was 27 GB on 2026-12-28. zmk holds the branches of open
+      # upstream pull requests. zmk-config-lantern-check is the public example that the
+      # READMEs of zmk-vfx-beacon and zmk-vfx-lantern link to.
+      repos="$(${pkgs.gh}/bin/gh repo list akira-toriyama --no-archived --limit 1000 \
+        --json nameWithOwner,isFork --jq '.[]
+          | select((.isFork | not) or (.nameWithOwner | IN(
+              "akira-toriyama/zmk",
+              "akira-toriyama/zmk-config-lantern-check"
+            )))
+          | .nameWithOwner')"
+      if [ -z "$repos" ]; then
+        echo "✘ gh repo list が空を返した(GitHub API 不調の疑い)。再実行してください" >&2
+        exit 1
+      fi
+      if [ "$*" = --list ]; then
+        printf '%s\n' "$repos"
+        exit 0
       fi
       if ! ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5 -T git@github.com 2>&1 \
           | grep -q "successfully authenticated"; then
@@ -348,16 +379,6 @@ in
       root="$(${pkgs.ghq}/bin/ghq root)"
       if [ "$root" != "/Volumes/workspace" ]; then
         echo "✘ ghq root が /Volumes/workspace でない ($root)。darwin-rebuild switch 済みか確認" >&2
-        exit 1
-      fi
-      # repo 一覧は一旦変数へ捕捉する。`gh … | ghq get` の直パイプだと終端 ghq の
-      # exit code しか見ず、gh が実行時失敗(5xx / rate limit / token 失効)して空
-      # stdout を吐いても ghq が空入力を no-op で exit 0 → 「1 件も clone せず成功」を
-      # 返し warn も出ない。変数捕捉なら set -e が command-substitution の失敗で中断する。
-      repos="$(${pkgs.gh}/bin/gh repo list akira-toriyama --no-archived --limit 200 \
-        --json nameWithOwner --jq '.[].nameWithOwner')"
-      if [ -z "$repos" ]; then
-        echo "✘ gh repo list が空を返した(GitHub API 不調の疑い)。再実行してください" >&2
         exit 1
       fi
       # ghq root = volume root のため、ghq の walker が macOS の root 所有システム dir
