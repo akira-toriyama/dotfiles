@@ -124,9 +124,25 @@ class SharedBodyGuardTest(unittest.TestCase):
             "furrow note t-1 - 2>&1 < $TMPDIR/n.md",
             "FURROW_DIR=/w/projects/.furrow furrow note t-1 - < $TMPDIR/n.md",
             "for i in a b; do furrow note $i - < $TMPDIR/n.md 2>&1 | tail -1; done",
+            "furrow epic add 'the show' --lane someday --body-file $TMPDIR/n.md",
+            "furrow epic add 'the show' --body - < $TMPDIR/n.md",
         ):
             with self.subTest(command=command):
                 self.assert_denied(command, "$TMPDIR/n.md")
+
+    def test_deny_a_furrow_file_of_replacements_or_tasks(self) -> None:
+        for command in (
+            "furrow edit t-1 --replace {}",
+            "furrow edit t-1 --replace={} --json && furrow sync",
+            'furrow edit t-1 --json --replace "{}"',
+            "furrow edit t-1 --replace - < {}",
+            "furrow add --batch {} --json",
+            "furrow add -e e-1 --lane ready --batch={}",
+            "furrow add --batch - < {}",
+        ):
+            for path in ("/tmp/x", "$TMPDIR/x.ndjson"):
+                with self.subTest(command=command, path=path):
+                    self.assert_denied(command.format(path), path)
 
     def test_deny_every_way_gh_reads_a_body(self) -> None:
         for command in (
@@ -253,6 +269,18 @@ class SharedBodyGuardTest(unittest.TestCase):
         self.assert_allowed("furrow edit t-1 --body-file - <<'EOF'\nbody\nEOF")
         self.assert_allowed(f"S={SCRATCHPAD}; furrow note t-1 - < $S/note.md")
         self.assert_allowed(f"S={SCRATCHPAD}\nfurrow edit e-1 --body-file ${{S}}/e.md")
+
+    def test_allow_replacements_or_tasks_from_stdin_or_the_scratchpad(self) -> None:
+        line = '{"old": "a", "new": "furrow edit t-1 --replace /tmp/x"}'
+        for call in ("furrow edit t-1 --replace", "furrow add --batch"):
+            for command in (
+                f"{call} - <<'EOF'\n{line}\nEOF",
+                f"{call} {SCRATCHPAD}/x.ndjson",
+                f'S={SCRATCHPAD}; {call} "$S/x.ndjson" 2>/tmp/err',
+                f"{call} x.ndjson > /tmp/out.json",
+            ):
+                with self.subTest(command=command):
+                    self.assert_allowed(command)
 
     def test_allow_a_path_outside_the_shared_directories(self) -> None:
         self.assert_allowed("gh pr create --body-file ../pr-body.md")

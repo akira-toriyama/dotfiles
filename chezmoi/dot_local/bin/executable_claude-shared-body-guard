@@ -5,8 +5,9 @@
 # Denies, for a file under $TMPDIR, /tmp or /var/folders:
 #   - `gh pr create` and `gh pr edit` that read it: --body-file (or -F),
 #     `--body "$(cat …)"`, stdin (`< file`), a pipe from `cat`.
-#   - `furrow note`, `edit`, `add`, `set`, `move` and `done` that read it: the
-#     same four, and --file.
+#   - `furrow note`, `edit`, `add`, `set`, `move` and `done` that read it, and the
+#     same verbs of `furrow epic`: the same four, --file, `edit --replace` and
+#     `add --batch`, whose lines hold bodies.
 #   - `cp` and `mv` of a Markdown file from there to a scratchpad.
 # A path that goes through a `scratchpad` directory passes: Claude Code gives
 # each interactive session its own. A variable that the command sets counts as
@@ -41,8 +42,7 @@
 #     furrow note …`), or a copy to a place that is not a scratchpad.
 #   - gh or furrow behind a wrapper, a function or a path (`"$F" note …`), and a
 #     call that starts the string of `sh -c`.
-#   - `furrow add --batch`, `gh pr merge`, `gh pr comment`, `gh issue` and
-#     `gh release`.
+#   - `gh pr merge`, `gh pr comment`, `gh issue` and `gh release`.
 #   - a call after a form that mask.awk misreads. Its header lists them.
 # Known false positives: a furrow test board, a Markdown file copied to the
 # scratchpad that is no body, and prose that names such a call after a shell
@@ -129,7 +129,7 @@ BEGIN {
   start = "[ \t]*([(][ \t]*)?([A-Za-z_][A-Za-z0-9_]*=[^ \t]*[ \t]+)*"
   pos = "(^|[|;&{]|[$][(]|(^|[ \t])(if|while|until|do|then|else|time|!|timeout[ \t]+[0-9]+[smh]?)[ \t]|exec.@ARGV.[ \t])" start
   gh = "gh[ \t]+pr[ \t]+(create|new|edit)[ \t]"
-  furrow = "furrow[ \t]+(add|done|edit|move|note|set)[ \t]"
+  furrow = "furrow[ \t]+(epic[ \t]+)?(add|done|edit|move|note|set)[ \t]"
   call = "(" gh "|" furrow ")"
   # The rest of one simple command: no operator, except in a redirect (2>&1) and
   # in a `$(…)`, up to three levels deep.
@@ -141,6 +141,8 @@ BEGIN {
 {
   $0 = scratch(resolve($0))
   report(pos call arg "(--body-file|--file|-F)[ \t=]*" shared, "$")
+  report(pos "furrow[ \t]+edit[ \t]" arg "--replace[ \t=]+" shared, "$")
+  report(pos "furrow[ \t]+add[ \t]" arg "--batch[ \t=]+" shared, "$")
   # This one reads `$(<file)` too.
   report(pos call args "[^<]<[ \t]*" shared, "$")
   report(pos gh arg "(--body|-b)[ \t=]+[^ \t()]*" printed, "$")
@@ -166,7 +168,8 @@ jq -n --arg file "$file" '{
       + "この呼び出しで書くはずだったファイルは、作られていません。"
       + "そこに同じ名前のファイルがあれば、別の session の本文かもしれません。scratchpad に写しても同じです。\n"
       + "本文をもう一度書いて、標準入力で渡してください: gh pr create … --body-file - <<'"'EOF'"'、"
-      + "furrow note <id> - <<'"'EOF'"'、furrow edit <id> --body-file - <<'"'EOF'"'\n"
+      + "furrow note <id> - <<'"'EOF'"'、furrow edit <id> --body-file - <<'"'EOF'"'。"
+      + "furrow edit の --replace と furrow add の --batch も、- で標準入力を読みます。\n"
       + "ファイルが要るとき（公開した本文を直すときなど）は、system prompt にある自分の scratchpad の絶対パスに書きます。"
       + "scratchpad の無い session では、同じ呼び出しの中で f=$(mktemp \"$TMPDIR/body.XXXXXX\") と作り、\"$f\" を渡します。\n"
       + "この拒否が誤りなら、コマンドの前に CLAUDE_ALLOW_SHARED_BODY_FILE=1 を付けてください。")
