@@ -36,6 +36,7 @@ EXTENSIONLESS_PY = (
     "chezmoi/dot_local/bin/executable_claude-team-status",
     "chezmoi/dot_local/bin/executable_dotfiles-live",
     "chezmoi/dot_local/bin/executable_furrow-epic-table",
+    "chezmoi/dot_local/bin/executable_repo-name-check",
 )
 
 # ゲート名 → グループ。ここが「何を走らせるべきか」の宣言（正本）で、

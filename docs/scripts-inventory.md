@@ -111,6 +111,7 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 | `executable_claude-team-status` | `scripts/test_claude_team_status.py` |
 | `executable_furrow-epic-table` | `scripts/test_furrow_epic_table.py` |
 | `executable_dotfiles-live` | `scripts/test_dotfiles_live.py` |
+| `executable_repo-name-check` | `scripts/test_repo_name_check.py` |
 | `run_after_provision-op-sa-token.sh` | `scripts/test_provision_op_sa_token.py` |
 | `modify_settings.json` | `scripts/test_modify_settings.py` |
 | `brew-bundle-nonfatal.sh` | `scripts/test_brew_bundle_nonfatal.py` |
@@ -121,9 +122,9 @@ All shell scripts pass the `shellcheck` / `shfmt` gates in `scripts/lint`
 | `scripts/run_tests.py` | `scripts/test_run_tests.py` |
 
 `executable_claude-task-check`, `executable_claude-lead-brief`, `executable_claude-team-status`,
-`executable_furrow-epic-table`, `executable_dotfiles-live`, `canon-firmware-check.py`, `scripts/doc_paths.py`,
-`scripts/gen-chord-doc.py`, `scripts/lint` and `scripts/run_tests.py` are Python, not shell scripts. They are
-listed for completeness.
+`executable_furrow-epic-table`, `executable_dotfiles-live`, `executable_repo-name-check`,
+`canon-firmware-check.py`, `scripts/doc_paths.py`, `scripts/gen-chord-doc.py`, `scripts/lint` and
+`scripts/run_tests.py` are Python, not shell scripts. They are listed for completeness.
 `chezmoi/dot_local/lib/claude-hooks/mask.awk` has no row: the tests of `executable_claude-pr-state-guard`,
 `executable_claude-shared-body-guard` and `executable_claude-private-name-guard`, the hooks that read it, cover it.
 `chezmoi/dot_local/lib/claude-hooks/furrow_tasks.py` has no row either: the tests of

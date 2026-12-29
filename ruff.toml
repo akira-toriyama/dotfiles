@@ -7,9 +7,9 @@ exclude = [".git", "result", "result-*"]
 # Line Tools' `/usr/bin/python3` (system 3.9): mypy refuses
 # `--python-version 3.9` (measured 2026-07-27, mypy 2.1.0), so this line is the
 # only guard of their 3.9 compatibility (no match, no X | Y, no 3.10+ stdlib).
-# The `claude-*` commands, and `furrow_tasks.py` that two of them import, are here because
-# their `python3` is mise's 3.13 only where the mise shim resolves (home/modules/mise.nix);
-# without mise's Python it is the 3.9.
+# The `claude-*` commands, `furrow_tasks.py` that two of them import, and `repo-name-check`
+# are here because their `python3` is mise's 3.13 only where the mise shim resolves
+# (home/modules/mise.nix); without mise's Python it is the 3.9.
 # `dotfiles-live` is here because the daily drift check starts it with that 3.9.
 # Everything else runs on mise's 3.13.
 [per-file-target-version]
@@ -17,6 +17,7 @@ exclude = [".git", "result", "result-*"]
 "chezmoi/dot_local/bin/executable_claude-task-check" = "py39"
 "chezmoi/dot_local/bin/executable_claude-team-status" = "py39"
 "chezmoi/dot_local/bin/executable_dotfiles-live" = "py39"
+"chezmoi/dot_local/bin/executable_repo-name-check" = "py39"
 "chezmoi/dot_local/lib/claude-hooks/furrow_tasks.py" = "py39"
 "system/modules/scripts/canon-firmware-check.py" = "py39"
 
