@@ -670,11 +670,12 @@ so a lead cannot tell its own part.
 
 | Usage of the week | What the lead does | What a teammate does |
 |---|---|---|
-| below 95% | may run the teammates of different tasks side by side | works as usual |
-| 95% or more, below 98% | waits until no teammate is running, and then starts one at a time, a reviewer before a new implementer | works as usual |
+| below 90% | may run the teammates of different tasks side by side | works as usual |
+| 90% or more, below 95% | may run them side by side, but starts nothing that does harm when it stops halfway, such as a rollout to every repo or a release | works as usual |
+| 95% or more, below 98% | starts no rollout or release either. For any other task, it waits until no teammate is running, and then starts one at a time, a reviewer before a new implementer | works as usual |
 | 98% or more | starts none, and waits for the running ones to return. At 99%, it stops the ones still at work with `TaskStop` and writes what is left into the body of their task | starts nothing new: it commits and pushes, writes what is left into the body of its task, runs `furrow sync` and returns to the lead |
 
-Fable has [a share of its own](#a-teammates-model), and the same numbers hold for that share and the teammates on
+Fable has [a share of its own](#a-teammates-model), and the rows from 95% hold for that share and the teammates on
 Fable.
 
 The implementer and the reviewer of one task work one after the other at any usage. The implementer is not kept for the
@@ -690,15 +691,18 @@ a change at 97% leaves about 30 minutes until 98%, and one at 95% leaves about 1
 Fable made about four fifths of that rise. Its share went from 35% to 100% in the same time (measured), and the share is
 half of the week's allowance, so 32.5 of the 40.9 points were Fable's. The other models used about 0.45 points an hour.
 
-### Large work waits for the reset
+### Rollouts and releases wait for the reset
 
-From 80%, a lead starts no task whose `effort` is 3 or more, and nothing that does harm when it stops halfway, such as a
-rollout to every repo. It puts the next task in the `waiting` lane with the reset as its `start` date (agreed with the
-user, 2026-12-30). The table and the steps are in the skill.
+From 90%, a lead starts no rollout to every repo and no release. It puts the next task of one in the `waiting` lane with
+the reset as its `start` date (agreed with the user, 2026-12-30). The steps are in the skill. Other tasks do not wait: a
+teammate that stops at 98% leaves its commits on the branch and what is left in the body of the task, and the next one
+goes on from there.
 
-**Why 80%.** At the 2.2 points an hour above, the usage goes from 80% to 98% in about 8 hours. With several leads at work,
-it rose from 81.6% to 85.4% between 2026-12-29 22:17 and 2026-12-30 00:28 (measured), which is about 1.7 points an hour.
-The limit is an estimate: nobody has measured what one task uses, and `effort` stands in for it.
+**Why 90%.** At the 2.2 points an hour above, the usage goes from 90% to 98% in about 3 hours 40 minutes. A rollout of a
+patch release fits into that: the pins of glyph v8.1.2 were in 25 repos 56 minutes after the hub's pin moved (commit
+times, 2026-12-28). A rollout of a major release can take days: that of glyph v8.0.0 began with its tag on 2026-12-04, at
+97% of the week, and ended on 2026-12-07. It stopped for more than two days on the way, over the reset of 2026-12-06, and
+went on from the body of its task.
 
 **Why a `start` date.** Once the date has passed, `furrow brief` lists the task under "start passed", and `furrow lint`
 warns about it as `start-passed`. Both do so for a task whose epic is not active (measured on a copy of the board, furrow
