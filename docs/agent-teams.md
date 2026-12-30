@@ -699,9 +699,10 @@ teammate that stops at 98% leaves its commits on the branch and what is left in 
 goes on from there.
 
 **Why 90%.** At the 2.2 points an hour above, the usage goes from 90% to 98% in about 3 hours 40 minutes. A rollout of a
-patch release fits into that: the pins of glyph v8.1.2 were in 24 repos 56 minutes after the hub's pin moved (commit
-times, 2026-12-28). A rollout of a major release can take days from any start: that of glyph v8.0.0 ran from its tag on
-2026-12-04 to 2026-12-07. It stopped for more than two days on the way, and went on from the body of its task.
+patch release fits into that: the pins of glyph v8.1.2 were in 25 repos 56 minutes after the hub's pin moved (commit
+times, 2026-12-28). A rollout of a major release can take days: that of glyph v8.0.0 began with its tag on 2026-12-04, at
+97% of the week, and ended on 2026-12-07. It stopped for more than two days on the way, over the reset of 2026-12-06, and
+went on from the body of its task.
 
 **Why a `start` date.** Once the date has passed, `furrow brief` lists the task under "start passed", and `furrow lint`
 warns about it as `start-passed`. Both do so for a task whose epic is not active (measured on a copy of the board, furrow
