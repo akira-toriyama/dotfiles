@@ -71,7 +71,7 @@ Nothing happens while another handover of <epic> is open, or while a teammate of
 this lead has not been stopped (--no-start does not ask for teammates).
 
   --body-file <file>  the handover: the draft that `claude-lead-brief <epic>`
-                      prints, with "## 次の一手" and "## 人間の答え待ち" added
+                      prints, with "## 次の一手" added
   --no-start          only write and publish the task
   <note>              words of the human for the next lead, in one argument;
                       after `--` when they begin with a dash
@@ -147,12 +147,13 @@ fi
 
 if [ -n "$file" ]; then
   [ -f "$file" ] || die "no file $file"
-  # claude-lead-brief prints neither, and reads the second one at the next handover.
+  # claude-lead-brief leaves the first one to the lead. It prints the second one, and
+  # reads it at the next handover.
   for heading in '## 次の一手' '## 人間の答え待ち'; do
     grep -q "^$heading" "$file" || die "$file has no \"$heading\" section. Write it first."
   done
 elif [ -z "$task" ]; then
-  die "this session has written no handover of $epic. Add \"## 次の一手\" and \"## 人間の答え待ち\" to the draft that \`claude-lead-brief $epic\` prints, then pass that file with --body-file."
+  die "this session has written no handover of $epic. Add \"## 次の一手\" to the draft that \`claude-lead-brief $epic\` prints, then pass that file with --body-file."
 fi
 
 if [ "$start" = true ]; then

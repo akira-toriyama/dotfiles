@@ -151,25 +151,29 @@ lead からは申請しない。人間に交代を頼まれたときも、手順
    返ってきた teammate は `TaskStop` で止める。review 待ちで返ってきた task も、次の review 役を起こさない。その pull
    request は、2 の下書きに出る。
 2. 引き継ぎの本文を、自分の scratchpad のファイルに書く。
+   - 先に、人間に聞いて答えの無い質問を、projects の CLAUDE.md の 3 節のとおり task にする。
    - `furrow sync && claude-lead-brief <epic> > <scratchpad>/handover.md` を、サンドボックスの外で実行する。下書きが
      Markdown で出る: 進み、開いている pull request、残った worktree、残りの task、この lead の始まりの後に merge された
-     pull request、前の引き継ぎの「人間の答え待ち」。exit 1 は、読めなかったものがあることを示す。下書きの
-     「読めなかった」のところは、自分で調べて埋める。
-   - 下書きに、command が出さない 2 つの節を足す。無いファイルは、4 の command が断る。
-     - `## 次の一手`: 次にすることとその理由、pull request の無い済んだこと。task の本文の節を読ませるときは、題だけで
-       なく、そのまま打てる `furrow show <id> --section '<見出し>'` を書く。
-     - `## 人間の答え待ち`: 答えの出ていない質問。前の引き継ぎのものも、まだ答えが無ければここに移す。無ければ
-       「- 無し。」と書く。
+     pull request、人間の答え待ち。exit 1 は、読めなかったものがあることを示す。下書きの「読めなかった」のところは、
+     自分で調べて埋める。
+   - 下書きの `## 人間の答え待ち` には、label `question` の `waiting` の task が、この epic と `fleet/question` の分だけ
+     並ぶ。ほかの epic の質問は、その epic の lead が持つ。task の下に前の引き継ぎの文章が出たら、答えの無い質問を task に
+     して下書きを作り直し、作り直した下書きからその文章を消す。
+   - 下書きに、command が出さない `## 次の一手` を足す。無いファイルは、4 の command が断る。書くのは、次にすることと
+     その理由、pull request の無い済んだこと。task の本文の節を読ませるときは、題だけでなく、そのまま打てる
+     `furrow show <id> --section '<見出し>'` を書く。
    - 決まったことは、それが変える task の本文に書く。epic 全体の決定だけは、`furrow note <epic>` で epic の本文に書く。
    - epic の本文に「lead の交代」の節があれば、残すものを下書きか task の本文に移す。
 3. 人間に交代を申請する。引き継ぎは task として渡す。その task は、YES の後に 4 の command が作るので、自分では作らない。
    質問は、行うことを 3 つとも名指しする: 「引き継ぎ task を作り、新しいタブで次の lead を起動し、このタブを閉じて、
    lead を交代していいですか？」。auto mode は、人間が何を承認したかを会話から読む。同じメッセージで最後の報告
-   （projects の CLAUDE.md の 3 節）をし、「人間の答え待ち」を全部入れる。
+   （projects の CLAUDE.md の 3 節）をし、「人間の答え待ち」の task の題を全部入れる。
 4. 人間が YES と答えたら、`claude-lead-handover <epic> --body-file <scratchpad>/handover.md` を、サンドボックスの外で
    1 回実行する。YES に一言が添えてあれば、変えずに最後の引数で渡す: `… '<一言>'`。command は、引き継ぎ task を作り、
    board を sync し、次の lead を起動する。次の lead が動き出すと、このタブは会話ごと閉じる。
-   - YES と一緒に質問の答えが返ってきたら、command の前に、task の本文と引き継ぎのファイルに反映する。
+   - 3 の報告で聞いた質問は、command の前に、3 節のとおりに片付ける: 答えは task に書き、答えの無いものは task にする。
+     1 つでもあれば、`claude-lead-brief <epic>` を打ち直し、引き継ぎのファイルの `## 人間の答え待ち` の節を、出たものに
+     入れ替える。
    - epic の本文に「lead の交代」の節があれば、command の前に消す:
      `furrow edit <epic> --body-file <path> --expect-updated <updated>`。`<updated>` は、本文を読んだときの
      `furrow show <epic> --json` の `updated`。
