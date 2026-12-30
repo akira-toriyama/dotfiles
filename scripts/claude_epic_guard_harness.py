@@ -1,12 +1,12 @@
-"""What the test files of claude-epic-guard share: the furrow stub, and one run of the
-hook.
+"""What the test files of claude-epic-guard share: the stubs of furrow and projects, and
+one run of the hook.
 
 The tests are in several files because scripts/run_tests.py runs the files in parallel:
 almost all of their time is spent waiting for the hook, which they start more than 500
 times.
 
-furrow is replaced by a stub at the head of PATH: the real one would make the
-results depend on this machine's board config.
+furrow and projects are replaced by stubs at the head of PATH: the real ones would make
+the results depend on this machine's board and its config.
 """
 
 from __future__ import annotations
@@ -43,11 +43,13 @@ path        = "{OTHER_BOARD}"
 RECOMMENDED = {
     "epic_default_lane": "someday",
     "epic_active_lane": "active",
+    "epic_done_lane": "achieved",
     "epic_closed_lanes": ["achieved", "dropped"],
 }
 RENAMED = {
     "epic_default_lane": "later",
     "epic_active_lane": "now",
+    "epic_done_lane": "shipped",
     "epic_closed_lanes": ["shipped", "rejected"],
 }
 
@@ -86,6 +88,30 @@ GLYPH_EPIC = json.dumps(
     }
 )
 
+# The stub of `projects epic-state --json`. It leaves FURROW_DIR, FURROW_BOARD and its
+# arguments in STUB_LOG.projects.
+PROJECTS_STUB = """#!/bin/bash
+printf '%s|%s|%s\\n' "${FURROW_DIR:-}" "${FURROW_BOARD:-}" "$*" >>"$STUB_LOG.projects"
+printf '%s\\n' "$STUB_STATES"
+exit "${STUB_STATES_EXIT:-0}"
+"""
+
+
+def epic_row(state: str | None, id: str = "e-1", **left: str) -> dict[str, object]:
+    """A row of `projects epic-state --json`, with the tasks left as id=lane (`_` for
+    the `-` of an id)."""
+    return {
+        "id": id,
+        "title": f"the title of {id}",
+        "state": state,
+        "next": f"what to do about {id}",
+        "left": [
+            {"id": task.replace("_", "-"), "title": "a task", "lane": lane}
+            for task, lane in left.items()
+        ],
+    }
+
+
 CLOSE = "epic の close です: "
 CLOSE_SWITCH = "epic の close と active epic の切り替えです: "
 SWITCH = "active epic の切り替えです: "
@@ -107,11 +133,13 @@ class Result:
         proc: subprocess.CompletedProcess[str],
         log: list[str],
         hooks: list[str],
+        states: list[str],
         cpu: float,
     ) -> None:
         self.proc = proc
         self.log = log
         self.hooks = hooks
+        self.states = states
         self.cpu = cpu
 
     @property
@@ -132,9 +160,10 @@ class Result:
 
 
 @functools.cache
-def bin_dir(furrow: bool) -> Path:
-    """The directory at the head of the hook's PATH: jq and, with furrow, the stub.
-    jq's own directory would let the real furrow through, which stands next to it.
+def bin_dir(furrow: bool, projects: bool) -> Path:
+    """The directory at the head of the hook's PATH: jq and the stubs asked for. jq's
+    own directory would let the real furrow and projects through, which stand next to
+    it.
 
     One for all the runs of a file: macOS takes about 140 ms to start a script that
     was just written, and 8 ms from its second start on."""
@@ -145,10 +174,14 @@ def bin_dir(furrow: bool) -> Path:
     atexit.register(tmp.cleanup)
     where = Path(tmp.name)
     (where / "jq").symlink_to(jq)
-    if furrow:
-        stub = where / "furrow"
-        stub.write_text(STUB)
-        stub.chmod(0o755)
+    for name, text, wanted in (
+        ("furrow", STUB, furrow),
+        ("projects", PROJECTS_STUB, projects),
+    ):
+        if wanted:
+            stub = where / name
+            stub.write_text(text)
+            stub.chmod(0o755)
     return where
 
 
@@ -171,16 +204,23 @@ def run(
     epic: str | None = None,
     hooks: dict[str, int] | None = None,
     hook_reads_stdin: bool = False,
+    projects: bool = True,
+    states: object = (epic_row("close"),),
+    states_exit: int = 0,
 ) -> Result:
     with tempfile.TemporaryDirectory() as tmp:
         log = Path(tmp) / "furrow.log"
         env = {
-            "PATH": os.pathsep.join([str(bin_dir(furrow)), "/usr/bin", "/bin"]),
+            "PATH": os.pathsep.join(
+                [str(bin_dir(furrow, projects)), "/usr/bin", "/bin"]
+            ),
             "HOME": tmp,
             "STUB_STORE": store,
             "STUB_EXIT": str(furrow_exit),
             "STUB_LOG": str(log),
             "STUB_LANES": json.dumps(lanes)[1:-1],
+            "STUB_STATES": states if isinstance(states, str) else json.dumps(states),
+            "STUB_STATES_EXIT": str(states_exit),
         }
         if dir_store is not None:
             env["STUB_DIR_STORE"] = dir_store
@@ -214,10 +254,11 @@ def run(
             preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CPU, (HANG, HANG)),
         )
         cpu = children_cpu() - before
-        lines = log.read_text().splitlines() if log.exists() else []
-        hooklog = Path(f"{log}.hooks")
-        ran = hooklog.read_text().splitlines() if hooklog.exists() else []
-        return Result(proc, lines, ran, cpu)
+        lines, ran, asked = (
+            where.read_text().splitlines() if where.exists() else []
+            for where in (log, Path(f"{log}.hooks"), Path(f"{log}.projects"))
+        )
+        return Result(proc, lines, ran, asked, cpu)
 
 
 def bash(

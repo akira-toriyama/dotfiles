@@ -22,7 +22,7 @@
 #
 # A board names its epic lanes itself, so the guard knows a lane by the role
 # `furrow board --json` gives it (epic_default_lane, epic_active_lane,
-# epic_closed_lanes) and holds no epic lane name.
+# epic_done_lane, epic_closed_lanes) and holds no epic lane name.
 #
 # A subagent gets a DENY, not an ask. A non-interactive subagent has nobody to
 # answer a dialog and stops for good — measured on the first version of
@@ -39,6 +39,16 @@
 # sandbox, on its own; the board is writable there because dotfiles adds each
 # board to sandbox.filesystem.allowWrite (modify_settings.json, item 23).
 
+# A finish is a close that says the goal is met: a done, or a move into the lane
+# a done writes (epic_done_lane). It is DENIED while the epic has tasks left, a
+# waiting one included, and while it has no task at all (user decision
+# 2026-12-30, projects t-z1n0). `projects epic-state` holds that rule, and the
+# deny reason carries its verdict, the tasks left and what it says to do next.
+# It gives no verdict on a standing epic or on one that is closed already, and
+# those are asked about like any other lane change. So is a close into another
+# closed lane, which gives the goal up. When the verdict cannot be read, the
+# dialog says so and asks.
+#
 # Before it asks about a close, a repo of the epic may hold the close back: a
 # clone that holds scripts/pre-epic-done.sh runs it with the epic id, and its
 # exit 1 DENIES the close with the script's output as the reason, so the
@@ -183,8 +193,8 @@
 #     <id> bin`), a quoted flag (`furrow "--lane" bin set <id>`) or a redirection
 #     there stops the match. A call nested deeper than 8 substitutions is not read.
 #   - the close in a `furrow epic move <id> "$LANE"`: a lane the shell supplies
-#     has no role here, so the dialog names a move, and no repo of the epic is
-#     asked whether it holds the close.
+#     has no role here, so the dialog names a move, the tasks left are not
+#     looked at, and no repo of the epic is asked whether it holds the close.
 #   - a call behind a cd whose target needs the shell passes, as said above,
 #     also when that target is the real board (`cd "$REPO" && furrow epic
 #     done`). A cd that does not run before the call — in another case arm,
@@ -214,6 +224,10 @@
 #     earlier one. The plain shapes then end in the fallback and are asked
 #     about, a call that is only text in the outer body included; one built
 #     to bring the lexer back in step is missed.
+# This makes it deny a finish that is in order: a call that settles the last
+# tasks and finishes the epic too (`furrow done t-1 && furrow epic done e-1`),
+# because the verdict is read before any of it runs. The reason says to run the
+# two apart.
 # And these make it ask about a harmless call: a command whose own arguments
 # spell one (`grep furrow epic done file`), a heredoc of data announced on
 # the same line as one fed to a shell, after it (`bash <<A; cat >f <<B`) or on
@@ -947,6 +961,7 @@ EOF
 # keep holds the lanes of each call that writes a configured board, as the
 # members of a JSON object keyed by the call.
 keep=
+kept_store=()
 kept_dir=()
 kept_fd=()
 kept_fb=()
@@ -977,7 +992,8 @@ while IFS=$'\x1f' read -r i own fd fb mv; do
       [ -z "$fb" ] || export FURROW_BOARD="$fb"
       furrow board --json 2>/dev/null | jq -r '
         select(.store | type == "string") | .store,
-          ({new: .epic_default_lane, active: .epic_active_lane, closed: (.epic_closed_lanes // [])}
+          ({new: .epic_default_lane, active: .epic_active_lane, done: .epic_done_lane,
+            closed: (.epic_closed_lanes // [])}
            | tojson)' 2>/dev/null
     )
     seen_keys[seen]=$key
@@ -989,6 +1005,7 @@ while IFS=$'\x1f' read -r i own fd fb mv; do
   while IFS= read -r board; do
     if [ -n "$board" ] && [ "$store" = "$board" ]; then
       keep="$keep${keep:+,}\"$i\":${answer#*$'\n'}"
+      kept_store[i]=$store
       kept_dir[i]=$dir
       kept_fd[i]=$fd
       kept_fb[i]=$fb
@@ -1009,22 +1026,78 @@ EOF
 # The decision each call is, which for an epic depends on the lane: a name means
 # what the board of the call gives it. A move into the active lane is a switch,
 # one into a closed lane a close, and an add into the lane new epics enter is no
-# decision. A lane the shell supplies has no role here, so its move is named as
-# a move.
+# decision. .finish marks the close that says the goal is met. A lane the shell
+# supplies has no role here, so its move is named as a move.
 decided=$(printf '%s' "$plan" | jq -c --argjson boards "{$keep}" '
   [ .ops | to_entries[] | $boards["\(.key)"] as $board | select($board != null)
     | .value + {i: .key} | .lane as $lane
-    | if .kind == "epic done" then .kind = "close"
+    | if .kind == "epic done" then .kind = "close" | .finish = true
       elif .kind == "epic add" then select($lane != $board.new)
       elif .kind != "epic move" then .
       elif $lane != null and $lane == $board.active then .kind = "switch" | .opens = false
-      elif $lane != null and ($lane | IN($board.closed[])) then .kind = "close"
+      elif $lane != null and ($lane | IN($board.closed[]))
+      then .kind = "close" | .finish = ($lane == $board.done)
       else .kind = "move"
       end ]' 2>/dev/null) || exit 0
 [ -n "$decided" ] && [ "$decided" != "[]" ] || exit 0
 
 agent=$(printf '%s' "$input" | jq -r '.agent_id // empty | strings' 2>/dev/null)
 outside=$(printf '%s' "$input" | jq -r 'if .tool_input.dangerouslyDisableSandbox == true then "yes" else "" end' 2>/dev/null)
+
+# A finish needs an epic whose tasks are all over. `projects epic-state` reads the
+# board the call writes, named by FURROW_DIR, whatever board its own checkout has.
+# It prints one row per epic, whose .state is null where it gives no verdict. An
+# id the shell supplies names no epic there, so its verdict counts as not read.
+unfinished=
+unread=
+while IFS=$'\x1f' read -r -a call; do
+  [ "${#call[@]}" -gt 0 ] || continue
+  if [ "${#call[@]}" -eq 1 ]; then
+    why="epic の id がコマンドの文字に無い"
+  elif ! command -v projects >/dev/null 2>&1; then
+    why="\`projects\` のコマンドが無い"
+  else
+    why="\`projects epic-state ${call[*]:1}\` の答えを読めない"
+    told=$(
+      FURROW_DIR="${kept_store[${call[0]}]}" projects epic-state --json "${call[@]:1}" 2>/dev/null </dev/null |
+        jq -r '
+        select(type == "array" and length > 0 and all(.[]; has("state") and has("left")))
+        | "read",
+          (.[] | select(.state != null and .state != "close")
+           | "\(.id)「\(.title)」の判定: \(.state)\n残っている task: "
+             + (if .left == [] then "無し"
+                else .left | group_by(.lane) | map(.[0].lane + " の " + (map(.id) | join("、"))) | join("。")
+                end)
+             + "\n次にすること: \(.next)")' 2>/dev/null
+    )
+    if [ "${told%%$'\n'*}" = read ]; then
+      why=
+      told=${told#read}
+      told=${told#$'\n'}
+      [ -z "$told" ] || unfinished="$unfinished${unfinished:+$'\n\n'}$told"
+    fi
+  fi
+  [ -z "$why" ] || unread="$unread${unread:+。}$why"
+done <<EOF
+$(printf '%s' "$decided" | jq -r '
+  .[] | select(.finish) | [.i, (.epics[] | gsub("[\n\u001f]"; " "))]
+  | map(tostring) | join("\u001f")' 2>/dev/null)
+EOF
+if [ -n "$unfinished" ]; then
+  jq -n --arg unfinished "$unfinished" '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: ("epic はまだ閉じられません。閉じてよいのは、task があり、その全部が終わった epic だけです"
+        + "（projects の CLAUDE.md の 2 節。判定は `projects epic-state <epic>`）。\n\n"
+        + $unfinished + "\n\n"
+        + "「次にすること」のとおりにしてください。別の方法で閉じてはいけません。"
+        + "goal を達成せずにやめると人間が決めた epic は、`furrow epic move` で、やめた epic の lane に移します。"
+        + "残りの task を片付けるコマンドが同じ呼び出しにあるなら、それだけを先に実行してから、close をもう一度実行してください。")
+    }
+  }' 2>/dev/null
+  exit 0
+fi
 
 # Before a close, a repo of the epic may hold the close back until work it
 # needs is in the epic. For each epic of the close, and each repo it belongs to
@@ -1096,7 +1169,7 @@ fi
 
 # One line per command, each named as the one decision it is: a close that
 # opens an epic is one decision of the human's, and its line names both halves.
-printf '%s' "$decided" | jq --arg agent "$agent" --arg outside "$outside" '
+printf '%s' "$decided" | jq --arg agent "$agent" --arg outside "$outside" --arg unread "$unread" '
   . as $ops
   | if $agent != "" then {
     hookSpecificOutput: {
@@ -1134,6 +1207,9 @@ printf '%s' "$decided" | jq --arg agent "$agent" --arg outside "$outside" '
                        + (if .opens then "と active epic の切り替え" else "" end))
                  end) + "です: " + .op)
           | join("\n")) + "\n"
+        + (if $unread == "" then ""
+           else "終わっていない task が epic に残っていないかは、確かめられていません（" + $unread + "）。\n"
+           end)
         + "これは人が決める操作で、Claude は申請までです。"
         + "この操作をあなたが指示したのなら許可、指示していなければ拒否してください。")
     }
