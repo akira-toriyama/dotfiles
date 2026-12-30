@@ -127,9 +127,9 @@ exit 1 は、teammate の様子を読めなかったか、`--wait` の間に使�
 
 1. 返ってきた結果を、task の本文と `origin` で確かめる。`furrow sync && claude-task-check <id>` を、サンドボックスの外で
    実行する。pull request とその merge commit が入った branch、残った worktree と branch、本文の結果・見つけたもの・
-   review・review 役への引き継ぎの中身、`バグ:` の行、この task を待っていて今始められる task が出る。この command は
-   判断をしないので、出た中身は自分で読む。`not shown` の行があれば、`the rest:` のコマンドも打つ。exit 1 は、
-   読めなかったものがあることを示す。
+   review・review 役への引き継ぎの中身、`バグ:` の行、この task を待っていて今始められる task、epic の判定と次にすることが
+   出る。この command は返ってきた作業の良し悪しを判断しないので、出た中身は自分で読む。`not shown` の行があれば、
+   `the rest:` のコマンドも打つ。exit 1 は、読めなかったものがあることを示す。
 2. 作業を終えた teammate を `TaskStop` で止める。実装役も、review のために残さない。review 役は、pull request、branch、
    task の本文から始める。人間の答えを待っている teammate は止めない。`task_id` には teammate の
    名前を渡す。止めるまで、teammate の pane とプロセスは残る。Agent が `no space for a new pane` で失敗したら、結果を

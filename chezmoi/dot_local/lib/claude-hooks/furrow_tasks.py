@@ -130,12 +130,18 @@ def board_dir() -> Path:
     return Path(os.environ.get("FURROW_DIR") or BOARD)
 
 
-def furrow(board: Path, *args: str) -> Any:
-    out = run(["furrow", *args, "--json"], {**os.environ, "FURROW_DIR": str(board)})
+def ask_board(board: Path, *command: str) -> Any:
+    """The JSON of furrow, or of `projects`, which asks furrow."""
+    out = run([*command, "--json"], {**os.environ, "FURROW_DIR": str(board)})
     try:
         return json.loads(out)
     except ValueError as err:
-        raise CheckFailed(f"furrow {args[0]} printed no JSON ({err})") from None
+        name = " ".join(command[:2])
+        raise CheckFailed(f"{name} printed no JSON ({err})") from None
+
+
+def furrow(board: Path, *args: str) -> Any:
+    return ask_board(board, "furrow", *args)
 
 
 @dataclass

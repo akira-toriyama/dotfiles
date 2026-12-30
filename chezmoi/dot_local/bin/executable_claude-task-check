@@ -14,6 +14,8 @@ Where each answer comes from:
   - the text of the body: the sections that `is_wanted` picks by their headings,
     because each teammate words a heading in its own way. `furrow note` adds at
     the end, so the last sections are the newest, and they get the room first.
+  - whether its epic can be closed: `projects epic-state`, the one place that
+    computes it.
 
 It only reads, and it does not judge: the exit status says whether everything
 could be read, not whether the work is good. What cannot be read is printed as
@@ -42,6 +44,7 @@ from furrow_tasks import (  # noqa: E402
     Owned,
     Problems,
     Pull,
+    ask_board,
     ask_github,
     ask_prq,
     board_dir,
@@ -71,6 +74,8 @@ rows:
   bug       each line that starts with `バグ:` or `バグ（…）:`, cut to one row
   next      the tasks that waited for this one and can start now, without those
             in `icebox` and `bin`
+  epic      the verdict of `projects epic-state` on the epic of the task, and
+            what to do next. `-` is no verdict: the epic is standing or closed
 """
 EPILOG = """\
 exit status:
@@ -317,6 +322,20 @@ def read_next(task: dict[str, Any], board: Path, report: Report) -> None:
         report.row("next", text)
 
 
+def read_epic(task: dict[str, Any], board: Path, report: Report) -> None:
+    epic = task["epic"]
+    if not epic:
+        report.row("epic", "none")
+        return
+    try:
+        (got,) = ask_board(board, "projects", "epic-state", epic)
+        text = f"{epic}  {got['state'] or '-'}  {got['next']}"
+    except UNREADABLE as err:
+        report.unreadable("epic", epic, err)
+        return
+    report.row("epic", text)
+
+
 def check(task_id: str, board: Path) -> int:
     try:
         task = furrow(board, "show", task_id)
@@ -337,6 +356,7 @@ def check(task_id: str, board: Path) -> int:
     read_places(task, pulls, board.parent.parent, report)
     read_body(task["body"], board / "bodies" / f"{task_id}.md", report)
     read_next(task, board, report)
+    read_epic(task, board, report)
     return report.show()
 
 
