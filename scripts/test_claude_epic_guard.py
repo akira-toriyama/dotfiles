@@ -34,6 +34,9 @@ Pinned here:
      one; its exit 1 denies the close, any other exit goes on to the dialog.
   8. A decision outside the sandbox (tool_input.dangerouslyDisableSandbox
      true) → deny: there the sandbox prompt stands in for the dialog.
+  9. A finish — a done, or a move into the lane a done writes — of an epic for which
+     `projects epic-state` gives a verdict other than `close` → deny. Without a verdict
+     → ask, and the dialog says when it could not be read.
 
 The tests are in six files, which scripts/run_tests.py runs in parallel. This one has
 what the guard answers; _lexer has the text it reads as a call, _place the board a call
@@ -62,6 +65,7 @@ from claude_epic_guard_harness import (
     SWITCH,
     Result,
     bash,
+    epic_row,
     run,
 )
 
@@ -670,6 +674,155 @@ class ARepoOfTheEpicMayHoldTheClose(unittest.TestCase):
         )
         self.assertEqual(got.decision, "deny")
         self.assertIn("hold from", got.reason)
+
+
+class AnEpicWithTasksLeftIsNotFinished(unittest.TestCase):
+    """The goal of an epic is met only when no task of it is left, a waiting one
+    included (user decision 2026-12-30, projects t-z1n0). `projects epic-state` gives
+    the verdict, and the guard reads it before the human is asked."""
+
+    UNREAD = "確かめられていません"
+
+    def test_every_verdict_but_close_denies_the_finish(self) -> None:
+        for state, want in (
+            ("close", "ask"),
+            (None, "ask"),
+            ("work", "deny"),
+            ("wait", "deny"),
+            ("icebox", "deny"),
+            ("empty", "deny"),
+            ("a verdict added later", "deny"),
+        ):
+            for command in (
+                "furrow epic done e-1 --activate e-2",
+                "furrow epic move e-1 achieved",
+            ):
+                with self.subTest(state=state, command=command):
+                    got = bash(command, states=[epic_row(state)])
+                    self.assertEqual(got.decision, want)
+                    self.assertNotIn(self.UNREAD, got.reason)
+
+    def test_the_reason_has_the_verdict_the_tasks_left_and_the_next_step(self) -> None:
+        got = bash(
+            "furrow epic done e-1",
+            states=[epic_row("wait", t_1="waiting", t_2="backlog", t_3="waiting")],
+        )
+        self.assertIn(
+            "e-1「the title of e-1」の判定: wait\n"
+            "残っている task: backlog の t-2。waiting の t-1、t-3\n"
+            "次にすること: what to do about e-1\n",
+            got.reason,
+        )
+        empty = bash("furrow epic done e-1", states=[epic_row("empty")])
+        self.assertIn("残っている task: 無し\n", empty.reason)
+
+    def test_only_the_epics_that_are_not_over_are_named(self) -> None:
+        got = bash(
+            "furrow epic move e-1 e-2 e-3 achieved",
+            states=[
+                epic_row("close"),
+                epic_row("work", "e-2", t_1="ready"),
+                epic_row("icebox", "e-3", t_2="icebox"),
+            ],
+        )
+        self.assertEqual(got.decision, "deny")
+        self.assertEqual(len(got.states), 1)
+        self.assertNotIn("e-1", got.reason)
+        self.assertIn("e-2「", got.reason)
+        self.assertIn("e-3「", got.reason)
+
+    def test_the_verdict_is_of_the_board_the_call_writes(self) -> None:
+        for command, kw in (
+            ("furrow epic done 'e-1'", {}),
+            ("FURROW_BOARD=x furrow epic done --note why e-1", {}),
+            ("FURROW_DIR=/x furrow epic done e-1", {"dir_store": BOARD}),
+        ):
+            with self.subTest(command=command):
+                got = bash(command, **kw)
+                self.assertEqual(got.states, [f"{BOARD}||epic-state --json e-1"])
+        other = bash("furrow epic done e-1", store=OTHER_BOARD)
+        self.assertEqual(other.states, [f"{OTHER_BOARD}||epic-state --json e-1"])
+
+    def test_the_board_says_which_lane_a_done_writes(self) -> None:
+        for lane, lanes, want in (
+            ("achieved", RECOMMENDED, "deny"),
+            ("dropped", RECOMMENDED, "ask"),
+            ("standing", RECOMMENDED, "ask"),
+            ("active", RECOMMENDED, "ask"),
+            ("shipped", RENAMED, "deny"),
+            ("rejected", RENAMED, "ask"),
+            ("achieved", RENAMED, "ask"),
+        ):
+            with self.subTest(lane=lane, done=lanes["epic_done_lane"]):
+                got = bash(
+                    f"furrow epic move e-1 {lane}",
+                    lanes=lanes,
+                    states=[epic_row("work", t_1="ready")],
+                )
+                self.assertEqual(got.decision, want)
+                self.assertEqual(len(got.states), 1 if want == "deny" else 0)
+
+    def test_a_verdict_that_cannot_be_read_is_told_to_the_human(self) -> None:
+        for name, kw in (
+            ("no command", {"projects": False}),
+            ("a failure", {"states": "", "states_exit": 2}),
+            ("no JSON", {"states": "usage: projects"}),
+            ("no row", {"states": []}),
+            ("a row without a verdict", {"states": [{"id": "e-1"}]}),
+        ):
+            with self.subTest(name):
+                got = bash("furrow epic done e-1", **kw)
+                self.assertEqual(got.decision, "ask")
+                lines = got.reason.split("\n")
+                self.assertEqual(lines[0], CLOSE + "furrow epic done e-1")
+                self.assertIn(self.UNREAD, lines[1])
+
+    def test_an_epic_the_command_does_not_name_is_not_read(self) -> None:
+        """Without a name, `projects epic-state` would judge every open epic."""
+        for command in (
+            "echo e-1 | xargs furrow epic done",
+            "echo e-1 | xargs -I{} furrow epic move achieved",
+        ):
+            with self.subTest(command=command):
+                got = bash(command, states=[epic_row("work", t_1="ready")])
+                self.assertEqual(got.decision, "ask")
+                self.assertEqual(got.states, [])
+        got = bash("echo e-1 | xargs furrow epic done")
+        self.assertIn(self.UNREAD, got.reason)
+
+    def test_one_finish_that_is_not_in_order_denies_the_whole_call(self) -> None:
+        got = bash(
+            "furrow epic move e-9 active; furrow epic done e-1",
+            states=[epic_row("wait", t_1="waiting")],
+        )
+        self.assertEqual(got.decision, "deny")
+        self.assertEqual(len(got.states), 1)
+
+    def test_it_is_read_before_the_repos_of_the_epic_are_asked(self) -> None:
+        got = bash(
+            "furrow epic done e-1",
+            epic=GLYPH_EPIC,
+            hooks={"akira-toriyama/glyph": 1},
+            states=[epic_row("work", t_1="ready")],
+        )
+        self.assertIn("の判定: work", got.reason)
+        self.assertEqual(got.hooks, [])
+
+    def test_a_subagent_and_a_call_outside_the_sandbox_get_the_verdict(self) -> None:
+        for kw in ({"agent": "a1"}, {"outside": True}):
+            with self.subTest(**kw):
+                got = bash(
+                    "furrow epic done e-1",
+                    states=[epic_row("wait", t_1="waiting")],
+                    **kw,
+                )
+                self.assertEqual(got.decision, "deny")
+                self.assertIn("の判定: wait", got.reason)
+
+    def test_a_scratch_board_is_not_judged(self) -> None:
+        got = bash("furrow epic done e-1", store=SCRATCH, states=[epic_row("work")])
+        self.assertIsNone(got.decision)
+        self.assertEqual(got.states, [])
 
 
 if __name__ == "__main__":
