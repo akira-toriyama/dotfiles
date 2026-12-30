@@ -72,7 +72,7 @@ flowchart TD
 ## GitHub / CI
 
 - **`main` が唯一の恒久の branch**（`rebuild` は 2026-05-27 に吸収して削除した。CI も main に対する 1 本の実行）。作業には短命の feature branch を切り、**PR を通して `main` に squash-merge する**（直接 push はしない）。
-- **流れ**: `git checkout -b wo/<topic>` → 論理的な単位で commit → `git push -u origin <branch>` → `gh pr create` → CI 緑 → `gh pr merge --squash`（`--auto` でよい）。実例は [docs/operations.md](docs/operations.md) にある。
+- **流れ**: `git checkout -b wo/<topic>` → 論理的な単位で commit → `git push -u origin <branch>` → `gh pr create` → merge。merge の条件と手順は、projects の [CLAUDE.md](https://github.com/akira-toriyama/projects/blob/main/CLAUDE.md) の 4 節に従う。コマンドの実例は [docs/operations.md](docs/operations.md) にある。
 - **commit メッセージは gitmoji 駆動**（`<:gitmoji:>[(<scope>)]<sigil> <subject>`。版の信号を運ぶのは sigil で、gitmoji は何も決めない。Conventional の `<type>` の語は廃止した）。規約の正本は .github の [CONTRIBUTING.md](https://github.com/akira-toriyama/.github/blob/main/CONTRIBUTING.md)（[docs/commit-convention.md](docs/commit-convention.md) は fleet が配る案内で、機械の検査は `glyph lint`）。**push の前に: `glyph lint --range origin/main..HEAD`**（履歴には廃止した形式の commit がまだ残っているので、`git log` を手本にしない）。
 - **CI の job（[.github/workflows/ci.yml](.github/workflows/ci.yml)、push と PR で起動）**:
   - `nix flake check --no-build` — Nix の型 / eval の検査（Linux runner）
@@ -80,7 +80,7 @@ flowchart TD
   - `script test` — `scripts/` の unittest。**同じコマンドが手元でも動く**: `nix develop .#lint --command python3 scripts/run_tests.py`
   - 規約の検査 — `chezmoi/` の下の shebang 付きスクリプトに、`executable_` prefix を強制する（例外: `run_*` / `modify_*` / `.chezmoiscripts/`）
   - `chezmoi templates render` — すべての `.tmpl` を `execute-template` で検証する
-- **merge の前に CI の緑を確かめる。** 失敗したら、**新しい commit** で直す（`--amend` / `--force` push / 履歴の書き換えが許されるかの正本は、「作業の絶対ルール」の 4）。
+- **CI が失敗したら、新しい commit で直す**（`--amend` / `--force` push / 履歴の書き換えが許されるかの正本は、「作業の絶対ルール」の 4）。
 
 ## secret の扱い（必ず守る）
 

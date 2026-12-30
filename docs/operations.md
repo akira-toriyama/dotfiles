@@ -2,6 +2,7 @@
 
 > For the iron rules, the ownership split and the decision flows, see [CLAUDE.md](../CLAUDE.md). This document is a recipe book for "how to actually operate things".
 > Every task here runs on **main alone + the PR flow** ([the GitHub / CI section of CLAUDE.md](../CLAUDE.md)).
+> Section 4 of the [CLAUDE.md in projects](https://github.com/akira-toriyama/projects/blob/main/CLAUDE.md) says when a pull request may be merged.
 
 ---
 
@@ -36,7 +37,8 @@ git commit -m ":memo:(chord)= sync the chord config into the chezmoi source"
 glyph lint --range origin/main..HEAD   # always before pushing
 git push -u origin wo/sync-chord-config
 gh pr create --title "..." --body "..."
-gh pr merge --auto --squash
+# Once section 4 of the CLAUDE.md in projects allows the merge:
+gh pr merge <PR#> -R akira-toriyama/dotfiles --squash
 
 # ⑤ After the merge, bring main to live. The bodies match already, but a run_onchange_
 #    script (chord-validate) is still to run.
@@ -91,8 +93,8 @@ git push -u origin wo/add-foo-cask
 gh pr create
 # CI's "Verify casks installed" catches a typo in the cask name
 
-# 7. After the merge, reflect it on this machine
-gh pr merge <PR#> --auto --squash
+# 7. Merge once section 4 of the CLAUDE.md in projects allows it, then reflect it on this machine
+gh pr merge <PR#> -R akira-toriyama/dotfiles --squash
 git checkout main && git pull
 sudo /run/current-system/sw/bin/darwin-rebuild switch --flake .#default --impure
 # Effectively a no-op if you already trial-installed it by hand
