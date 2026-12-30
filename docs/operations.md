@@ -87,8 +87,8 @@ nix run .#darwin-rebuild -- build --flake .#default --impure
 # 6. PR
 git checkout -b wo/add-foo-cask
 git add system/modules/homebrew.nix
+git commit -m ":sparkles:(homebrew)^ declare the foo cask"
 glyph lint --range origin/main..HEAD   # always before pushing
-git commit -m ":sparkles:(homebrew) declare the foo cask"
 git push -u origin wo/add-foo-cask
 gh pr create
 # CI's "Verify casks installed" catches a typo in the cask name
