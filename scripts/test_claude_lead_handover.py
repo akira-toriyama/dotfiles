@@ -509,7 +509,7 @@ class RefusesBeforeTheFirstWrite(Fixture):
                 words = ("has written no handover", "`claude-lead-brief e-aaaa`")
                 self.assert_refused(p, *words, "--body-file")
 
-    def test_a_file_without_what_only_the_lead_knows(self) -> None:
+    def test_a_file_without_a_section_that_the_next_lead_needs(self) -> None:
         for heading in ("## 次の一手", "## 人間の答え待ち"):
             with self.subTest(heading):
                 text = BODY.replace(heading, f"### {heading}")

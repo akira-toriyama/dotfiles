@@ -7,9 +7,12 @@ What is pinned:
      share one, and a URL in a body names the task's own only in a repo that never
      gets the lines of furrow's `apply`
   3. a worktree whose process is gone is printed, whoever it belongs to
-  4. the handover tasks: they are neither work nor progress, and what the human had
-     not answered comes from the newest one
-  5. what cannot be read is 読めなかった with exit 1, never 無し, and the rest is
+  4. the handover tasks are neither work nor progress
+  5. the questions that wait for the human: the tasks of this epic and of
+     fleet/question, then the text of the newest handover that is not a task. A
+     draft that becomes the next handover brings back that text, and none of the
+     lines that the command printed
+  6. what cannot be read is 読めなかった with exit 1, never 無し, and the rest is
      still printed
 
 The stubs of furrow, prq, gh and ps, and the repository, are those of the tests of
@@ -82,6 +85,14 @@ class Brief(Fixture):
         created = f"2026-12-{day}T00:00:00Z"
         self.members[-1].update(labels=["lead-handover"], created=created)
 
+    def questions(self, *rows: tuple[str, str, str | None]) -> None:
+        """What `furrow ls` prints: the id, the epic and the start of each."""
+        tasks = [
+            {"id": id, "title": f"the title of {id}", "epic": epic, "start": start}
+            for id, epic, start in rows
+        ]
+        self.write("furrow-ls", json.dumps(tasks))
+
     def answers(self, **pulls: dict[str, Any]) -> None:
         self.write("gh", json.dumps({"data": {"r0": pulls}}))
 
@@ -114,7 +125,8 @@ class Brief(Fixture):
 
 MERGED = "この lead の始まり"
 WAITING = "## 人間の答え待ち"
-LAST = "前の引き継ぎ"
+ASKED = "人間の答え待ち"
+LEFT = "の文章で、task でないもの。答えの無い質問は task にし、この行から下を消す:"
 
 
 class Whole(Brief):
@@ -143,6 +155,7 @@ class Whole(Brief):
         self.write("ps", "70 claude --agent-id t-aaaa-impl@session-1 --key k\n")
         tree = self.worktree("one", "wo/one", 70)
         (tree / "new").write_text("x", encoding="utf-8")
+        self.questions(("t-eeee", "e-aaaa", "2026-12-29T01:00:00Z"))
         self.handover("t-hhhh", 27, "## 次の一手", "- a", WAITING, "", "- one", "- two")
         p = self.brief()
         self.assertEqual((p.returncode, p.stderr), (0, ""))
@@ -183,9 +196,11 @@ NOW の時点（`claude-lead-brief` の出力）。
 
 - 12-27 19:09 dotfiles#4 [[t-ffff]]
 
-## 前の引き継ぎ
+## 人間の答え待ち
 
-[[t-hhhh]]（`done`）の「人間の答え待ち」:
+- [[t-eeee]] the title of t-eeee（[[e-aaaa]]、`start` 12-29 10:00）
+
+前の引き継ぎ [[t-hhhh]]（`done`）{LEFT}
 
 - one
 - two
@@ -193,7 +208,14 @@ NOW の時点（`claude-lead-brief` の出力）。
         )
         self.assertEqual(sum("api graphql" in c for c in self.calls("gh")), 1)
         self.assertEqual(self.calls("prq"), ["akira-toriyama/dotfiles#5"])
-        self.assertEqual(self.calls("furrow"), ["show e-aaaa --json"])
+        asked = "epic:e-aaaa,fleet/question label:question lane:waiting"
+        self.assertEqual(
+            self.calls("furrow"),
+            [
+                "show e-aaaa --json",
+                f"ls --all-repos --sort start --reverse -q {asked} --json",
+            ],
+        )
 
     def test_an_epic_with_nothing_left(self) -> None:
         self.member("t-aaaa", "done")
@@ -284,26 +306,61 @@ class Worktrees(Brief):
         )
 
 
-class Handovers(Brief):
-    def test_the_newest_one_counts_and_none_is_work(self) -> None:
+class Questions(Brief):
+    def test_the_tasks(self) -> None:
+        self.questions(
+            ("t-aaaa", "e-ques", "2026-12-28T15:00:00Z"), ("t-bbbb", "e-aaaa", None)
+        )
+        there = "（fleet/question、`start` 12-29 00:00）"
+        here = "（[[e-aaaa]]、`start` 無し）"
+        self.assertEqual(
+            self.sections(self.brief())[ASKED],
+            [
+                f"- [[t-aaaa]] the title of t-aaaa{there}",
+                f"- [[t-bbbb]] the title of t-bbbb{here}",
+            ],
+        )
+
+    def test_the_newest_handover_counts_and_none_is_work(self) -> None:
         self.handover("t-old2", 27, WAITING, "- two", "", "### more", "- three", "## z")
         self.handover("t-old1", 26, WAITING, "- one")
         self.member("t-aaaa", "ready")
         self.handover("t-old3", 25, WAITING, "- zero", lane="bin")
         found = self.sections(self.brief())
-        head = "[[t-old2]]（`done`）の「人間の答え待ち」:"
-        self.assertEqual(found[LAST], [head, "", "- two", "", "### more", "- three"])
+        head = f"前の引き継ぎ [[t-old2]]（`done`）{LEFT}"
+        self.assertEqual(found[ASKED], [head, "", "- two", "", "### more", "- three"])
         self.assertEqual(found["進み"], ["0/1 本が終わった（`ready` 1）。"])
         self.assertNotIn("t-old", "\n".join(found["残りの task"]))
         self.assertEqual(self.calls("gh"), [])
 
-    def test_the_note_that_closed_it_is_no_answer_to_wait_for(self) -> None:
-        self.handover("t-old1", 26, WAITING, "", "- one", "", "理解した。")
-        self.assertEqual(self.sections(self.brief())[LAST][1:], ["", "- one"])
+    def test_an_open_handover_that_nobody_has_read(self) -> None:
+        self.handover("t-old1", 26, WAITING, "- [[t-aaaa]] を消すか。", lane="ready")
+        rows = self.sections(self.brief())[ASKED]
+        self.assertEqual(rows[0], f"前の引き継ぎ [[t-old1]]（`ready`）{LEFT}")
+        self.assertEqual(rows[1:], ["", "- [[t-aaaa]] を消すか。"])
 
-    def test_nothing_below_the_heading(self) -> None:
-        self.handover("t-old1", 26, WAITING, "", "## z")
-        self.assertEqual(self.sections(self.brief())[LAST][-1], "- 無し。")
+    def test_a_draft_that_became_the_next_handover(self) -> None:
+        self.questions(
+            ("t-aaaa", "e-ques", "2026-12-28T15:00:00Z"), ("t-bbbb", "e-aaaa", None)
+        )
+        self.handover("t-old1", 26, WAITING, "- one", "", "理解した。")
+        first = self.brief()
+        self.assertIn("- one", self.sections(first)[ASKED])
+        # The human has answered both, and nobody has made a task of the text.
+        self.questions()
+        self.handover("t-old2", 27, first.stdout, "## 次の一手", "", "- x")
+        head = f"前の引き継ぎ [[t-old2]]（`done`）{LEFT}"
+        self.assertEqual(self.sections(self.brief())[ASKED], [head, "", "- one"])
+
+    def test_a_handover_that_holds_no_text(self) -> None:
+        self.questions(("t-aaaa", "e-aaaa", None))
+        row = "- [[t-aaaa]] the title of t-aaaa（[[e-aaaa]]、`start` 無し）"
+        for day, below in enumerate(((), ("- 無し。",), (row,), ("理解した。",)), 1):
+            with self.subTest(below=below):
+                self.handover(f"t-old{day}", 10 + day, WAITING, "", *below)
+                self.assertEqual(self.sections(self.brief())[ASKED], [row])
+        self.questions()
+        self.assertEqual(self.sections(self.brief())[ASKED], ["- 無し。"])
 
 
 class Unreadable(Brief):
@@ -320,7 +377,7 @@ class Unreadable(Brief):
         found = self.sections(p, 1)
         self.assertEqual(found["開いている pull request"], ["- 読めなかった"])
         self.assertEqual(found[MERGED], ["- 読めなかった"])
-        self.assertEqual(found[LAST], ["- 無し。"])
+        self.assertEqual(found[ASKED], ["- 無し。"])
         self.assertIn("claude-lead-brief: the pull requests: gh failed: ", p.stderr)
         self.assertIn("claude-lead-brief: GitHub could not be reached", p.stderr)
 
@@ -380,12 +437,29 @@ class Unreadable(Brief):
     def test_the_last_handover(self) -> None:
         self.handover("t-old1", 26, "## z")
         p = self.brief()
-        self.assertEqual(self.sections(p, 1)[LAST][-1], "- 読めなかった")
+        row = "- 前の引き継ぎ [[t-old1]] は読めなかった"
+        self.assertEqual(self.sections(p, 1)[ASKED], [row])
         self.assertIn(
             f"claude-lead-brief: t-old1: its body has no `{WAITING}`", p.stderr
         )
         (self.board / "bodies" / "t-old1.md").unlink()
-        self.assertEqual(self.sections(self.brief(), 1)[LAST][-1], "- 読めなかった")
+        self.assertEqual(self.sections(self.brief(), 1)[ASKED], [row])
+
+    def test_the_questions(self) -> None:
+        self.handover("t-old1", 26, WAITING, "- one")
+        (self.root / "furrow-ls").unlink()
+        p = self.brief()
+        self.assertEqual(
+            self.sections(p, 1)[ASKED],
+            [
+                "- 読めなかった",
+                "",
+                f"前の引き継ぎ [[t-old1]]（`done`）{LEFT}",
+                "",
+                "- one",
+            ],
+        )
+        self.assertIn("claude-lead-brief: the questions: furrow failed: ", p.stderr)
 
     def test_the_epic(self) -> None:
         (self.board / "bodies" / "t-aaaa.md").unlink()
