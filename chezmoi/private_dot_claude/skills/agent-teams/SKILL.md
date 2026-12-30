@@ -167,13 +167,14 @@ lead からは申請しない。人間に交代を頼まれたときも、手順
 3. 人間に交代を申請する。引き継ぎは task として渡す。その task は、YES の後に 4 の command が作るので、自分では作らない。
    質問は、行うことを 3 つとも名指しする: 「引き継ぎ task を作り、新しいタブで次の lead を起動し、このタブを閉じて、
    lead を交代していいですか？」。auto mode は、人間が何を承認したかを会話から読む。同じメッセージで最後の報告
-   （projects の CLAUDE.md の 3 節）をし、「人間の答え待ち」の task の題を全部入れる。
+   （projects の CLAUDE.md の 3 節）をし、「人間の答え待ち」の task の質問を全部入れる。質問は、題ではなく、その task の
+   本文の先頭にある。
 4. 人間が YES と答えたら、`claude-lead-handover <epic> --body-file <scratchpad>/handover.md` を、サンドボックスの外で
    1 回実行する。YES に一言が添えてあれば、変えずに最後の引数で渡す: `… '<一言>'`。command は、引き継ぎ task を作り、
    board を sync し、次の lead を起動する。次の lead が動き出すと、このタブは会話ごと閉じる。
-   - 3 の報告で聞いた質問は、command の前に、3 節のとおりに片付ける: 答えは task に書き、答えの無いものは task にする。
-     1 つでもあれば、`claude-lead-brief <epic>` を打ち直し、引き継ぎのファイルの `## 人間の答え待ち` の節を、出たものに
-     入れ替える。
+   - 3 の報告で聞いた質問は、答えが出たものも出なかったものも、command の前に、projects の CLAUDE.md の 3 節のとおりに
+     片付ける。1 つでもあれば、`claude-lead-brief <epic>` を打ち直し、引き継ぎのファイルの `## 人間の答え待ち` の節を、
+     出たものに入れ替える。前の引き継ぎの文章がまた出たら、また消す。
    - epic の本文に「lead の交代」の節があれば、command の前に消す:
      `furrow edit <epic> --body-file <path> --expect-updated <updated>`。`<updated>` は、本文を読んだときの
      `furrow show <epic> --json` の `updated`。
