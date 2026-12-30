@@ -88,8 +88,8 @@ GLYPH_EPIC = json.dumps(
     }
 )
 
-# `projects epic-state --json` の stub。STUB_LOG.projects に、FURROW_DIR・FURROW_BOARD・
-# 引数を残す。
+# The stub of `projects epic-state --json`. It leaves FURROW_DIR, FURROW_BOARD and its
+# arguments in STUB_LOG.projects.
 PROJECTS_STUB = """#!/bin/bash
 printf '%s|%s|%s\\n' "${FURROW_DIR:-}" "${FURROW_BOARD:-}" "$*" >>"$STUB_LOG.projects"
 printf '%s\\n' "$STUB_STATES"
